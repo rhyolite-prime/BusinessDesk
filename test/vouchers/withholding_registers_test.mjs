@@ -347,6 +347,54 @@ for (const key of Object.keys(built.taxes)) {
 }
 assert.equal(built.multiCurrency, false)
 assert.equal(built.exchangeRate, '1.0000000000')
+assert.deepEqual(
+  payment.withholdingPaymentLineDefaults(paymentSourceVoucher),
+  { invoiceNumber: '0', referenceNumber: 'SPV-2026-0042' },
+  'the editable line labels are prefilled from the source voucher',
+)
+assert.equal(built.lines[0].invoiceNumber, '0', 'the invoice number defaults to 0')
+assert.equal(built.lines[0].referenceNumber, 'SPV-2026-0042', 'the reference number defaults to the source voucher')
+
+// The invoice and reference numbers are the user's to set, within server limits,
+// while the GL and amount stay fixed no matter what is submitted.
+const edited = payment.withholdingPaymentInput(
+  paymentSourceVoucher,
+  {
+    payeeId: '77777777-7777-4777-8777-777777777777',
+    invoiceNumber: '  PWV-2026-0042  ',
+    referenceNumber: ' PWV449 ',
+    bankGlAccountId: bankAccount,
+    bankGlAccountName: '1010 — Bank — Main Operating',
+    bankAccountId: '77777777-7777-4777-8777-777777777777',
+    bankAccountName: 'GCB Bank PLC · BD-DEMO-001',
+    mode: 'Cheque',
+    chequeNumber: '000123',
+    entryDate: '2026-11-28',
+    paymentDate: '2026-11-30',
+  },
+  {
+    requestId: '88888888-8888-4888-8888-888888888889',
+    periodId: '99999999-9999-4999-8999-999999999998',
+    accountingUnitId: baseVoucher.accountingUnitId,
+    currencyCode: 'GHS',
+    description: '7% VAT Withholding payment',
+    payeeName: 'Ghana Revenue Authority',
+  },
+)
+assert.equal(edited.payeeId, '77777777-7777-4777-8777-777777777777', 'a different supplier can be paid')
+assert.equal(edited.lines[0].invoiceNumber, 'PWV-2026-0042', 'the edited invoice number is saved trimmed')
+assert.equal(edited.lines[0].referenceNumber, 'PWV449', 'the edited reference number is saved trimmed')
+assert.equal(edited.lines[0].description, '7% VAT Withholding · Ghana Revenue Authority', 'the line names the selected supplier')
+assert.equal(edited.lines[0].accountId, vatWithheldAccount, 'the GL stays fixed')
+assert.equal(edited.lines[0].localAmount, '420.000000', 'the amount stays fixed')
+assert.equal(edited.mode, 'Cheque')
+assert.equal(edited.chequeNumber, '000123')
+const overlong = payment.withholdingPaymentLine(paymentSourceVoucher, {
+  invoiceNumber: 'i'.repeat(120),
+  referenceNumber: 'r'.repeat(60),
+})
+assert.equal(overlong.invoiceNumber.length, 80, 'the invoice number is capped at the server limit')
+assert.equal(overlong.referenceNumber.length, 40, 'the reference number is capped at the server limit')
 
 const journal = payment.withholdingPaymentJournal(paymentSourceVoucher, '1010 — Bank — Main Operating')
 assert.equal(journal.length, 2, 'the proposed journal has the withholding debit and the bank credit')
@@ -377,6 +425,24 @@ assert.ok(entryPage.includes('withholdingPaymentTitle'), 'the entry page is titl
 assert.ok(entryPage.includes('voucherApi.create(buildInput())'), 'the entry page saves a regular voucher')
 assert.ok(entryPage.includes('withholdingPaymentJournal'), 'the entry page previews the proposed journal')
 assert.ok(entryPage.includes('line?.description'), 'the entry page shows the single withholding line')
+assert.ok(
+  entryPage.includes('<AccountControlPicker show-label kind="suppliers" label="Supplier / payee *"'),
+  'the supplier field is the same searchable picker as the main supplier payment form',
+)
+assert.ok(entryPage.includes(':options="payeeChoices"'), 'the picker is fed the shared supplier catalog')
+assert.ok(entryPage.includes('suppliers,'), 'the page loads suppliers through the shared voucher lookups')
+assert.ok(!entryPage.includes(':value="sourceVoucher.payeeName" readonly'), 'the supplier is no longer a read-only field')
+assert.ok(
+  /<input v-model="form\.invoiceNumber"[^>]*aria-label="Invoice number"/.test(entryPage),
+  'the invoice number is editable',
+)
+assert.ok(
+  /<input v-model="form\.referenceNumber"[^>]*aria-label="Reference number"/.test(entryPage),
+  'the reference number is editable',
+)
+assert.ok(!entryPage.includes('readonly aria-label="Invoice number"'), 'the invoice number is no longer read-only')
+assert.ok(!entryPage.includes('readonly aria-label="Reference number"'), 'the reference number is no longer read-only')
+assert.ok(entryPage.includes("maxlength=\"80\"") && entryPage.includes("maxlength=\"40\""), 'the editable labels honour the server limits')
 assert.ok(entryPage.includes('Bank / cash G/L *'), 'the user selects the bank G/L that forms the other leg')
 assert.ok(entryPage.includes('await loadCandidates()'), 'without a source voucher the user picks which withholding to pay')
 assert.ok(!/addLine|removeLine|Add line/.test(entryPage), 'the payment page never allows a second transaction line')

@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process'
 // claim: the upstream here is a fixture.
 const id = n => `90000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const unit = id(1), bank = id(2), vatWh = id(3), supplier = id(4), center = id(5), usd = id(6), expense = id(7)
+const taxOffice = id(9)
 const sourceId = id(21)
 const base = process.env.WITHHOLDING_PAYMENT_BASE_URL || ''
 const appPort = Number(process.env.WITHHOLDING_PAYMENT_PORT || 0)
@@ -111,7 +112,10 @@ function createUpstream() {
     const paged = data => send(200, { data, totalPages: 1, totalCount: data.length })
     if (p === '/api/v1/ledger/accounting-units') return paged([{ id: unit, name: 'USD office', code: 'USD-HQ', baseCurrencyId: usd, isActive: true }])
     if (p === '/api/v1/shared/currencies') return paged([{ id: usd, name: 'US dollar', code: 'USD', isActive: true }])
-    if (p === '/api/v1/shared/suppliers') return paged([{ id: supplier, name: 'Adom Trading Company', accountNumber: 'SUP-1', accountingUnitId: unit, statusId: 'active' }])
+    if (p === '/api/v1/shared/suppliers') return paged([
+      { id: supplier, name: 'Adom Trading Company', accountNumber: 'SUP-1', accountingUnitId: unit, statusId: 'active' },
+      { id: taxOffice, name: 'Ghana Revenue Authority', accountNumber: 'SUP-2', accountingUnitId: unit, statusId: 'active' },
+    ])
     if (p === '/api/v1/shared/cost-centers') return send(200, { data: [{ id: center, name: 'API Operations', parentId: null }] })
     if (p === '/api/v1/ledger/accounts') return paged([
       { id: bank, accountNumber: '1010', accountName: 'API Operating Bank', status: 'active', accountType: 0 },
@@ -215,6 +219,15 @@ try {
   check(pay.html.includes('Proposed journal entry'), 'the proposed journal is previewed')
   check(!/Voucher entry date[\s\S]{0,400}?aria-invalid/.test(pay.html), 'the prefilled header is valid on arrival')
 
+  check(pay.html.includes('Supplier / payee *'), 'the supplier field is labelled like the main form picker')
+  check(/aria-label="Supplier \/ payee \*?[^"]*"[^>]*aria-haspopup="listbox"/.test(pay.html) || pay.html.includes('aria-haspopup="listbox"'), 'the supplier field is a searchable picker')
+  check(!/Supplier \/ payee[\s\S]{0,600}?<input[^>]*value="Adom Trading Company"[^>]*readonly/.test(pay.html), 'the supplier is no longer a read-only input')
+  check(pay.html.includes('value="Adom Trading Company · SUP-1"') || pay.html.includes('Adom Trading Company · SUP-1'), 'the picker shows the source voucher supplier')
+  check(/<input[^>]*value="0"[^>]*aria-label="Invoice number"(?![^>]*readonly)/.test(pay.html), 'the invoice number is an editable field')
+  check(/<input[^>]*aria-label="Invoice number"[^>]*maxlength="80"/.test(pay.html), 'the invoice number honours the 80-character limit')
+  check(/<input[^>]*aria-label="Reference number"[^>]*maxlength="40"/.test(pay.html), 'the reference number honours the 40-character limit')
+  check(!/aria-label="Reference number"[^>]*readonly/.test(pay.html), 'the reference number is editable')
+
   existingPayment = true
   const resume = await get(`/ledger/vouchers/withholding-payment/vat-withholding?withholding=${sourceId}`)
   check(resume.html.includes('SPV-2026-0100'), 'an existing payment voucher is reported on the page')
@@ -252,6 +265,23 @@ try {
   check(savedPayment?.lines?.length === 1 && savedPayment.lines[0].accountId === vatWh, 'exactly one line on the withholding GL')
   check(savedPayment?.lines?.[0]?.isWithhold === false, 'the payment line is not withheld again')
   check(Object.values(savedPayment?.taxes ?? {}).every(tax => tax.enabled === false), 'no other statutory tax is calculated on the payment')
+
+  const edited = await fetch(serverBase + '/api/ledger/vouchers', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: 'bd_access=tenant-token' },
+    body: JSON.stringify({
+      ...savedPayment,
+      requestId: id(51),
+      payeeId: taxOffice,
+      lines: [{ ...savedPayment.lines[0], invoiceNumber: 'PWV-2026-0042', referenceNumber: 'PWV449' }],
+    }),
+  })
+  await edited.json()
+  check(edited.ok, 'an edited payment voucher saves', String(edited.status))
+  check(savedPayment?.payeeId === taxOffice, 'a different supplier can be paid')
+  check(savedPayment?.lines?.[0]?.invoiceNumber === 'PWV-2026-0042', 'the edited invoice number is submitted')
+  check(savedPayment?.lines?.[0]?.referenceNumber === 'PWV449', 'the edited reference number is submitted')
+  check(savedPayment?.lines?.[0]?.accountId === vatWh, 'the withholding GL remains the only debit line')
 
   const chooser = await get('/ledger/vouchers/withholding-payment/vat-withholding')
   check(chooser.status === 200, 'the menu entry opens without a source voucher', String(chooser.status))

@@ -48,20 +48,55 @@ export function withholdingPaymentReference(source: WithholdingPaymentSource) {
 }
 
 /**
- * One fixed allocation line describing the withholding being remitted. The
- * description mirrors the legacy voucher: "7% VAT Withholding — SPV-…".
+ * The fields of the single withholding line the user may edit: the invoice and
+ * reference numbers, both pure voucher labels, and the payee named in its
+ * description when a different supplier is selected.
+ */
+export interface WithholdingPaymentLineFields {
+  invoiceNumber?: string
+  referenceNumber?: string
+  payeeName?: string
+}
+
+/** Editable line values, prefilled from the source voucher. */
+export function withholdingPaymentLineDefaults(
+  source: WithholdingPaymentSource,
+): Required<Pick<WithholdingPaymentLineFields, 'invoiceNumber' | 'referenceNumber'>> {
+  return {
+    invoiceNumber: '0',
+    referenceNumber: withholdingPaymentReference(source),
+  }
+}
+
+function lineText(value: string | undefined, maximum: number) {
+  return (value ?? '').trim().slice(0, maximum)
+}
+
+/**
+ * The single allocation line describing the withholding being remitted. Its GL,
+ * amount and organization are fixed by the source voucher; the invoice and
+ * reference numbers stay editable, and the description mirrors the legacy
+ * voucher: "7% VAT Withholding · SPV-…".
  */
 export function withholdingPaymentLine(
   source: WithholdingPaymentSource,
+  fields: WithholdingPaymentLineFields = {},
 ): LedgerVoucherLineInput & { key: string } {
   const rate = source.rate.trim()
   const label = withholdingLabel(source.component)
+  const payee = (fields.payeeName ?? source.voucher.payeeName ?? '').trim()
   return {
     key: `withholding-payment-${source.voucher.id}`,
-    invoiceNumber: '',
-    referenceNumber: withholdingPaymentReference(source),
+    invoiceNumber: lineText(
+      fields.invoiceNumber ?? withholdingPaymentLineDefaults(source).invoiceNumber,
+      80,
+    ),
+    referenceNumber: lineText(
+      fields.referenceNumber ?? withholdingPaymentReference(source),
+      40,
+    ),
     accountId: source.accountId,
-    description: `${rate ? `${rate}% ` : ''}${label} · ${source.voucher.payeeName || 'Vendor'}`.slice(0, 300),
+    description: `${rate ? `${rate}% ` : ''}${label} · ${payee || 'Vendor'}`.slice(0, 300),
     organizationUnitId: source.voucher.lines[0]?.organizationUnitId ?? '',
     localAmount: amountText(source.amount),
     foreignAmount: '0',
@@ -87,6 +122,12 @@ export function withholdingPaymentTaxes(): VoucherTaxes {
 }
 
 export interface WithholdingPaymentHeader {
+  /** Supplier / payee; defaults to the source voucher's payee. */
+  payeeId?: string
+  /** Editable invoice number of the withholding line. */
+  invoiceNumber?: string
+  /** Editable reference number of the withholding line. */
+  referenceNumber?: string
   bankGlAccountId: string
   bankGlAccountName: string
   bankAccountId: string
@@ -107,6 +148,8 @@ export function withholdingPaymentInput(
     accountingUnitId: string
     currencyCode: string
     description: string
+    /** Name of the selected payee, used in the line description. */
+    payeeName?: string
   },
 ): CreateLedgerVoucherInput {
   return {
@@ -115,7 +158,7 @@ export function withholdingPaymentInput(
     taxes: withholdingPaymentTaxes(),
     accountingUnitId: context.accountingUnitId,
     type: 'supplier-payment',
-    payeeId: source.voucher.payeeId,
+    payeeId: header.payeeId || source.voucher.payeeId,
     entryDate: header.entryDate,
     paymentDate: header.paymentDate,
     bankAccountId: header.bankAccountId,
@@ -128,7 +171,13 @@ export function withholdingPaymentInput(
     multiCurrency: false,
     chequeNumber: header.chequeNumber.trim(),
     description: context.description.trim(),
-    lines: [withholdingPaymentLine(source)],
+    lines: [
+      withholdingPaymentLine(source, {
+        invoiceNumber: header.invoiceNumber,
+        referenceNumber: header.referenceNumber,
+        payeeName: context.payeeName,
+      }),
+    ],
     retentions: [],
   }
 }
@@ -141,6 +190,7 @@ export function withholdingPaymentInput(
 export function withholdingPaymentJournal(
   source: WithholdingPaymentSource,
   bankGlAccountName: string,
+  description = withholdingPaymentLine(source).description,
 ): Array<{ accountId: string; account: string; description: string; debit: string; credit: string }> | null {
   const units = parseLedgerAmount(source.amount, true)
   if (units === null || units <= BigInt(0) || !bankGlAccountName) return null
@@ -153,7 +203,7 @@ export function withholdingPaymentJournal(
     {
       accountId: source.accountId,
       account: label || source.accountId,
-      description: withholdingPaymentLine(source).description,
+      description,
       debit: amount,
       credit: '0.000000',
     },

@@ -12,6 +12,7 @@ import {
   withholdingPaymentInput,
   withholdingPaymentJournal,
   withholdingPaymentLine,
+  withholdingPaymentLineDefaults,
   withholdingPaymentSource,
   type WithholdingPaymentHeader,
   type WithholdingPaymentSource,
@@ -55,6 +56,7 @@ useHead({ title: withholdingPaymentTitle(resolvedComponent) })
 const {
   unitId,
   currencies: ledgerCurrencyOptions,
+  suppliers,
   accounts: chartAccounts,
   banks,
   baseCurrency,
@@ -71,8 +73,16 @@ function localDateString(date = new Date()) {
 }
 
 const form = reactive<
-  WithholdingPaymentHeader & { description: string; descriptionEdited: boolean }
+  WithholdingPaymentHeader & {
+    description: string
+    descriptionEdited: boolean
+    invoiceNumber: string
+    referenceNumber: string
+  }
 >({
+  payeeId: '',
+  invoiceNumber: '',
+  referenceNumber: '',
   bankGlAccountId: '',
   bankGlAccountName: '',
   bankAccountId: '',
@@ -98,12 +108,37 @@ const source = computed<WithholdingPaymentSource | null>(() => {
   return withholdingPaymentSource(voucher, resolvedComponent, amount)
 })
 
+/* Supplier picker — the same searchable account control and supplier catalog as
+ * the main supplier payment voucher, prefilled with the source voucher's payee. */
+const payeeChoices = computed(() =>
+  suppliers.value
+    .filter((supplier) => !supplier.accountingUnitId || supplier.accountingUnitId === unitId.value)
+    .map((supplier) => ({
+      id: supplier.id,
+      label: `${supplier.name} · ${supplier.accountNumber}`,
+      type: 'Suppliers',
+    })),
+)
+const selectedPayeeName = computed(() => {
+  const id = form.payeeId || source.value?.voucher.payeeId
+  return (
+    suppliers.value.find((supplier) => supplier.id === id)?.name ||
+    source.value?.voucher.payeeName ||
+    ''
+  )
+})
+function onPayeeChange(id: string) {
+  form.payeeId = id
+  if (!form.descriptionEdited) form.description = paymentDescription()
+}
+
 function paymentDescription() {
   const voucher = sourceVoucher.value
   if (!voucher) return ''
   const rate = source.value?.rate.trim()
   const label = withholdingLabel(resolvedComponent)
-  return `${rate ? `${rate}% ` : ''}${label} payment · ${voucher.payeeName} · ${voucher.voucherNumber}`.slice(
+  const payee = selectedPayeeName.value || voucher.payeeName
+  return `${rate ? `${rate}% ` : ''}${label} payment · ${payee} · ${voucher.voucherNumber}`.slice(
     0,
     200,
   )
@@ -140,6 +175,9 @@ async function loadExistingPayment() {
     form.bankAccountName = existing.bankAccountName
     form.mode = existing.mode
     form.chequeNumber = existing.chequeNumber
+    form.payeeId = existing.payeeId
+    form.invoiceNumber = existing.lines[0]?.invoiceNumber ?? form.invoiceNumber
+    form.referenceNumber = existing.lines[0]?.referenceNumber ?? form.referenceNumber
     if (existing.description) {
       form.description = existing.description
       form.descriptionEdited = true
@@ -178,6 +216,8 @@ async function loadSource() {
     form.bankAccountId = voucher.bankAccountId
     form.bankAccountName = voucher.bankAccountName
     form.mode = voucher.mode
+    form.payeeId = voucher.payeeId
+    Object.assign(form, withholdingPaymentLineDefaults(source.value!))
     // Resolve the withholding GL, the bank catalog and any payment voucher that
     // already exists for this withholding before the page renders.
     await refreshAccounts()
@@ -332,12 +372,22 @@ const amountUnits = computed(
 const amountText = computed(() => formatLedgerAmount(amountUnits.value))
 
 const line = computed(() =>
-  source.value ? withholdingPaymentLine(source.value) : null,
+  source.value
+    ? withholdingPaymentLine(source.value, {
+        invoiceNumber: form.invoiceNumber,
+        referenceNumber: form.referenceNumber,
+        payeeName: selectedPayeeName.value,
+      })
+    : null,
 )
 const journalPreview = computed(() => {
   const current = source.value
   if (!current) return null
-  const journal = withholdingPaymentJournal(current, form.bankGlAccountName)
+  const journal = withholdingPaymentJournal(
+    current,
+    form.bankGlAccountName,
+    line.value?.description ?? '',
+  )
   if (!journal) return null
   return journal.map((row, index) =>
     index === 0 ? { ...row, account: withholdingAccountLabel.value || 'Withholding GL' } : row,
@@ -366,6 +416,12 @@ const validationErrors = computed(() => {
     errors.push(
       "The source voucher's withholding GL is not an active, manually postable account in this unit.",
     )
+  if (!payeeChoices.value.some((choice) => choice.id === form.payeeId))
+    errors.push('Choose a supplier / payee.')
+  if (form.invoiceNumber.trim().length > 80)
+    errors.push('Invoice number must be at most 80 characters.')
+  if (form.referenceNumber.trim().length > 40)
+    errors.push('Reference number must be at most 40 characters.')
   if (!bankOptions.value.some((a) => a.id === form.bankGlAccountId))
     errors.push('Choose an active bank G/L account linked to a bank in this accounting unit.')
   if (!matchingBanks.value.some((b) => b.id === form.bankAccountId))
@@ -418,6 +474,7 @@ function buildInput(): CreateLedgerVoucherInput {
     accountingUnitId: unitId.value,
     currencyCode: baseCurrency.value,
     description: form.description,
+    payeeName: selectedPayeeName.value,
   })
 }
 
@@ -548,7 +605,10 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
         <p v-if="accountsPending" role="status" class="mt-3 text-xs text-slate-500">Loading live voucher configuration…</p>
         <p v-else-if="!accountError && !bankOptions.length" role="status" class="mt-3 text-xs text-amber-700 dark:text-amber-300">No active bank-linked G/L accounts are available in this accounting unit. Configure a link in <NuxtLink to="/ledger/bank-accounts" class="font-semibold underline">Bank Accounts</NuxtLink> before saving.</p>
         <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Supplier / payee</span><input :value="sourceVoucher.payeeName" readonly aria-label="Supplier / payee" class="h-10 w-full rounded-lg border border-slate-100 bg-slate-50 px-3 text-xs text-slate-600 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300" /><span class="mt-1 block text-[10px] text-slate-400">Fixed to the payee of {{ sourceVoucher.voucherNumber }}.</span></label>
+          <div class="block">
+            <AccountControlPicker show-label kind="suppliers" label="Supplier / payee *" :model-value="form.payeeId || ''" :options="payeeChoices" :disabled="accountsPending || saving" @update:model-value="onPayeeChange" />
+            <span class="mt-1 block text-[10px] text-slate-400">Prefilled from {{ sourceVoucher.voucherNumber }}; search to pay a different supplier.</span>
+          </div>
           <label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Voucher entry date <span class="text-rose-500">*</span></span><input v-model="form.entryDate" type="date" required aria-label="Voucher entry date" class="h-10 w-full rounded-lg border border-slate-200 px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900" /></label>
           <label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Payment date <span class="text-rose-500">*</span></span><input v-model="form.paymentDate" type="date" required aria-label="Payment date" class="h-10 w-full rounded-lg border border-slate-200 px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900" /></label>
           <AccountControlPicker show-label kind="accounts" label="Bank / cash G/L *" :model-value="form.bankGlAccountId" :options="bankGlChoices" :disabled="accountsPending || saving" @update:model-value="value => { form.bankGlAccountId = value; onBankAccountChange() }" />
@@ -561,7 +621,7 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
       </section>
 
       <section class="overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-[#15201e]">
-        <div class="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center dark:border-slate-800"><div><h2 class="text-sm font-semibold text-slate-900 dark:text-white">Detail</h2><p class="mt-1 text-[11px] text-slate-500">One transaction line — the {{ withholdingDescription(resolvedComponent) }} being remitted. The bank G/L chosen above forms the other leg of the journal.</p></div><NuxtLink :to="registerRoute" class="text-[11px] font-semibold text-brand-700 dark:text-brand-300">{{ `Unpaid ${withholdingLabel(resolvedComponent)}` }}</NuxtLink></div>
+        <div class="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center dark:border-slate-800"><div><h2 class="text-sm font-semibold text-slate-900 dark:text-white">Detail</h2><p class="mt-1 text-[11px] text-slate-500">One transaction line — the {{ withholdingDescription(resolvedComponent) }} being remitted, on the withholding GL saved with the source voucher. Invoice and reference numbers are yours to set; the bank G/L chosen above forms the other leg of the journal.</p></div><NuxtLink :to="registerRoute" class="text-[11px] font-semibold text-brand-700 dark:text-brand-300">{{ `Unpaid ${withholdingLabel(resolvedComponent)}` }}</NuxtLink></div>
         <div class="overflow-x-auto">
           <table class="w-full min-w-[980px] text-left">
             <thead class="bg-slate-50/70 text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:bg-slate-900/50">
@@ -579,8 +639,8 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
             <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
               <tr>
                 <td class="px-5 py-3 text-xs font-medium text-slate-400">01</td>
-                <td class="px-3 py-2.5"><input value="0" readonly aria-label="Invoice number" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2 text-xs text-slate-500 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400" /></td>
-                <td class="px-3 py-2.5"><input :value="sourceVoucher.voucherNumber" readonly aria-label="Reference number" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2 text-xs text-slate-500 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400" /></td>
+                <td class="px-3 py-2.5"><input v-model="form.invoiceNumber" aria-label="Invoice number" maxlength="80" placeholder="Invoice" class="h-9 w-full rounded-md border border-slate-200 px-2 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900" /></td>
+                <td class="px-3 py-2.5"><input v-model="form.referenceNumber" aria-label="Reference number" maxlength="40" placeholder="Reference" class="h-9 w-full rounded-md border border-slate-200 px-2 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900" /></td>
                 <td class="px-3 py-2.5"><input :value="withholdingAccountLabel || 'Withholding GL unavailable'" readonly aria-label="Withholding GL" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2 text-xs text-slate-600 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300" /></td>
                 <td class="px-3 py-2.5"><input :value="line?.description || ''" readonly aria-label="Line description" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2.5 text-xs text-slate-600 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300" /></td>
                 <td class="px-3 py-2.5"><input :value="amountText" readonly aria-label="Amount" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2.5 text-right text-xs font-semibold tabular-nums text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-200" /></td>
