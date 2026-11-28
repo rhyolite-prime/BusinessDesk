@@ -155,6 +155,8 @@ export function withholdingPaymentInput(
   return {
     requestId: context.requestId,
     periodId: context.periodId,
+    sourceVoucherId: source.voucher.id,
+    taxType: source.component === 'income' ? 'withholding' : 'vat-withholding',
     taxes: withholdingPaymentTaxes(),
     accountingUnitId: context.accountingUnitId,
     type: 'supplier-payment',

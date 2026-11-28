@@ -103,10 +103,7 @@ const sourceError = ref('')
 const source = computed<WithholdingPaymentSource | null>(() => {
   const voucher = sourceVoucher.value
   if (!voucher) return null
-  const amount =
-    voucher.taxSummary?.[
-      resolvedComponent === 'income' ? 'incomeWithholding' : 'vatWithholding'
-    ] ?? '0.000000'
+  const amount = voucherWithholdingAmount(voucher, resolvedComponent)
   return withholdingPaymentSource(voucher, resolvedComponent, amount)
 })
 
@@ -176,6 +173,18 @@ const pendingPayment = computed(() => {
 const settledPayment = computed(() =>
   pendingPayment.value?.status === 'Posted' ? pendingPayment.value : null,
 )
+const alreadyPaid = computed(() => {
+  if (settledPayment.value) return true
+  const voucher = sourceVoucher.value
+  return voucher ? withholdingIsPaid(voucher, resolvedComponent, paymentCandidates.value) : false
+})
+const inWorkflowPayment = computed(() =>
+  pendingPayment.value &&
+  (pendingPayment.value.status === 'Pending approval' ||
+    pendingPayment.value.status === 'Approved')
+    ? pendingPayment.value
+    : null,
+)
 async function loadExistingPayment() {
   paymentCandidates.value = []
   try {
@@ -215,8 +224,8 @@ async function loadSource() {
         'Only supplier payment vouchers carry a statutory withholding to remit. Receipts and employee payments are excluded.'
       return
     }
-    if (voucher.status !== 'Approved') {
-      sourceError.value = `This voucher is ${voucher.status.toLowerCase()}. Only an approved, unpaid voucher can be paid.`
+    if (voucher.status !== 'Approved' && voucher.status !== 'Posted') {
+      sourceError.value = `This voucher is ${voucher.status.toLowerCase()}. Only an approved or posted, unpaid voucher can be paid.`
       return
     }
     sourceVoucher.value = voucher
@@ -475,7 +484,8 @@ const saveError = ref('')
 const savedVoucher = shallowRef<LedgerVoucher | null>(null)
 const canSave = computed(
   () =>
-    !settledPayment.value &&
+    !alreadyPaid.value &&
+    !inWorkflowPayment.value &&
     !sourceError.value &&
     validationErrors.value.length === 0 &&
     !saving.value &&
@@ -495,7 +505,7 @@ function buildInput(): CreateLedgerVoucherInput {
   })
 }
 
-async function savePayment() {
+async function savePayment(submit = false) {
   saveError.value = ''
   if (!canSave.value || saving.value) return
   saving.value = true
@@ -503,21 +513,38 @@ async function savePayment() {
     // Resuming a payment that already exists updates that draft rather than
     // raising a second payment voucher for the same withholding.
     const existing = pendingPayment.value
-    savedVoucher.value = existing
+    let voucher = existing
       ? await voucherApi.update(existing.id, {
           ...buildInput(),
           version: existing.version,
         })
       : await voucherApi.create(buildInput())
+    if (submit) {
+      try {
+        voucher = await voucherApi.submit(voucher.id, voucher.version ?? 1)
+      } catch (submitError) {
+        paymentCandidates.value = [
+          voucher,
+          ...paymentCandidates.value.filter((item) => item.id !== voucher.id),
+        ]
+        throw submitError
+      }
+    }
+    savedVoucher.value = voucher
+    await navigateTo({
+      path: '/ledger/vouchers',
+      query: { type: 'supplier-payment' },
+    })
   } catch (e: unknown) {
     const fetchError = e as {
       statusMessage?: string
       data?: { statusMessage?: string }
     }
-    saveError.value =
-      fetchError.data?.statusMessage ||
-      fetchError.statusMessage ||
-      'The withholding payment voucher could not be saved.'
+    saveError.value = savedVoucher.value
+      ? 'The withholding payment voucher was saved, but the supplier vouchers register could not be opened. Use the link below.'
+      : fetchError.data?.statusMessage ||
+        fetchError.statusMessage ||
+        'The withholding payment voucher could not be saved.'
   } finally {
     saving.value = false
   }
@@ -595,10 +622,10 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
     <div v-if="sourceError" class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">{{ sourceError }} <NuxtLink :to="registerRoute" class="font-semibold underline">Back to the unpaid register</NuxtLink></div>
 
     <section v-if="!sourceId" class="overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-[#15201e]">
-      <div class="border-b border-slate-100 px-5 py-4 dark:border-slate-800"><h2 class="text-sm font-semibold text-slate-900 dark:text-white">Choose the voucher to remit</h2><p class="mt-1 text-[11px] text-slate-500">Only supplier payment vouchers that actually withheld {{ withholdingDescription(resolvedComponent) }} and are approved can be paid. The payment voucher is prefilled from the one you pick.</p></div>
+      <div class="border-b border-slate-100 px-5 py-4 dark:border-slate-800"><h2 class="text-sm font-semibold text-slate-900 dark:text-white">Choose the voucher to remit</h2><p class="mt-1 text-[11px] text-slate-500">Only supplier payment vouchers that actually withheld {{ withholdingDescription(resolvedComponent) }} and are approved or posted can be paid. The payment voucher is prefilled from the one you pick.</p></div>
       <p v-if="candidatesPending" role="status" class="px-5 py-6 text-xs text-slate-500">Loading vouchers…</p>
       <p v-else-if="candidatesError" role="alert" class="px-5 py-6 text-xs text-rose-600">{{ candidatesError }} <button type="button" class="font-semibold underline" @click="loadCandidates()">Retry</button></p>
-      <p v-else-if="!candidates.length" class="px-5 py-6 text-xs text-slate-500">No approved voucher currently withholds {{ withholdingDescription(resolvedComponent) }}. Open <NuxtLink :to="registerRoute" class="font-semibold underline">the unpaid register</NuxtLink> to review the queue.</p>
+      <p v-else-if="!candidates.length" class="px-5 py-6 text-xs text-slate-500">No approved or posted voucher currently withholds unpaid {{ withholdingDescription(resolvedComponent) }}. Open <NuxtLink :to="registerRoute" class="font-semibold underline">the unpaid register</NuxtLink> to review the queue.</p>
       <ul v-else class="divide-y divide-slate-100 dark:divide-slate-800">
         <li v-for="candidate in candidates" :key="candidate.id" class="flex flex-col justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center">
           <div>
@@ -617,8 +644,12 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
     <p v-if="sourcePending" role="status" class="text-xs text-slate-500">Loading the withholding voucher…</p>
 
     <template v-if="sourceVoucher && source">
-      <div v-if="settledPayment" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[11px] text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">Payment voucher <strong>{{ settledPayment.voucherNumber }}</strong> was posted for this withholding, so the withholding is already remitted. This voucher no longer appears in the unpaid register and does not need another payment voucher.</div>
-      <div v-else-if="pendingPayment" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">Payment voucher <strong>{{ pendingPayment.voucherNumber }}</strong> already exists for this withholding ({{ pendingPayment.status }}) and is loaded below. Saving updates that draft; post it to complete the remittance.</div>
+      <div v-if="alreadyPaid" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[11px] text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+        <template v-if="settledPayment">Payment voucher <strong>{{ settledPayment.voucherNumber }}</strong> was posted for this withholding, so the withholding is already remitted. This voucher no longer appears in the unpaid register and does not need another payment voucher.</template>
+        <template v-else>This withholding has already been marked paid, so it no longer appears in the unpaid register and does not need another payment voucher.</template>
+      </div>
+      <div v-else-if="inWorkflowPayment" class="flex flex-col justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 sm:flex-row sm:items-center"><span>Payment voucher <strong>{{ inWorkflowPayment.voucherNumber }}</strong> already exists for this withholding ({{ inWorkflowPayment.status }}). Approve and post it from Supplier Vouchers to complete the remittance.</span><NuxtLink to="/ledger/vouchers?type=supplier-payment" class="font-semibold underline">Open Supplier Vouchers</NuxtLink></div>
+      <div v-else-if="pendingPayment" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">Payment voucher <strong>{{ pendingPayment.voucherNumber }}</strong> already exists for this withholding ({{ pendingPayment.status }}) and is loaded below. Saving updates that draft; submit and post it to complete the remittance.</div>
       <section class="rounded-xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-[#15201e] sm:p-6">
         <div class="flex flex-col justify-between gap-2 sm:flex-row sm:items-start"><div><h2 class="text-sm font-semibold text-slate-900 dark:text-white">Header</h2><p class="mt-1 text-[11px] text-slate-500">The batch number is assigned when the payment voucher is first saved.</p></div><span class="inline-flex w-fit rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-300">SPV · General Ledger</span></div>
         <p v-if="accountsPending" role="status" class="mt-3 text-xs text-slate-500">Loading live voucher configuration…</p>
@@ -687,11 +718,12 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
 
       <div v-if="validationErrors.length" class="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 dark:border-amber-900/50 dark:bg-amber-950/20"><p class="text-xs font-semibold text-amber-900 dark:text-amber-200">Complete the required payment details:</p><ul class="mt-2 list-inside list-disc space-y-1 text-[11px] text-amber-800 dark:text-amber-300"><li v-for="message in validationErrors" :key="message">{{ message }}</li></ul></div>
       <p v-if="saveError" role="alert" class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">{{ saveError }}</p>
-      <div v-if="savedVoucher" class="flex flex-col justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200 sm:flex-row sm:items-center"><span>Withholding payment voucher {{ savedVoucher.voucherNumber }} saved as a draft. Submit and post it to complete the remittance; the source voucher then moves to the paid register.</span><NuxtLink to="/ledger/vouchers" class="font-semibold underline">Open the voucher register</NuxtLink></div>
+      <div v-if="savedVoucher" class="flex flex-col justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200 sm:flex-row sm:items-center"><span>Withholding payment voucher {{ savedVoucher.voucherNumber }} saved ({{ savedVoucher.status }}). Approve and post it under Supplier Vouchers to complete the remittance; the source voucher then moves to the paid register.</span><NuxtLink to="/ledger/vouchers?type=supplier-payment" class="font-semibold underline">Open Supplier Vouchers</NuxtLink></div>
 
       <div class="flex flex-col-reverse justify-end gap-2 sm:flex-row">
         <NuxtLink :to="registerRoute" class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 px-5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Cancel</NuxtLink>
-        <button v-if="!settledPayment" type="button" :disabled="!canSave" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-brand-700 px-5 text-xs font-semibold text-white shadow-sm hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50" @click="savePayment()"><Save :size="14" />{{ saving ? 'Saving…' : pendingPayment ? 'Update payment voucher' : 'Save payment voucher' }}</button>
+        <button v-if="!alreadyPaid && !inWorkflowPayment" type="button" :disabled="!canSave" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 px-5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800" @click="savePayment(false)"><Save :size="14" />{{ saving ? 'Saving…' : pendingPayment ? 'Update payment voucher' : 'Save payment voucher' }}</button>
+        <button v-if="!alreadyPaid && !inWorkflowPayment" type="button" :disabled="!canSave" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-brand-700 px-5 text-xs font-semibold text-white shadow-sm hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50" @click="savePayment(true)"><Check :size="14" />{{ saving ? 'Submitting…' : pendingPayment ? 'Update & submit' : 'Save & submit' }}</button>
       </div>
     </template>
   </div>

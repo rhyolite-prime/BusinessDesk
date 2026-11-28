@@ -323,6 +323,21 @@ try {
   check(unpaid.html.includes('Pay'), 'the unpaid register offers the Pay action')
   const paid = await get('/ledger/vouchers/paid-vat-withholding')
   check(paid.status === 200 && !paid.html.includes('aria-label="Pay SPV-2026-0042"'), 'the paid register offers no Pay action')
+
+  // When the backend flips isVatWithholdingPaid on the parent voucher upon
+  // posting, the parent leaves the unpaid register even without matching payment rows.
+  source.isVatWithholdingPaid = true
+  const flagSettledUnpaid = await get('/ledger/vouchers/unpaid-vat-withholding')
+  check(!flagSettledUnpaid.html.includes('aria-label="Pay SPV-2026-0042"'), 'parent isVatWithholdingPaid removes the row from unpaid VAT withholding')
+  const flagSettledPaid = await get('/ledger/vouchers/paid-vat-withholding')
+  check(flagSettledPaid.html.includes('SPV-2026-0042'), 'parent isVatWithholdingPaid moves the row to paid VAT withholding')
+  source.isVatWithholdingPaid = false
+
+  // A Posted parent voucher is still payable on the withholding payment entry page.
+  source.status = 'Posted'
+  const postedSourcePay = await get(`/ledger/vouchers/withholding-payment/vat-withholding?withholding=${sourceId}`)
+  check(postedSourcePay.status === 200 && postedSourcePay.html.includes('Save &amp; submit'), 'posted parent voucher is payable and offers Save & submit')
+  source.status = 'Approved'
 } catch (error) {
   console.log('ERROR', error)
   failures++

@@ -172,6 +172,9 @@ function buildWithholdingIndex(
 
   const paymentSources = new Map<string, string>()
   const paymentsOf = new Map<string, LedgerVoucher[]>()
+  const sourcesById = new Map<string, LedgerVoucher>()
+  for (const source of sources) sourcesById.set(source.id, source)
+
   for (const voucher of candidates) {
     if (voucher.id === undefined || voucherIsCancelled(voucher)) continue
     if (voucher.type !== 'supplier-payment' || voucher.lines.length !== 1) continue
@@ -180,23 +183,49 @@ function buildWithholdingIndex(
     const line = voucher.lines[0]!
     const amount = parseLedgerAmount(line.localAmount, true)
     if (amount === null || amount <= BigInt(0)) continue
-    const bucket = buckets.get(lineKey(line.accountId, line.localAmount))
-    if (!bucket?.length) continue
-    const reference = (line.referenceNumber ?? '').trim()
-    const source =
-      bucket.find((candidate) => candidate.voucherNumber === reference) ??
-      bucket.find((candidate) =>
-        (line.description ?? '').includes(candidate.voucherNumber),
-      ) ??
-      (() => {
-        // The reference was edited away from the source's number, or left blank.
-        const payee = voucher.payeeId || voucher.payeeName || ''
-        if (!payee) return undefined
-        const samePayee = bucket.filter(
-          (candidate) => (candidate.payeeId || candidate.payeeName || '') === payee,
-        )
-        return samePayee.length === 1 ? samePayee[0] : undefined
-      })()
+
+    let source: LedgerVoucher | undefined
+    if (voucher.sourceVoucherId) {
+      const taxType = (voucher.taxType ?? '').trim()
+      const wrongComponent =
+        (component === 'income' &&
+          (taxType === 'vat' || taxType === 'vat-withholding' || taxType === 'vatWithholding')) ||
+        (component === 'vat' &&
+          (taxType === 'income' || taxType === 'withholding' || taxType === 'incomeWithholding'))
+      if (wrongComponent) continue
+      const candidate = sourcesById.get(voucher.sourceVoucherId)
+      if (candidate && candidate.id !== voucher.id) {
+        const expectedAccount = voucherWithholdingAccountId(candidate, component)
+        const expectedAmount = amountKey(voucherWithholdingAmount(candidate, component))
+        if (
+          expectedAccount === line.accountId &&
+          expectedAmount !== '' &&
+          expectedAmount === amountKey(line.localAmount)
+        ) {
+          source = candidate
+        }
+      }
+    }
+
+    if (!source && !voucher.sourceVoucherId) {
+      const bucket = buckets.get(lineKey(line.accountId, line.localAmount))
+      if (!bucket?.length) continue
+      const reference = (line.referenceNumber ?? '').trim()
+      source =
+        bucket.find((candidate) => candidate.voucherNumber === reference) ??
+        bucket.find((candidate) =>
+          (line.description ?? '').includes(candidate.voucherNumber),
+        ) ??
+        (() => {
+          // The reference was edited away from the source's number, or left blank.
+          const payee = voucher.payeeId || voucher.payeeName || ''
+          if (!payee) return undefined
+          const samePayee = bucket.filter(
+            (candidate) => (candidate.payeeId || candidate.payeeName || '') === payee,
+          )
+          return samePayee.length === 1 ? samePayee[0] : undefined
+        })()
+    }
     if (!source || source.id === voucher.id) continue
     paymentSources.set(voucher.id, source.id)
     const payments = paymentsOf.get(source.id)
@@ -281,14 +310,19 @@ export function withholdingPaymentVoucher(
 }
 
 /**
- * A withholding row is settled once a withholding payment voucher for it has been
- * posted to the General Ledger; drafts and unapproved payments leave it unpaid.
+ * A withholding row is settled once the parent voucher's withholding state is
+ * marked paid (updated atomically when its remittance payment voucher posts) or
+ * once a linked posted withholding payment voucher is present in the register.
  */
 export function withholdingIsPaid(
   voucher: LedgerVoucher,
   component: VoucherWithholdingComponent,
   candidates: readonly LedgerVoucher[] = [],
 ): boolean {
+  if (component === 'income' && voucher.isWithholdingPaid === true)
+    return true
+  if (component === 'vat' && voucher.isVatWithholdingPaid === true)
+    return true
   return withholdingPaymentVouchers(voucher, candidates, component).some(
     (payment) => payment.status === 'Posted',
   )

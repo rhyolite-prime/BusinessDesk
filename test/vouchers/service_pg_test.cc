@@ -1485,6 +1485,174 @@ int main() {
   check(raceJournal.success, "fetch concurrently posted journal");
   verifyPosted(racePosted.result, raceApproved.result["proposedJournal"], raceJournal.result,
                raceBalances, "concurrent supplier payment");
+
+  // Withholding payment vouchers link via source_voucher_id, appear under
+  // supplier-payment vouchers, post a journal matching proposedJournal, and
+  // flip the parent voucher's paid state atomically.
+  auto whParentInput = input;
+  whParentInput["requestId"] = "a0000000-0000-4000-8000-000000000090";
+  whParentInput["retentions"] = Json::arrayValue;
+  auto whParent = call("create", "", whParentInput);
+  check(whParent.success && whParent.result["sourceVoucherId"].isNull() &&
+            whParent.result["isWithholdingPaid"] == false &&
+            whParent.result["isVatWithholdingPaid"] == false,
+        "parent withholding voucher initializes unpaid flags");
+  const std::string whParentId = whParent.result["id"].asString();
+  Json::Value whCmd;
+  whCmd["version"] = whParent.result["version"];
+  // Draft parent cannot be settled yet.
+  Json::Value whChildBase;
+  whChildBase["accountingUnitId"] = unit;
+  whChildBase["type"] = "supplier-payment";
+  whChildBase["payeeId"] = supplier;
+  whChildBase["entryDate"] = "2026-10-20";
+  whChildBase["paymentDate"] = "2026-10-21";
+  whChildBase["bankAccountId"] = bankRecord;
+  whChildBase["bankGlAccountId"] = bank;
+  whChildBase["mode"] = "Bank transfer";
+  whChildBase["currencyCode"] = "GHS";
+  whChildBase["exchangeRate"] = "1";
+  whChildBase["multiCurrency"] = false;
+  whChildBase["description"] = "Income withholding remittance";
+  whChildBase["periodId"] = period;
+  whChildBase["sourceVoucherId"] = whParentId;
+  whChildBase["taxType"] = "withholding";
+  whChildBase["taxes"] = business_desk::voucher_math::defaults();
+  whChildBase["retentions"] = Json::arrayValue;
+  whChildBase["lines"] = Json::arrayValue;
+  Json::Value whLine;
+  whLine["accountId"] = tax;
+  whLine["organizationUnitId"] = center;
+  whLine["localAmount"] = whParent.result["taxSummary"]["incomeWithholding"].asString();
+  whLine["foreignAmount"] = "0";
+  whLine["isWithhold"] = false;
+  whLine["description"] = "5% Income Withholding";
+  whLine["referenceNumber"] = whParent.result["voucherNumber"];
+  whChildBase["lines"].append(whLine);
+  whChildBase["requestId"] = "a0000000-0000-4000-8000-000000000091";
+  check(!call("create", "", whChildBase).success,
+        "draft parent cannot have a withholding payment voucher");
+  whParent = call("submit", whParentId, whCmd);
+  check(whParent.success, "submit parent withholding voucher");
+  whCmd["version"] = whParent.result["version"];
+  whParent = call("approve", whParentId, whCmd);
+  check(whParent.success, "approve parent withholding voucher");
+
+  // Create two drafts before either posts so we can test both normal settlement
+  // and concurrent/duplicate draft rejection on post.
+  auto whIncomeDraft = call("create", "", whChildBase);
+  check(whIncomeDraft.success &&
+            whIncomeDraft.result["sourceVoucherId"] == whParentId,
+        "create income withholding payment voucher with sourceVoucherId");
+  auto whIncomeDupDraft = whChildBase;
+  whIncomeDupDraft["requestId"] = "a0000000-0000-4000-8000-000000000092";
+  auto whDupCreated = call("create", "", whIncomeDupDraft);
+  check(whDupCreated.success, "create second draft before settlement");
+  const std::string whIncomeId = whIncomeDraft.result["id"].asString();
+  const std::string whDupId = whDupCreated.result["id"].asString();
+
+  // Wrong amount or wrong GL must be rejected.
+  auto badWh = whChildBase;
+  badWh["requestId"] = "a0000000-0000-4000-8000-000000000093";
+  badWh["lines"][0]["localAmount"] = "1";
+  check(!call("create", "", badWh).success,
+        "mismatched withholding payment amount rejected");
+
+  Json::Value whIncomeCmd;
+  whIncomeCmd["version"] = whIncomeDraft.result["version"];
+  whIncomeDraft = call("submit", whIncomeId, whIncomeCmd);
+  check(whIncomeDraft.success && whIncomeDraft.result["status"] == "Pending approval",
+        "submit income withholding payment voucher");
+  Json::Value listFilter;
+  listFilter["type"] = "supplier-payment";
+  auto listedSuppliers = call("list", "", listFilter);
+  bool visibleInSupplierVouchers = false;
+  for (const auto &item : listedSuppliers.result["items"]) {
+    if (item["id"] == whIncomeId && item["status"] == "Pending approval")
+      visibleInSupplierVouchers = true;
+  }
+  check(visibleInSupplierVouchers,
+        "submitted withholding voucher appears under supplier vouchers");
+  whIncomeCmd["version"] = whIncomeDraft.result["version"];
+  whIncomeDraft = call("approve", whIncomeId, whIncomeCmd);
+  check(whIncomeDraft.success && whIncomeDraft.result["status"] == "Approved",
+        "approve income withholding payment voucher");
+  const auto whIncomeProposal = whIncomeDraft.result["proposedJournal"];
+  const auto beforeWhIncomeBalances = balances();
+  whIncomeCmd["version"] = whIncomeDraft.result["version"];
+  auto whIncomePosted = call("post", whIncomeId, whIncomeCmd);
+  check(whIncomePosted.success && whIncomePosted.result["status"] == "Posted" &&
+            !whIncomePosted.result["journalId"].isNull(),
+        "post income withholding payment voucher");
+  auto whIncomeJournal =
+      JournalService::execute("get", whIncomePosted.result["journalId"].asString(),
+                              unit, {}, {tenant, actor})
+          .get();
+  check(whIncomeJournal.success, "fetch posted income withholding journal");
+  verifyPosted(whIncomePosted.result, whIncomeProposal, whIncomeJournal.result,
+               beforeWhIncomeBalances, "income withholding payment");
+
+  auto whParentAfterIncome = call("get", whParentId);
+  check(whParentAfterIncome.success &&
+            whParentAfterIncome.result["isWithholdingPaid"] == true &&
+            whParentAfterIncome.result["isVatWithholdingPaid"] == false,
+        "posting income withholding voucher flips parent isWithholdingPaid");
+
+  // Duplicate draft for already-paid income withholding cannot post, nor can a
+  // new one be created.
+  auto newAfterPaid = whChildBase;
+  newAfterPaid["requestId"] = "a0000000-0000-4000-8000-000000000094";
+  check(!call("create", "", newAfterPaid).success,
+        "cannot create another withholding payment after parent income settled");
+  Json::Value dupCmd;
+  dupCmd["version"] = whDupCreated.result["version"];
+  auto dupSubmitted = call("submit", whDupId, dupCmd);
+  dupCmd["version"] = dupSubmitted.result["version"];
+  auto dupApproved = call("approve", whDupId, dupCmd);
+  dupCmd["version"] = dupApproved.result["version"];
+  const auto balancesBeforeDupPost = balances();
+  const auto batchesBeforeDupPost = count("gl_journal_batches");
+  auto dupPosted = call("post", whDupId, dupCmd);
+  check(!dupPosted.success && dupPosted.error["code"] == "conflict" &&
+            count("gl_journal_batches") == batchesBeforeDupPost &&
+            balances() == balancesBeforeDupPost,
+        "duplicate withholding draft cannot post after parent is already paid");
+
+  // VAT withholding on the same parent remains independently settleable.
+  auto whVatInput = whChildBase;
+  whVatInput["requestId"] = "a0000000-0000-4000-8000-000000000095";
+  whVatInput["taxType"] = "vat-withholding";
+  whVatInput["description"] = "VAT withholding remittance";
+  whVatInput["lines"][0]["localAmount"] =
+      whParent.result["taxSummary"]["vatWithholding"].asString();
+  whVatInput["lines"][0]["description"] = "7% VAT Withholding";
+  auto whVat = call("create", "", whVatInput);
+  check(whVat.success, "create VAT withholding payment voucher");
+  const std::string whVatId = whVat.result["id"].asString();
+  Json::Value whVatCmd;
+  whVatCmd["version"] = whVat.result["version"];
+  whVat = call("submit", whVatId, whVatCmd);
+  whVatCmd["version"] = whVat.result["version"];
+  whVat = call("approve", whVatId, whVatCmd);
+  const auto whVatProposal = whVat.result["proposedJournal"];
+  const auto beforeWhVatBalances = balances();
+  whVatCmd["version"] = whVat.result["version"];
+  auto whVatPosted = call("post", whVatId, whVatCmd);
+  check(whVatPosted.success && whVatPosted.result["status"] == "Posted",
+        "post VAT withholding payment voucher");
+  auto whVatJournal =
+      JournalService::execute("get", whVatPosted.result["journalId"].asString(),
+                              unit, {}, {tenant, actor})
+          .get();
+  check(whVatJournal.success, "fetch posted VAT withholding journal");
+  verifyPosted(whVatPosted.result, whVatProposal, whVatJournal.result,
+               beforeWhVatBalances, "VAT withholding payment");
+  auto whParentAfterVat = call("get", whParentId);
+  check(whParentAfterVat.success &&
+            whParentAfterVat.result["isWithholdingPaid"] == true &&
+            whParentAfterVat.result["isVatWithholdingPaid"] == true,
+        "posting VAT withholding voucher flips parent isVatWithholdingPaid");
+
   std::cout << checks
             << " payment and receipt voucher PostgreSQL checks passed\n";
 
