@@ -270,6 +270,11 @@ const paymentVoucher = (overrides = {}) => ({
   ...overrides,
 })
 const draftPayment = paymentVoucher()
+// The payment points at the voucher it settles by carrying its number as the line
+// reference; changing that reference (which the user may do) breaks the link.
+const draftPaymentOtherRef = paymentVoucher({
+  lines: [{ ...paymentVoucher().lines[0], referenceNumber: 'SPV-2026-0099' }],
+})
 assert.equal(withholding.isWithholdingPaymentVoucher(draftPayment, baseVoucher, 'vat'), true)
 assert.equal(withholding.isWithholdingPaymentVoucher(draftPayment, baseVoucher, 'income'), false, 'an income payment cannot settle VAT withholding')
 assert.equal(withholding.isWithholdingPaymentVoucher(paymentVoucher({ lines: [...lines] }), baseVoucher, 'vat'), false, 'ordinary supplier payments do not settle withholding')
@@ -281,6 +286,156 @@ assert.equal(withholding.matchesWithholdingView(baseVoucher, view('vat', true), 
 assert.equal(withholding.matchesWithholdingView(baseVoucher, view('vat', true), [paymentVoucher({ status: 'Posted' })]), true)
 assert.equal(withholding.withholdingPaymentVoucher(baseVoucher, [draftPayment], 'vat')?.voucherNumber, 'SPV-2026-0101')
 assert.equal(withholding.withholdingPaymentVoucher(baseVoucher, [draftPayment], 'income'), null)
+
+// 7b. Settlement is attributed to one voucher: a payment naming another voucher and
+// paying another supplier (or another amount) never moves this row to Paid.
+const otherSourcePayment = paymentVoucher({
+  id: 'payment-2',
+  voucherNumber: 'SPV-2026-0102',
+  status: 'Posted',
+  payeeId: 'another-supplier',
+  payeeName: 'Another Supplier Ltd',
+  lines: [{ ...paymentVoucher().lines[0], referenceNumber: 'SPV-2026-0099' }],
+})
+assert.equal(
+  withholding.withholdingIsPaid(baseVoucher, 'vat', [baseVoucher, otherSourcePayment]),
+  false,
+  'a payment for another voucher and supplier does not settle this withholding',
+)
+// Same withholding GL but a different amount than this voucher withheld: the
+// payment belongs to another voucher's withholding.
+const otherAmountPayment = paymentVoucher({
+  id: 'payment-3',
+  voucherNumber: 'SPV-2026-0103',
+  status: 'Posted',
+  payeeId: 'another-supplier',
+  lines: [{ ...paymentVoucher().lines[0], localAmount: '100.000000' }],
+})
+assert.equal(
+  withholding.withholdingIsPaid(baseVoucher, 'vat', [baseVoucher, otherAmountPayment]),
+  false,
+  'a payment of another amount does not settle this withholding',
+)
+assert.equal(
+  withholding.withholdingPaymentSourceId(otherAmountPayment, 'vat', [baseVoucher, otherAmountPayment]),
+  '',
+  'a payment of another amount cannot be attributed',
+)
+assert.equal(
+  withholding.withholdingPaymentSourceId(draftPayment, 'vat', [draftPayment]),
+  '',
+  'a payment whose source is not loaded settles nothing',
+)
+
+// 7c. A superseded draft must never hide the posted remittance: the settled
+// register is decided by any posted payment, whatever the order of the list.
+const postedPayment = paymentVoucher({
+  id: 'payment-9',
+  voucherNumber: 'SPV-2026-0199',
+  status: 'Posted',
+})
+const scenario = (payments) => [
+  withholding.matchesWithholdingView(baseVoucher, view('vat', false), payments),
+  withholding.matchesWithholdingView(baseVoucher, view('vat', true), payments),
+  withholding.withholdingPaymentVoucher(baseVoucher, payments, 'vat')?.status ?? null,
+]
+// A payment whose reference names another voucher does not settle this one.
+assert.deepEqual(scenario([draftPaymentOtherRef, postedPayment]), [false, true, 'Posted'])
+const drawer = () => paymentVoucher({ id: 'draft-a', voucherNumber: 'SPV-2026-0150' })
+// Only a draft: the withholding is captured but not remitted, so it stays unpaid.
+assert.deepEqual(scenario([drawer()]), [true, false, 'Draft'])
+// A draft before or after the posted one changes nothing: the row is settled.
+for (const payments of [[postedPayment, drawer()], [drawer(), postedPayment]]) {
+  const [unpaid, paid, reference] = scenario(payments)
+  assert.equal(unpaid, false, 'a posted payment removes the row from the Unpaid register')
+  assert.equal(paid, true, 'the row belongs to the Paid register')
+  assert.equal(reference, 'Posted', 'the posted payment is the settled reference')
+}
+assert.equal(withholding.withholdingPaymentVoucher(baseVoucher, [draftPayment, postedPayment], 'vat')?.voucherNumber, 'SPV-2026-0199')
+assert.equal(withholding.withholdingPaymentVoucher(baseVoucher, [postedPayment, draftPayment], 'vat')?.voucherNumber, 'SPV-2026-0199')
+assert.equal(withholding.withholdingIsPaid(baseVoucher, 'vat', [draftPayment, postedPayment]), true)
+assert.equal(withholding.withholdingIsPaid(baseVoucher, 'vat', [postedPayment, draftPayment]), true)
+assert.equal(withholding.withholdingIsPaid(baseVoucher, 'vat', [draftPayment]), false)
+assert.equal(
+  withholding.matchesWithholdingView(
+    postedPayment,
+    view('vat', false),
+    [baseVoucher, postedPayment],
+  ),
+  false,
+  'the payment voucher is not itself an outstanding withholding',
+)
+
+// 7d. When the user edits both labels away, the payment is still attributed by
+// payee and amount — but only when exactly one voucher matches; otherwise the
+// payment settles nothing rather than the wrong voucher.
+const relabelled = paymentVoucher({
+  id: 'payment-4',
+  voucherNumber: 'SPV-2026-0175',
+  status: 'Posted',
+  payeeId: baseVoucher.payeeId,
+  lines: [{
+    ...paymentVoucher().lines[0],
+    referenceNumber: 'RELABELLED',
+    description: 'VAT withholding remittance',
+  }],
+})
+assert.equal(withholding.withholdingIsPaid(baseVoucher, 'vat', [relabelled]), true, 'payee and amount identify the settled voucher')
+// A label that names nothing loaded is still attributed by the payee the payment
+// carries, so an edited reference does not strand a settled voucher.
+const editedReference = paymentVoucher({
+  id: 'payment-5',
+  voucherNumber: 'SPV-2026-0185',
+  status: 'Posted',
+  lines: [{
+    ...paymentVoucher().lines[0],
+    invoiceNumber: 'PWV-2026-0042',
+    referenceNumber: 'PWV449',
+    description: '7% VAT Withholding · Adom Trading Company',
+  }],
+})
+assert.equal(
+  withholding.withholdingIsPaid(baseVoucher, 'vat', [baseVoucher, editedReference]),
+  true,
+  'a payment with an edited reference still settles the voucher it pays',
+)
+assert.equal(
+  withholding.matchesWithholdingView(baseVoucher, view('vat', false), [baseVoucher, editedReference]),
+  false,
+  'the settled voucher leaves the unpaid register',
+)
+// Amount matching is exact: a payment of a different amount is another voucher's
+// withholding, even when it sits on the same GL.
+const shortPayment = paymentVoucher({
+  id: 'payment-6',
+  voucherNumber: 'SPV-2026-0186',
+  status: 'Posted',
+  lines: [{ ...paymentVoucher().lines[0], localAmount: '420.100000' }],
+})
+assert.equal(
+  withholding.withholdingIsPaid(baseVoucher, 'vat', [baseVoucher, shortPayment]),
+  false,
+  'a payment of a different amount settles nothing',
+)
+const samePayeeTwin = {
+  ...baseVoucher,
+  id: 'voucher-2',
+  voucherNumber: 'SPV-2026-0043',
+}
+assert.equal(
+  withholding.withholdingIsPaid(
+    baseVoucher,
+    'vat',
+    [baseVoucher, samePayeeTwin, relabelled],
+  ),
+  false,
+  'an ambiguous relabelled payment settles nothing',
+)
+assert.equal(
+  withholding.withholdingPaymentSourceId(relabelled, 'vat', [baseVoucher, samePayeeTwin, relabelled]),
+  '',
+  'the payment cannot be attributed when two vouchers look the same',
+)
 
 // 8. The Pay action raises a payment voucher, so it is offered on the unpaid
 // registers for approved (or already supplier-paid) vouchers that withhold the

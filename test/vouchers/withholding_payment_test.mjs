@@ -90,6 +90,8 @@ const draftPayment = {
 
 let savedPayment = null
 let existingPayment = false
+// An older draft payment voucher left over for the same withholding.
+let supersededDraft = false
 // When true the existing payment voucher has been posted.
 let settled = false
 
@@ -127,7 +129,8 @@ function createUpstream() {
     })
     if (p === '/api/v1/ledger/vouchers' && req.method === 'GET') {
       const payment = settled ? { ...draftPayment, status: 'Posted' } : draftPayment
-      const items = [source, ...(existingPayment || settled ? [payment] : []), ...(savedPayment ? [savedPayment] : [])]
+      const superseded = supersededDraft ? [{ ...draftPayment, id: id(43), voucherNumber: 'SPV-2026-0099' }] : []
+      const items = [source, ...(existingPayment || settled ? [payment] : []), ...superseded, ...(savedPayment ? [savedPayment] : [])]
       return send(200, { items, total: items.length })
     }
     if (p === `/api/v1/ledger/vouchers/${sourceId}` && req.method === 'GET') return send(200, source)
@@ -296,6 +299,18 @@ try {
   const settledPaid = await get('/ledger/vouchers/paid-vat-withholding')
   check(settledPaid.html.includes('SPV-2026-0042'), 'a settled withholding joins the paid register')
   check(settledPaid.html.includes('Remitted by SPV-2026-0100'), 'the paid register names the settling payment voucher')
+
+  // An older draft payment voucher for the same withholding must not hide the
+  // posted one: the row stays settled and the posted payment is the reference.
+  supersededDraft = true
+  const withDraftUnpaid = await get('/ledger/vouchers/unpaid-vat-withholding')
+  check(!withDraftUnpaid.html.includes('aria-label="Pay SPV-2026-0042"'), 'a leftover draft does not return the row to the unpaid register')
+  const withDraftPaid = await get('/ledger/vouchers/paid-vat-withholding')
+  check(withDraftPaid.html.includes('Remitted by SPV-2026-0100'), 'the posted payment is still the settled reference')
+  check(!withDraftPaid.html.includes('Remitted by SPV-2026-0099'), 'the superseded draft is not credited as the remittance')
+  const withDraftResume = await get(`/ledger/vouchers/withholding-payment/vat-withholding?withholding=${sourceId}`)
+  check(!withDraftResume.html.includes('Update payment voucher'), 'a settled withholding never resumes the leftover draft')
+  supersededDraft = false
   const settledResume = await get(`/ledger/vouchers/withholding-payment/vat-withholding?withholding=${sourceId}`)
   check(settledResume.html.includes('already exists for this withholding') || settledResume.html.includes('posted'), 'the entry page reports an already-raised payment')
   settled = false
