@@ -29,6 +29,7 @@ import {
   canPayWithholdingVoucher,
   matchesWithholdingView,
   withholdingPaymentRoute,
+  withholdingPaymentSourceId,
   withholdingPaymentVoucher,
   withholdingViewDescription,
   withholdingViewSlug,
@@ -75,27 +76,55 @@ const actionPending = ref(false)
 const actionError = ref('')
 const actionSuccess = ref('')
 
+// A withholding register must load every voucher type: the payment that settles a
+// row is a supplier payment, so filtering it out of the response would leave the
+// row in the unpaid register after it was paid. The type choice is applied below.
+const listTypeFilter = () =>
+  props.withholding || typeFilter.value === 'all' ? '' : typeFilter.value
 const { data, pending, error, refresh } =
   await useAsyncData<LedgerVouchersResponse>(
     `ledger-voucher-register-${props.withholding ? withholdingViewSlug(props.withholding) : props.history ? 'history' : 'register'}`,
     () =>
       api.list({
         search: search.value,
-        type: typeFilter.value === 'all' ? '' : typeFilter.value,
+        type: listTypeFilter(),
         status: statusFilter.value,
       }),
-    { watch: [search, typeFilter, statusFilter] },
+    { watch: [search, statusFilter, listTypeFilter] },
   )
 
-// A withholding row is settled by its own posted withholding payment voucher, so
-// that payment is part of the evidence used to place the row in a register.
+// A withholding payment voucher is an ordinary supplier payment whose single line
+// debits the withholding GL, so it appears in this same list. It is not a withholding
+// row itself, and it is what moves the voucher it pays to the Paid register, so both
+// halves are read from this one response — the complete list the service returns
+// (it refuses to answer for more than 1000 vouchers).
 const registerItems = computed(() => data.value?.items ?? [])
+const withholdingPaymentIds = computed(() => {
+  const view = props.withholding
+  if (!view) return new Set<string>()
+  const items = registerItems.value
+  return new Set(
+    items
+      .filter(
+        (voucher) =>
+          withholdingPaymentSourceId(voucher, view.component, items) !== '',
+      )
+      .map((voucher) => voucher.id),
+  )
+})
+const matchesTypeFilter = (voucher: LedgerVoucher) =>
+  typeFilter.value === 'all' || voucher.type === typeFilter.value
 const vouchers = computed(() => {
   const items = registerItems.value
   const view = props.withholding
-  return view
-    ? items.filter((voucher) => matchesWithholdingView(voucher, view, items))
-    : items
+  if (!view) return items
+  const payments = withholdingPaymentIds.value
+  return items.filter(
+    (voucher) =>
+      matchesTypeFilter(voucher) &&
+      !payments.has(voucher.id) &&
+      matchesWithholdingView(voucher, view, items),
+  )
 })
 const canPay = (voucher: LedgerVoucher) =>
   props.withholding
