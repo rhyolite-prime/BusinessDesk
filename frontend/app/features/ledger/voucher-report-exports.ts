@@ -1,5 +1,5 @@
 import type { TDocumentDefinitions, TableCell as PdfCell, Content, Column } from 'pdfmake/interfaces'
-import type { VoucherReport } from './voucher-report'
+import type { VoucherReport, VoucherReportRow } from './voucher-report'
 
 const widths = [12, 6, 12, 22, 16, 16, 16]
 
@@ -164,21 +164,35 @@ export function voucherPdfDefinition(report: VoucherReport): TDocumentDefinition
   if (report.voucherType === 'customer-receipt' && report.receiptData) {
     return customerReceiptPdfDefinition(report)
   }
-  const rows: PdfCell[][] = report.voucherRows.map(row => {
+  const toCells = (row: VoucherReportRow): PdfCell[] => {
     const result: PdfCell[] = []
     for (const item of row.cells) {
       result.push({ text: item.text, colSpan: item.span || 1, bold: item.bold, alignment: item.align, margin: [3, 4, 3, 4], fillColor: row.header ? '#eeeeee' : undefined })
       for (let n = 1; n < (item.span || 1); n++) result.push({})
     }
     return result
+  }
+  const layout = { hLineWidth: () => 0.6, vLineWidth: () => 0.6, hLineColor: () => '#555555', vLineColor: () => '#555555' }
+  const table = (rows: VoucherReportRow[], headerRows: number, pageBreak?: 'before'): Content => ({
+    table: { headerRows, widths: widths.map(w => `${w}%`), body: rows.map(toCells), dontBreakRows: true },
+    layout,
+    ...(pageBreak ? { pageBreak } : {}),
   })
+  // The proposed journal entry is a separate posting snapshot, so it starts on
+  // its own page with its own repeating header rather than sharing the
+  // settlement table's column header.
+  const journalStart = report.voucherRows.findIndex(row => row.journalSection)
+  const settlementRows = journalStart < 0 ? report.voucherRows : report.voucherRows.slice(0, journalStart)
+  const journalRows = journalStart < 0 ? [] : report.voucherRows.slice(journalStart)
+  const content: Content[] = [table(settlementRows, 5)]
+  if (journalRows.length) content.push(table(journalRows, 2, 'before'))
   return {
     info: { title: report.title, author: report.companyName, creator: 'BusinessDesk' },
     pageSize: 'A4', pageOrientation: 'landscape', pageMargins: [30, 65, 30, 38],
     defaultStyle: { font: 'Roboto', fontSize: 8, color: '#171717' },
     header: { margin: [30, 16, 30, 0], stack: [{ text: report.companyName, bold: true, fontSize: 12, alignment: 'center' }, { text: report.subtitle, fontSize: 8, alignment: 'center', margin: [0, 4, 0, 0] }] },
     footer: (page, pages) => ({ text: `Page ${page} of ${pages}`, alignment: 'right', margin: [30, 10, 30, 0], fontSize: 8 }),
-    content: [{ table: { headerRows: 5, widths: widths.map(w => `${w}%`), body: rows, dontBreakRows: true }, layout: { hLineWidth: () => 0.6, vLineWidth: () => 0.6, hLineColor: () => '#555555', vLineColor: () => '#555555' } }],
+    content,
   }
 }
 
@@ -208,7 +222,10 @@ export async function createVoucherExcel(report: VoucherReport): Promise<Blob> {
     const row = sheet.addRow([title]); sheet.mergeCells(row.number, 1, row.number, 7)
     row.font = { bold: true, size: row.number === 1 ? 14 : 9 }; row.alignment = { horizontal: 'center', wrapText: true }; row.height = 24
   }
+  // Keep the proposed journal entry on its own printed page, with its own
+  // repeating column header, instead of appending it to the settlement table.
   for (const entry of report.voucherRows) {
+    if (entry.journalSection) sheet.getRow(sheet.rowCount).addPageBreak()
     const row = sheet.addRow([]); let col = 1
     for (const item of entry.cells) {
       const span = item.span || 1
@@ -233,8 +250,24 @@ export async function createVoucherExcel(report: VoucherReport): Promise<Blob> {
 export async function createVoucherWord(report: VoucherReport): Promise<Blob> {
   const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType } = await import('docx')
   const isReceipt = report.voucherType === 'customer-receipt' && !!report.receiptData
-  const paragraph = (text: string, bold = false, align?: 'left' | 'center' | 'right') => new Paragraph({ alignment: align, children: [new TextRun({ text, bold, size: 18 })] })
-  const rows = report.voucherRows.map((row, index) => new TableRow({ cantSplit: true, tableHeader: index < 5, children: row.cells.map(item => new TableCell({ columnSpan: item.span || 1, shading: row.header ? { fill: 'EEEEEE' } : undefined, children: [paragraph(item.text, item.bold, item.align)] })) }))
+  const paragraph = (text: string, bold = false, align?: 'left' | 'center' | 'right', pageBreak = false) => new Paragraph({ alignment: align, pageBreakBefore: pageBreak, children: [new TextRun({ text, bold, size: 18 })] })
+  // The settlement table repeats its own header; the proposed journal entry
+  // keeps a repeated header of its own and starts on a fresh page.
+  const journalStart = report.voucherRows.findIndex(row => row.journalSection)
+  const journalHeader = journalStart < 0 ? -1 : report.voucherRows.findIndex((row, index) => index > journalStart && row.header)
+  const headerRows = new Set([0, 1, 2, 3, 4].filter(index => index < report.voucherRows.length))
+  if (journalHeader >= 0) headerRows.add(journalHeader)
+  const rows = report.voucherRows.map((row, index) => new TableRow({
+    cantSplit: true,
+    tableHeader: headerRows.has(index),
+    children: row.cells.map((item, cellIndex) => new TableCell({
+      columnSpan: item.span || 1,
+      shading: row.header ? { fill: 'EEEEEE' } : undefined,
+      // A page break inside the first cell moves the journal section, not the
+      // preceding settlement rows, to the next page.
+      children: [paragraph(item.text, item.bold, item.align, index === journalStart && cellIndex === 0)],
+    })),
+  }))
   const doc = new Document({ creator: 'BusinessDesk', title: report.title, sections: [{ properties: { page: { size: isReceipt ? { width: 11906, height: 16838 } : { width: 16838, height: 11906 }, margin: { top: 650, bottom: 650, left: 650, right: 650 } } }, children: [
     new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: report.companyName, bold: true, size: 26 })] }),
     new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 180 }, children: [new TextRun({ text: report.subtitle, size: 18 })] }),

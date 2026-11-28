@@ -24,9 +24,33 @@ import type {
 } from '../voucher-data'
 import { voucherTypeMetadata, voucherTypeInfo, isLedgerVoucherType } from '../voucher-data'
 import { taxKeys, taxLabels } from '../voucher-tax'
+import {
+  matchesWithholdingView,
+  withholdingViewDescription,
+  withholdingViewSlug,
+  withholdingViewTitle,
+  type WithholdingView,
+} from '../voucher-withholding'
 import { useLedgerVoucherApi } from '../useLedgerVoucherApi'
 
-const props = defineProps<{ history?: boolean }>()
+const props = defineProps<{ history?: boolean; withholding?: WithholdingView }>()
+
+const pageTitle = computed(() =>
+  props.withholding ? withholdingViewTitle(props.withholding) : props.history ? 'Voucher history' : 'Vouchers',
+)
+const pageDescription = computed(() => {
+  if (props.withholding) return withholdingViewDescription(props.withholding)
+  return props.history
+    ? 'Review voucher batches and their posting status.'
+    : 'Prepare supplier payments, employee payments, and customer receipts.'
+})
+const csvFileName = computed(() =>
+  props.withholding
+    ? `${withholdingViewSlug(props.withholding)}-vouchers.csv`
+    : props.history
+      ? 'voucher-history.csv'
+      : 'general-ledger-vouchers.csv',
+)
 
 const api = useLedgerVoucherApi()
 const search = ref('')
@@ -49,7 +73,7 @@ const actionSuccess = ref('')
 
 const { data, pending, error, refresh } =
   await useAsyncData<LedgerVouchersResponse>(
-    'ledger-voucher-register',
+    `ledger-voucher-register-${props.withholding ? withholdingViewSlug(props.withholding) : props.history ? 'history' : 'register'}`,
     () =>
       api.list({
         search: search.value,
@@ -59,7 +83,46 @@ const { data, pending, error, refresh } =
     { watch: [search, typeFilter, statusFilter] },
   )
 
-const vouchers = computed(() => data.value?.items ?? [])
+const vouchers = computed(() => {
+  const items = data.value?.items ?? []
+  const view = props.withholding
+  return view ? items.filter((voucher) => matchesWithholdingView(voucher, view)) : items
+})
+
+// Proposed-journal lines store account IDs only. Load the catalog for the units
+// in view so details never show a raw UUID; saved voucher labels remain the
+// fallback whenever the catalog cannot be read.
+const accountsByUnit = ref<Record<string, Map<string, string>>>({})
+const loadedUnits = new Set<string>()
+const requestFetch = useRequestFetch()
+async function resolveAccounts(unitId: string | undefined) {
+  if (!unitId || loadedUnits.has(unitId)) return
+  loadedUnits.add(unitId)
+  const labels = new Map<string, string>()
+  try {
+    for (let pageNo = 1; pageNo <= 50; pageNo++) {
+      const page = await requestFetch<{ data?: Array<{ id: string; accountNumber: string; accountName: string }>; totalPages?: number }>(
+        '/api/ledger/accounts',
+        { query: { accountingUnitId: unitId, pageNo, pageSize: 200 }, retry: 0 },
+      )
+      const rows = Array.isArray(page?.data) ? page.data : []
+      for (const row of rows) {
+        const label = [row.accountNumber, row.accountName].filter(Boolean).join(' — ')
+        if (row.id && label) labels.set(row.id, label)
+      }
+      if (!rows.length || pageNo >= Number(page?.totalPages || 1)) break
+    }
+  } catch {
+    // Keep the voucher's own saved labels; the details still render.
+  }
+  accountsByUnit.value = { ...accountsByUnit.value, [unitId]: labels }
+  if (!labels.size) loadedUnits.delete(unitId)
+}
+watch(
+  selectedVoucher,
+  (voucher) => { void resolveAccounts(voucher?.accountingUnitId) },
+  { immediate: true },
+)
 const selectedVouchers = computed(() =>
   vouchers.value.filter((voucher) => selectedIds.value.has(voucher.id)),
 )
@@ -195,24 +258,38 @@ async function executeAction() {
   }
 }
 
+function proposedJournalAccount(voucher: LedgerVoucher, accountId: string) {
+  const catalog = voucher.accountingUnitId
+    ? accountsByUnit.value[voucher.accountingUnitId]
+    : undefined
+  const catalogLabel = catalog?.get(accountId)
+  if (catalogLabel) return catalogLabel
+  if (accountId === voucher.bankGlAccountId && voucher.bankGlAccountName)
+    return voucher.bankGlAccountName
+  const known =
+    voucher.lines.find((l) => l.accountId === accountId) ||
+    voucher.retentions.find((r) => r.accountId === accountId)
+  if (known) return [known.accountNumber, known.accountName].filter(Boolean).join(' — ')
+  // Withholding credit accounts are only referenced by the tax configuration.
+  for (const key of taxKeys) {
+    const tax = voucher.taxes?.[key] as
+      | { accountId?: string | null; accountNumber?: string; accountName?: string }
+      | undefined
+    if (tax?.accountId !== accountId) continue
+    const label = [tax.accountNumber, tax.accountName].filter(Boolean).join(' — ')
+    if (label) return label
+  }
+  return 'Unavailable account'
+}
+
 function proposedJournal(voucher: LedgerVoucher) {
   if (voucher.proposedJournal)
-    return voucher.proposedJournal.lines.map((line) => {
-      const known =
-        voucher.lines.find((l) => l.accountId === line.accountId) ||
-        voucher.retentions.find((r) => r.accountId === line.accountId)
-      return {
-        account:
-          line.accountId === voucher.bankGlAccountId
-            ? voucher.bankGlAccountName
-            : known
-              ? `${known.accountNumber} — ${known.accountName}`
-              : line.accountId,
-        description: line.description,
-        debit: line.debit,
-        credit: line.credit,
-      }
-    })
+    return voucher.proposedJournal.lines.map((line) => ({
+      account: proposedJournalAccount(voucher, line.accountId),
+      description: line.description,
+      debit: line.debit,
+      credit: line.credit,
+    }))
   const lines: Array<{
     account: string
     description: string
@@ -327,7 +404,7 @@ function exportCsv() {
   )
   const link = document.createElement('a')
   link.href = url
-  link.download = props.history ? 'voucher-history.csv' : 'general-ledger-vouchers.csv'
+  link.download = csvFileName.value
   link.click()
   URL.revokeObjectURL(url)
 }
@@ -337,14 +414,14 @@ function exportCsv() {
   <div class="space-y-6">
     <section class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
-        <div class="mb-2 text-xs font-medium text-slate-400">General Ledger <span class="mx-1 text-slate-300">/</span> {{ history ? 'Voucher history' : 'Transactions' }}</div>
-        <h1 class="text-[26px] font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[30px]">{{ history ? 'Voucher history' : 'Vouchers' }}</h1>
-        <p class="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{{ history ? 'Review voucher batches and their posting status.' : 'Prepare supplier payments, employee payments, and customer receipts.' }}</p>
+        <div class="mb-2 text-xs font-medium text-slate-400">General Ledger <span class="mx-1 text-slate-300">/</span> {{ withholding ? `Vouchers / ${pageTitle}` : history ? 'Voucher history' : 'Transactions' }}</div>
+        <h1 class="text-[26px] font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[30px]">{{ pageTitle }}</h1>
+        <p class="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{{ pageDescription }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <NuxtLink v-if="history" to="/ledger/vouchers" class="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"><Clock3 :size="14" /> Voucher register</NuxtLink>
+        <NuxtLink v-if="history || withholding" to="/ledger/vouchers" class="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"><Clock3 :size="14" /> Voucher register</NuxtLink>
         <button type="button" class="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800" @click="exportCsv"><ArrowDownToLine :size="14" /> Export</button>
-        <button v-if="!history" type="button" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-700 px-4 text-xs font-semibold text-white shadow-sm shadow-brand-900/15 hover:bg-brand-800" @click="showCreateMenu = true"><Plus :size="15" /> Create voucher</button>
+        <button v-if="!history && !withholding" type="button" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-700 px-4 text-xs font-semibold text-white shadow-sm shadow-brand-900/15 hover:bg-brand-800" @click="showCreateMenu = true"><Plus :size="15" /> Create voucher</button>
       </div>
     </section>
 
@@ -385,7 +462,7 @@ function exportCsv() {
         <table class="w-full text-left" :class="history ? 'min-w-[1440px]' : 'min-w-[1120px]'">
           <thead class="bg-slate-50/70 text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:bg-slate-900/50">
             <tr>
-              <th class="w-10 px-4 py-3"><input type="checkbox" :checked="allVisibleSelected" aria-label="Select all visible vouchers" class="rounded border-slate-300 text-brand-700 focus:ring-brand-500" @change="toggleVisible" /></th>
+              <th v-if="!history" class="w-10 px-4 py-3"><input type="checkbox" :checked="allVisibleSelected" aria-label="Select all visible vouchers" class="rounded border-slate-300 text-brand-700 focus:ring-brand-500" @change="toggleVisible" /></th>
               <th class="px-4 py-3">Voucher number</th>
               <th class="px-4 py-3">Payee / description</th>
               <th class="px-4 py-3">Entry date</th>
@@ -427,7 +504,7 @@ function exportCsv() {
                 <button v-if="voucher.status === 'Draft'" type="button" class="rounded-md p-2 text-rose-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30" :aria-label="`Delete ${voucher.voucherNumber}`" title="Delete draft" @click="requestVoucherAction(voucher, 'delete')"><Trash2 :size="14" /></button>
               </div></td>
             </tr>
-            <tr v-if="!pending && !vouchers.length"><td :colspan="history ? 14 : 10" class="px-5 py-12 text-center"><p class="text-sm font-semibold text-slate-700 dark:text-slate-200">No vouchers match</p><p class="mt-1 text-xs text-slate-400">Adjust the filters or create a new voucher.</p></td></tr>
+            <tr v-if="!pending && !vouchers.length"><td :colspan="history ? 14 : 10" class="px-5 py-12 text-center"><p class="text-sm font-semibold text-slate-700 dark:text-slate-200">No vouchers match</p><p class="mt-1 text-xs text-slate-400">{{ withholding ? 'No voucher currently matches this withholding register.' : 'Adjust the filters or create a new voucher.' }}</p></td></tr>
           </tbody>
         </table>
       </div>

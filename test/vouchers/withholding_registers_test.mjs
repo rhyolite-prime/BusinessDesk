@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import ts from '../../frontend/node_modules/typescript/lib/typescript.js'
+const transpile = s => ts.transpileModule(s, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
+const data = s => `data:text/javascript;base64,${Buffer.from(s).toString('base64')}`
+const require = createRequire(new URL('../../frontend/package.json', import.meta.url))
+const { voucherReport } = await import(data(transpile(await readFile('frontend/app/features/ledger/voucher-report.ts', 'utf8'))))
+let exportsSource = transpile(await readFile('frontend/app/features/ledger/voucher-report-exports.ts', 'utf8'))
+exportsSource = exportsSource.replace(/import\('([^']+)'\)/g, (_, name) => `import('${pathToFileURL(require.resolve(name))}')`)
+const { createVoucherPdf, createVoucherExcel, createVoucherWord, voucherPdfDefinition } = await import(data(exportsSource))
+// Inline the ledger money helpers so the withholding module stays standalone.
+const moneySource = transpile(await readFile('frontend/app/features/ledger/money.ts', 'utf8')).replace(/export /g, '')
+const withholdingSource = transpile(await readFile('frontend/app/features/ledger/voucher-withholding.ts', 'utf8'))
+  .replace(/^import \{ parseLedgerAmount \} from '\.\/money';$/m, '')
+const withholding = await import(data(`${moneySource}\n${withholdingSource}`))
+const pdfjs = await import(pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')))
+
+// A saved supplier voucher whose proposed journal references accounts that are
+// only identified by UUID, mirroring what the voucher service stores.
+const expenseAccount = '11111111-1111-4111-8111-111111111111'
+const bankAccount = '22222222-2222-4222-8222-222222222222'
+const withheldAccount = '33333333-3333-4333-8333-333333333333'
+const vatWithheldAccount = '44444444-4444-4444-8444-444444444444'
+const unknownAccount = '55555555-5555-4555-8555-555555555555'
+const lines = [{
+  id: 'line-1',
+  accountId: expenseAccount,
+  accountNumber: '5000',
+  accountName: 'Operating Expenses',
+  description: 'Office stationery',
+  invoiceNumber: 'INV-AT-2198',
+  referenceNumber: 'INV-AT-2198',
+  organizationUnitName: 'Head Office / Finance',
+  localAmount: '7500.000000',
+  foreignAmount: '0.000000',
+  isWithhold: true,
+}]
+const baseVoucher = {
+  id: 'voucher-1',
+  type: 'supplier-payment',
+  voucherNumber: 'SPV-2026-0042',
+  batchNumber: 'SPB-2026-0042',
+  accountingUnitId: '99999999-9999-4999-8999-999999999999',
+  entryDate: '2026-10-08',
+  paymentDate: '2026-10-09',
+  status: 'Posted',
+  payeeName: 'Adom Trading Company',
+  currencyCode: 'GHS',
+  baseCurrencyCode: 'GHS',
+  exchangeRate: '1.0000000000',
+  multiCurrency: false,
+  chequeNumber: '',
+  bankAccountName: 'GCB Bank PLC · BD-DEMO-001',
+  bankGlAccountId: bankAccount,
+  bankGlAccountName: '1010 — Bank — Main Operating',
+  mode: 'Bank transfer',
+  description: 'Office supplies and stationery',
+  totalAmount: '7500.000000',
+  foreignTotal: '0.000000',
+  retentionsTotal: '375.000000',
+  netAmount: '6225.000000',
+  taxes: {
+    nhil: { enabled: true, rate: '2.5' },
+    getfund: { enabled: true, rate: '2.5' },
+    vat: { enabled: true, rate: '15' },
+    cst: { enabled: false, rate: '0' },
+    covid: { enabled: false, rate: '0' },
+    incomeWithholding: { enabled: true, rate: '5', accountId: withheldAccount },
+    vatWithholding: { enabled: true, rate: '7', accountId: vatWithheldAccount },
+  },
+  taxSummary: {
+    gross: '7500.000000', base: '6000.000000', nhil: '150.000000', getfund: '150.000000',
+    vat: '900.000000', cst: '0.000000', covid: '0.000000',
+    incomeWithholding: '300.000000', vatWithholding: '420.000000',
+    retained: '375.000000', net: '6405.000000',
+    lines: [{ gross: '7500.000000' }], retentions: ['375.000000'], rounding: '0.000000',
+  },
+  lines,
+  retentions: [{
+    id: 'retention-1', accountId: '66666666-6666-4666-8666-666666666666',
+    accountNumber: '2200', accountName: 'Retention Payable', description: 'Retention',
+    value: '5', isPercentage: true, amount: '375.000000',
+  }],
+  proposedJournal: {
+    accountingUnitId: '99999999-9999-4999-8999-999999999999',
+    batchDate: '2026-10-08',
+    description: 'Office supplies and stationery',
+    periodId: null,
+    isMultiCurrency: false,
+    lines: [
+      { accountId: expenseAccount, currencyId: 'c', organizationUnitId: null, exchangeRate: '1.0000000000', debit: '7500.000000', credit: '0.000000', description: 'Office stationery', referenceNumber: 'INV-AT-2198', chequeNumber: '', transactionDate: '2026-10-08' },
+      { accountId: bankAccount, currencyId: 'c', organizationUnitId: null, exchangeRate: '1.0000000000', debit: '0.000000', credit: '6405.000000', description: 'Net supplier payment', referenceNumber: 'INV-AT-2198', chequeNumber: '', transactionDate: '2026-10-08' },
+      { accountId: withheldAccount, currencyId: 'c', organizationUnitId: null, exchangeRate: '1.0000000000', debit: '0.000000', credit: '300.000000', description: 'incomeWithholding · 5%', referenceNumber: 'INV-AT-2198', chequeNumber: '', transactionDate: '2026-10-08' },
+      { accountId: vatWithheldAccount, currencyId: 'c', organizationUnitId: null, exchangeRate: '1.0000000000', debit: '0.000000', credit: '420.000000', description: 'vatWithholding · 7%', referenceNumber: 'INV-AT-2198', chequeNumber: '', transactionDate: '2026-10-08' },
+      { accountId: '66666666-6666-4666-8666-666666666666', currencyId: 'c', organizationUnitId: null, exchangeRate: '1.0000000000', debit: '0.000000', credit: '375.000000', description: 'Retention', referenceNumber: 'INV-AT-2198', chequeNumber: '', transactionDate: '2026-10-08' },
+    ],
+  },
+}
+const journalRows = report => report.voucherRows.slice(report.voucherRows.findIndex(row => row.journalSection))
+const journalAccountText = report => journalRows(report).slice(2, -1).map(row => row.cells[0].text)
+
+// 1. Without the chart of accounts, the voucher's own saved labels are used and
+// no raw UUID is printed.
+const withoutCatalog = voucherReport(baseVoucher, 'Example Company')
+const fallbackAccounts = journalAccountText(withoutCatalog)
+assert.deepEqual(fallbackAccounts, [
+  '5000 — Operating Expenses',
+  '1010 — Bank — Main Operating',
+  'Unavailable account',
+  'Unavailable account',
+  '2200 — Retention Payable',
+])
+assert.ok(!JSON.stringify(withoutCatalog.voucherRows).includes(withheldAccount), 'Never prints the withholding account UUID')
+
+// 2. With the chart of accounts for the unit, every line is resolved by name.
+const catalog = [
+  { id: expenseAccount, accountNumber: '5000', name: 'Operating Expenses' },
+  { id: bankAccount, accountNumber: '1010', name: 'Bank — Main Operating' },
+  { id: withheldAccount, accountNumber: '2200', name: 'Withholding Tax Payable' },
+  { id: vatWithheldAccount, accountNumber: '2210', name: 'VAT Withholding Payable' },
+  { id: '66666666-6666-4666-8666-666666666666', accountNumber: '2300', name: 'Retention Payable' },
+  { id: unknownAccount, accountNumber: '9999', name: 'Unrelated Account' },
+]
+const report = voucherReport(baseVoucher, 'Example Company', catalog)
+assert.deepEqual(journalAccountText(report), [
+  '5000 — Operating Expenses',
+  '1010 — Bank — Main Operating',
+  '2200 — Withholding Tax Payable',
+  '2210 — VAT Withholding Payable',
+  '2300 — Retention Payable',
+])
+const serialized = JSON.stringify(report.voucherRows)
+for (const uuid of [expenseAccount, bankAccount, withheldAccount, vatWithheldAccount]) {
+  assert.ok(!serialized.includes(uuid), `Proposed journal never shows account ID ${uuid}`)
+}
+assert.ok(!serialized.includes('Unrelated Account'), 'Only referenced accounts appear')
+assert.equal(journalRows(report)[0].cells[0].text, 'Proposed journal entry')
+assert.equal(journalRows(report)[1].cells[0].text, 'Account')
+assert.equal(journalRows(report).at(-1).cells[0].text, 'Journal totals')
+assert.equal(journalRows(report).at(-1).cells[1].text, '7,500.00')
+assert.equal(journalRows(report).at(-1).cells[2].text, '7,500.00')
+
+// 3. The settlement table is unchanged and the journal section is separate.
+const settlementRows = report.voucherRows.slice(0, report.voucherRows.findIndex(row => row.journalSection))
+assert.equal(settlementRows.length, 18, '5 header + 1 allocation + 10 totals + retention heading and row')
+assert.ok(settlementRows.every(row => row.cells.reduce((n, c) => n + (c.span || 1), 0) === 7))
+assert.ok(settlementRows.some(row => row.cells.some(c => c.text === 'Income withheld (5%)')))
+
+// 4. PDF: the journal starts on its own page, repeats its own header and shows
+// account names rather than IDs.
+const pdf = await createVoucherPdf(report)
+assert.equal(Buffer.from(pdf).subarray(0, 4).toString(), '%PDF')
+const definition = voucherPdfDefinition(report)
+assert.equal(definition.content.length, 2, 'PDF has settlement and journal tables')
+assert.equal(definition.content[1].pageBreak, 'before')
+assert.equal(definition.content[1].table.headerRows, 2)
+const pdfDoc = await pdfjs.getDocument({ data: pdf.slice(), disableWorker: true }).promise
+let journalPage = ''
+for (let i = 1; i <= pdfDoc.numPages; i++) {
+  const page = await pdfDoc.getPage(i)
+  const text = (await page.getTextContent()).items.map(item => item.str || '').join(' ')
+  if (text.includes('Proposed journal entry')) journalPage = text
+}
+await pdfDoc.destroy()
+assert.ok(journalPage, 'PDF prints the proposed journal entry')
+for (const label of ['5000 — Operating Expenses', '2200 — Withholding Tax Payable', '2210 — VAT Withholding Payable', '2300 — Retention Payable']) {
+  assert.ok(journalPage.replace(/\s+/g, ' ').includes(label), `PDF shows ${label}`)
+}
+assert.ok(!journalPage.includes(expenseAccount) && !journalPage.includes(withheldAccount), 'PDF shows no account UUIDs')
+
+// 5. Excel/Word exports keep the resolved names and the journal page break.
+const book = new (require('exceljs').Workbook)()
+await book.xlsx.load(await (await createVoucherExcel(report)).arrayBuffer())
+const sheet = book.getWorksheet('Voucher')
+const sheetValues = []
+sheet.eachRow(row => row.eachCell(cell => sheetValues.push(String(cell.value ?? ''))))
+assert.ok(sheetValues.includes('2200 — Withholding Tax Payable'), 'Excel shows resolved account names')
+assert.ok(!sheetValues.some(value => /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(value)), 'Excel shows no account UUIDs')
+const zip = await require('jszip').loadAsync(await (await createVoucherWord(report)).arrayBuffer())
+const documentXml = await zip.file('word/document.xml').async('string')
+assert.ok(documentXml.includes('2210 — VAT Withholding Payable'), 'Word shows resolved account names')
+assert.ok(!documentXml.includes(vatWithheldAccount), 'Word shows no account UUIDs')
+assert.ok(documentXml.includes('<w:pageBreakBefore/>'), 'Word starts the journal on a new page')
+
+// 6. Withholding registers: paid status and the component actually withheld.
+const view = (component, paid) => ({ component, paid })
+assert.equal(withholding.withholdingViewTitle(view('income', false)), 'Unpaid Withholding')
+assert.equal(withholding.withholdingViewTitle(view('vat', false)), 'Unpaid VAT Withholding')
+assert.equal(withholding.withholdingViewTitle(view('income', true)), 'Paid Withholding')
+assert.equal(withholding.withholdingViewTitle(view('vat', true)), 'Paid VAT Withholding')
+assert.equal(withholding.withholdingViewSlug(view('vat', false)), 'unpaid-vat-withholding')
+assert.equal(withholding.voucherHasWithholding(baseVoucher, 'income'), true)
+assert.equal(withholding.voucherHasWithholding(baseVoucher, 'vat'), true)
+assert.equal(withholding.voucherIsPaid(baseVoucher), true)
+assert.equal(withholding.matchesWithholdingView(baseVoucher, view('income', true)), true)
+assert.equal(withholding.matchesWithholdingView(baseVoucher, view('income', false)), false)
+assert.equal(withholding.matchesWithholdingView({ ...baseVoucher, status: 'Approved' }, view('vat', false)), true)
+assert.equal(withholding.matchesWithholdingView({ ...baseVoucher, status: 'Draft' }, view('vat', true)), false)
+
+// A zero-deducted voucher is not withholding even if its form flags were enabled.
+const zeroWithholding = {
+  ...baseVoucher,
+  taxSummary: { ...baseVoucher.taxSummary, incomeWithholding: '0.000000', vatWithholding: '0.000000' },
+}
+assert.equal(withholding.voucherHasWithholding(zeroWithholding, 'income'), false)
+assert.equal(withholding.voucherHasWithholding(zeroWithholding, 'vat'), false)
+// Legacy records without a calculation snapshot fall back to the stored flags/totals.
+const legacy = {
+  ...baseVoucher,
+  taxSummary: undefined,
+  totalWithheld: '300.000000',
+  taxes: { ...baseVoucher.taxes, vatWithholding: { enabled: false, rate: '0' } },
+}
+assert.equal(withholding.voucherHasWithholding(legacy, 'income'), true, 'legacy total counts as withholding')
+assert.equal(withholding.voucherHasWithholding(legacy, 'vat'), false, 'legacy disabled flag is respected')
+assert.equal(withholding.matchesWithholdingView(legacy, view('vat', true)), false)
+assert.equal(withholding.voucherWithholdingAmount(legacy, 'income'), '300.000000')
+
+// 7. Pages and menu items exist for all four registers.
+const pages = {
+  'unpaid-withholding': ["component: 'income'", 'paid: false'],
+  'unpaid-vat-withholding': ["component: 'vat'", 'paid: false'],
+  'paid-withholding': ["component: 'income'", 'paid: true'],
+  'paid-vat-withholding': ["component: 'vat'", 'paid: true'],
+}
+for (const [slug, expectations] of Object.entries(pages)) {
+  const source = await readFile(`frontend/app/pages/ledger/vouchers/${slug}.vue`, 'utf8')
+  assert.ok(source.includes('VoucherRegister'), `${slug} renders the voucher register`)
+  assert.ok(source.includes('history'), `${slug} uses the voucher history columns`)
+  assert.ok(source.includes(':withholding="view"'), `${slug} passes its withholding view`)
+  for (const expectation of expectations) assert.ok(source.includes(expectation), `${slug} selects ${expectation}`)
+}
+const sidebar = await readFile('frontend/layers/shared-resource/app/components/SharedSidebar.vue', 'utf8')
+for (const [label, slug] of [
+  ['Unpaid Withholding', 'unpaid-withholding'],
+  ['Unpaid VAT Withholding', 'unpaid-vat-withholding'],
+  ['Paid Withholding', 'paid-withholding'],
+  ['Paid VAT Withholding', 'paid-vat-withholding'],
+]) {
+  assert.ok(sidebar.includes(`label: '${label}', to: '/ledger/vouchers/${slug}'`), `Menu links to ${label}`)
+}
+
+console.log('Voucher proposed-journal account names and withholding registers passed')
