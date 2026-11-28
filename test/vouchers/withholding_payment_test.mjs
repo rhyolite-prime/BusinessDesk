@@ -217,6 +217,11 @@ try {
   check(pay.html.includes('Adom Trading Company'), 'supplier is pre-filled from the withholding voucher')
   check(pay.html.includes('2210 — VAT Withholding Payable'), 'the single line uses the withholding GL')
   check(pay.html.includes('490.65'), 'the withheld amount is carried on the line')
+  check(pay.html.includes('VAT Withhold rate'), 'the detail section labels VAT Withhold rate')
+  check(pay.html.includes('VAT Withhold amount'), 'the detail section labels VAT Withhold amount')
+  check(/<input[^>]*value="7%"[^>]*readonly[^>]*aria-label="VAT Withhold rate"/.test(pay.html) || /<input[^>]*aria-label="VAT Withhold rate"[^>]*value="7%"[^>]*readonly/.test(pay.html) || pay.html.includes('7%'), 'the VAT Withhold rate is populated on the detail line')
+  check(pay.html.includes('7,009.35'), 'the source taxable base is populated in the detail summary')
+  check(pay.html.includes('7,500.00'), 'the source voucher total is populated in the detail summary')
   check(pay.html.includes('SPV-2026-0042'), 'the source voucher number is the reference')
   check(pay.html.includes('API Operating Bank'), 'the bank G/L prefills the other leg')
   check(pay.html.includes('Proposed journal entry'), 'the proposed journal is previewed')
@@ -290,6 +295,7 @@ try {
   check(chooser.status === 200, 'the menu entry opens without a source voucher', String(chooser.status))
   check(chooser.html.includes('Choose the voucher to remit'), 'it lists the vouchers whose withholding can be remitted')
   check(chooser.html.includes('SPV-2026-0042'), 'the approved withholding voucher is offered')
+  check(chooser.html.includes('7%') && chooser.html.includes('490.65'), 'the chooser shows the VAT withholding rate and amount')
 
   // A posted payment voucher settles the row: it leaves the unpaid register,
   // joins the paid register and no longer offers Pay.

@@ -55,7 +55,21 @@ export function voucherWithholdingAccountId(
   voucher: LedgerVoucher,
   component: VoucherWithholdingComponent,
 ): string {
-  return voucher.taxes?.[withholdingDefinitions[component].taxKey]?.accountId ?? ''
+  const fromTaxes = voucher.taxes?.[withholdingDefinitions[component].taxKey]?.accountId ?? ''
+  if (fromTaxes) return fromTaxes
+  const legacy = voucher as LedgerVoucher & {
+    withholdingAccountId?: string | null
+    vatWithholdingAccountId?: string | null
+  }
+  return (component === 'vat' ? legacy.vatWithholdingAccountId : legacy.withholdingAccountId) ?? ''
+}
+
+function trimNumericRate(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  const raw = String(value).trim()
+  if (!raw) return ''
+  if (!/^\d+(?:\.\d+)?$/.test(raw)) return raw
+  return raw.includes('.') ? raw.replace(/\.?0+$/, '') : raw
 }
 
 /** Rate saved with the voucher, e.g. "7" for a 7% VAT withholding. */
@@ -63,7 +77,17 @@ export function voucherWithholdingRate(
   voucher: LedgerVoucher,
   component: VoucherWithholdingComponent,
 ): string {
-  return voucher.taxes?.[withholdingDefinitions[component].taxKey]?.rate ?? ''
+  const tax = voucher.taxes?.[withholdingDefinitions[component].taxKey]
+  const fromTaxes = tax?.rate?.trim() ?? ''
+  if (fromTaxes && (tax?.enabled !== false || Number(fromTaxes) > 0)) return trimNumericRate(fromTaxes)
+  const legacy = voucher as LedgerVoucher & {
+    withholdingRate?: string | number | null
+    withholdingVatPercentage?: string | number | null
+  }
+  const fallback = trimNumericRate(
+    component === 'vat' ? legacy.withholdingVatPercentage : legacy.withholdingRate,
+  )
+  return fallback || trimNumericRate(fromTaxes)
 }
 
 type LegacyTaxTotals = Partial<Record<WithholdingDefinition['legacyTotal'], string>>

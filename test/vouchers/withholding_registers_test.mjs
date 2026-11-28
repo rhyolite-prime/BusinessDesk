@@ -206,6 +206,18 @@ assert.equal(withholding.voucherHasWithholding(baseVoucher, 'income'), true)
 assert.equal(withholding.voucherHasWithholding(baseVoucher, 'vat'), true)
 assert.equal(withholding.voucherWithholdingAccountId(baseVoucher, 'vat'), vatWithheldAccount)
 assert.equal(withholding.voucherWithholdingRate(baseVoucher, 'vat'), '7')
+assert.equal(
+  withholding.voucherWithholdingRate(
+    {
+      ...baseVoucher,
+      taxes: { ...baseVoucher.taxes, vatWithholding: { enabled: false, rate: '0', accountId: null } },
+      withholdingVatPercentage: '7.500000',
+    },
+    'vat',
+  ),
+  '7.5',
+  'legacy VAT withholding percentage fallback strips trailing zeros',
+)
 
 // The source voucher's own posting no longer marks the withholding as remitted.
 assert.equal(withholding.matchesWithholdingView(baseVoucher, view('income', true)), false)

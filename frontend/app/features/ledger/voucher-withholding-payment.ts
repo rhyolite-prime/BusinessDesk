@@ -7,6 +7,7 @@ import type {
 import { defaultVoucherTaxes, taxKeys, type VoucherTaxes } from './voucher-tax'
 import {
   voucherWithholdingAccountId,
+  voucherWithholdingRate,
   withholdingLabel,
   type VoucherWithholdingComponent,
 } from './voucher-withholding'
@@ -39,7 +40,7 @@ export function withholdingPaymentSource(
     voucher,
     accountId: voucherWithholdingAccountId(voucher, component),
     amount,
-    rate: voucher.taxes?.[component === 'income' ? 'incomeWithholding' : 'vatWithholding']?.rate ?? '',
+    rate: voucherWithholdingRate(voucher, component),
   }
 }
 

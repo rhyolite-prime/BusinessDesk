@@ -25,6 +25,7 @@ import {
   voucherHasWithholding,
   voucherIsCancelled,
   voucherWithholdingAmount,
+  voucherWithholdingRate,
   withholdingDescription,
   withholdingLabel,
   withholdingPaymentTitle,
@@ -395,6 +396,22 @@ const amountUnits = computed(
   () => parseLedgerAmount(source.value?.amount ?? '', true) ?? BigInt(0),
 )
 const amountText = computed(() => formatLedgerAmount(amountUnits.value))
+const withholdingRateLabel = computed(() =>
+  resolvedComponent === 'vat' ? 'VAT Withhold rate' : 'Withholding rate',
+)
+const withholdingAmountLabel = computed(() =>
+  resolvedComponent === 'vat' ? 'VAT Withhold amount' : 'Withholding amount',
+)
+const withholdingRateText = computed(() => {
+  const rate = source.value?.rate.trim() ?? ''
+  return rate ? `${rate}%` : '—'
+})
+const sourceTaxableBase = computed(
+  () => sourceVoucher.value?.taxSummary?.base ?? sourceVoucher.value?.totalAmount ?? '0.000000',
+)
+const sourceTotalAmount = computed(
+  () => sourceVoucher.value?.taxSummary?.gross ?? sourceVoucher.value?.totalAmount ?? '0.000000',
+)
 
 const line = computed(() =>
   source.value
@@ -603,6 +620,11 @@ watch(sourceId, async (id, previous) => {
 function withholdingAmountOf(voucher: LedgerVoucher) {
   return voucherWithholdingAmount(voucher, resolvedComponent)
 }
+
+function withholdingRateOf(voucher: LedgerVoucher) {
+  const rate = voucherWithholdingRate(voucher, resolvedComponent)
+  return rate ? `${rate}%` : ''
+}
 </script>
 
 <template>
@@ -634,7 +656,7 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
             <span class="mt-0.5 block text-[10px] text-slate-400">{{ candidate.paymentDate || candidate.entryDate }} · {{ candidate.description || 'No description' }}</span>
           </div>
           <div class="flex items-center gap-4">
-            <span class="text-right"><span class="block text-[10px] uppercase tracking-wide text-slate-400">{{ withholdingLabel(resolvedComponent) }}</span><span class="block text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-200">{{ formatCurrency(withholdingAmountOf(candidate), candidate.baseCurrencyCode || candidate.currencyCode || 'GHS') }}</span></span>
+            <span class="text-right"><span class="block text-[10px] uppercase tracking-wide text-slate-400">{{ withholdingLabel(resolvedComponent) }}<template v-if="withholdingRateOf(candidate)"> · {{ withholdingRateOf(candidate) }}</template></span><span class="block text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-200">{{ formatCurrency(withholdingAmountOf(candidate), candidate.baseCurrencyCode || candidate.currencyCode || 'GHS') }}</span></span>
             <NuxtLink :to="withholdingPaymentRoute(resolvedComponent, candidate.id)" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-700 px-3.5 text-xs font-semibold text-white hover:bg-brand-800">Pay</NuxtLink>
           </div>
         </li>
@@ -672,8 +694,15 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
 
       <section class="overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-[#15201e]">
         <div class="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center dark:border-slate-800"><div><h2 class="text-sm font-semibold text-slate-900 dark:text-white">Detail</h2><p class="mt-1 text-[11px] text-slate-500">One transaction line — the {{ withholdingDescription(resolvedComponent) }} being remitted, on the withholding GL saved with the source voucher. Invoice and reference numbers are yours to set; the bank G/L chosen above forms the other leg of the journal.</p></div><NuxtLink :to="registerRoute" class="text-[11px] font-semibold text-brand-700 dark:text-brand-300">{{ `Unpaid ${withholdingLabel(resolvedComponent)}` }}</NuxtLink></div>
+        <div class="grid gap-3 border-b border-slate-100 bg-slate-50/50 px-5 py-4 text-xs dark:border-slate-800 dark:bg-slate-900/30 sm:grid-cols-2 lg:grid-cols-5">
+          <div><span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Source voucher</span><span class="mt-1 block font-mono font-semibold text-slate-800 dark:text-slate-200">{{ sourceVoucher.voucherNumber }}</span></div>
+          <div><span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">{{ withholdingRateLabel }}</span><span class="mt-1 block font-semibold tabular-nums text-slate-800 dark:text-slate-200">{{ withholdingRateText }}</span></div>
+          <div><span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">{{ withholdingAmountLabel }}</span><span class="mt-1 block font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">{{ formatCurrency(amountText, documentCurrency) }}</span></div>
+          <div><span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Taxable base · {{ documentCurrency }}</span><span class="mt-1 block font-semibold tabular-nums text-slate-700 dark:text-slate-300">{{ formatCurrency(sourceTaxableBase, documentCurrency) }}</span></div>
+          <div><span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Source voucher total · {{ documentCurrency }}</span><span class="mt-1 block font-semibold tabular-nums text-slate-700 dark:text-slate-300">{{ formatCurrency(sourceTotalAmount, documentCurrency) }}</span></div>
+        </div>
         <div class="overflow-x-auto">
-          <table class="w-full min-w-[980px] text-left">
+          <table class="w-full min-w-[1060px] text-left">
             <thead class="bg-slate-50/70 text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:bg-slate-900/50">
               <tr>
                 <th class="w-12 px-5 py-3">#</th>
@@ -681,7 +710,8 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
                 <th class="w-[150px] px-3 py-3">Ref. no.</th>
                 <th class="min-w-[240px] px-3 py-3">{{ withholdingLabel(resolvedComponent) }} GL</th>
                 <th class="min-w-[230px] px-3 py-3">Description</th>
-                <th class="w-[150px] px-3 py-3 text-right">Amount · {{ baseCurrency }}</th>
+                <th class="w-[120px] px-3 py-3 text-right">{{ withholdingRateLabel }}</th>
+                <th class="w-[150px] px-3 py-3 text-right">Amount · {{ documentCurrency }}</th>
                 <th class="min-w-[170px] px-3 py-3">Cost center</th>
                 <th class="w-[120px] px-3 py-3">Currency</th>
               </tr>
@@ -693,12 +723,13 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
                 <td class="px-3 py-2.5"><input v-model="form.referenceNumber" aria-label="Reference number" maxlength="40" placeholder="Reference" class="h-9 w-full rounded-md border border-slate-200 px-2 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900" /></td>
                 <td class="px-3 py-2.5"><input :value="withholdingAccountLabel || 'Withholding GL unavailable'" readonly aria-label="Withholding GL" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2 text-xs text-slate-600 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300" /></td>
                 <td class="px-3 py-2.5"><input :value="line?.description || ''" readonly aria-label="Line description" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2.5 text-xs text-slate-600 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300" /></td>
+                <td class="px-3 py-2.5"><input :value="withholdingRateText" readonly :aria-label="withholdingRateLabel" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2.5 text-right text-xs font-semibold tabular-nums text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-200" /></td>
                 <td class="px-3 py-2.5"><input :value="amountText" readonly aria-label="Amount" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2.5 text-right text-xs font-semibold tabular-nums text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-200" /></td>
                 <td class="px-3 py-2.5"><input :value="sourceVoucher.lines[0]?.organizationUnitName || '—'" readonly aria-label="Cost center" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2 text-xs text-slate-500 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400" /></td>
-                <td class="px-3 py-2.5"><input :value="sourceVoucher.baseCurrencyCode || baseCurrency" readonly aria-label="Currency" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2 text-xs text-slate-500 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400" /></td>
+                <td class="px-3 py-2.5"><input :value="documentCurrency" readonly aria-label="Currency" class="h-9 w-full rounded-md border border-slate-100 bg-slate-50 px-2 text-xs text-slate-500 outline-none dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400" /></td>
               </tr>
               <tr class="bg-slate-50/70 dark:bg-slate-900/50">
-                <td colspan="5" class="px-5 py-3 text-right text-[10px] font-semibold uppercase tracking-wide text-slate-500">Total</td>
+                <td colspan="6" class="px-5 py-3 text-right text-[10px] font-semibold uppercase tracking-wide text-slate-500">Total</td>
                 <td class="px-3 py-3 text-right text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-200">{{ formatCurrency(amountText, documentCurrency) }}</td>
                 <td colspan="2" />
               </tr>
@@ -713,7 +744,7 @@ function withholdingAmountOf(voucher: LedgerVoucher) {
 
       <section class="overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-[#15201e]">
         <div class="flex flex-col justify-between gap-2 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center dark:border-slate-800"><div><h2 class="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white"><Check :size="15" /> Proposed journal entry</h2><p class="mt-1 text-[11px] text-slate-500">Debit the withholding GL, credit the selected bank G/L, then post it from the voucher register.</p></div><span class="inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold" :class="journalPreview ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/25 dark:text-emerald-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-900/25 dark:text-amber-300'"><Check v-if="journalPreview" :size="12" />{{ journalPreview ? 'Balanced' : 'Choose a bank G/L' }}</span></div>
-        <div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-xs"><thead class="bg-slate-50/70 text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:bg-slate-900/50"><tr><th class="px-5 py-3">Account</th><th class="px-3 py-3">Description</th><th class="px-3 py-3 text-right">Debit · {{ baseCurrency }}</th><th class="px-3 py-3 text-right">Credit · {{ baseCurrency }}</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800"><tr v-for="(row, index) in journalPreview || []" :key="`preview-${index}`"><td class="px-5 py-3 text-slate-700 dark:text-slate-300">{{ row.account }}</td><td class="px-3 py-3 text-slate-500">{{ row.description }}</td><td class="px-3 py-3 text-right tabular-nums">{{ row.debit === '0.000000' ? '—' : formatCurrency(row.debit, documentCurrency) }}</td><td class="px-3 py-3 text-right tabular-nums">{{ row.credit === '0.000000' ? '—' : formatCurrency(row.credit, documentCurrency) }}</td></tr></tbody><tfoot class="bg-slate-50/70 font-semibold dark:bg-slate-900/50"><tr><td colspan="2" class="px-5 py-3 text-right text-slate-500">Totals</td><td class="px-3 py-3 text-right tabular-nums text-slate-800 dark:text-slate-200">{{ formatCurrency(amountText, documentCurrency) }}</td><td class="px-3 py-3 text-right tabular-nums text-slate-800 dark:text-slate-200">{{ formatCurrency(amountText, documentCurrency) }}</td></tr></tfoot></table></div>
+        <div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-xs"><thead class="bg-slate-50/70 text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:bg-slate-900/50"><tr><th class="px-5 py-3">Account</th><th class="px-3 py-3">Description</th><th class="px-3 py-3 text-right">Debit · {{ documentCurrency }}</th><th class="px-3 py-3 text-right">Credit · {{ documentCurrency }}</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800"><tr v-for="(row, index) in journalPreview || []" :key="`preview-${index}`"><td class="px-5 py-3 text-slate-700 dark:text-slate-300">{{ row.account }}</td><td class="px-3 py-3 text-slate-500">{{ row.description }}</td><td class="px-3 py-3 text-right tabular-nums">{{ row.debit === '0.000000' ? '—' : formatCurrency(row.debit, documentCurrency) }}</td><td class="px-3 py-3 text-right tabular-nums">{{ row.credit === '0.000000' ? '—' : formatCurrency(row.credit, documentCurrency) }}</td></tr></tbody><tfoot class="bg-slate-50/70 font-semibold dark:bg-slate-900/50"><tr><td colspan="2" class="px-5 py-3 text-right text-slate-500">Totals</td><td class="px-3 py-3 text-right tabular-nums text-slate-800 dark:text-slate-200">{{ formatCurrency(amountText, documentCurrency) }}</td><td class="px-3 py-3 text-right tabular-nums text-slate-800 dark:text-slate-200">{{ formatCurrency(amountText, documentCurrency) }}</td></tr></tfoot></table></div>
       </section>
 
       <div v-if="validationErrors.length" class="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 dark:border-amber-900/50 dark:bg-amber-950/20"><p class="text-xs font-semibold text-amber-900 dark:text-amber-200">Complete the required payment details:</p><ul class="mt-2 list-inside list-disc space-y-1 text-[11px] text-amber-800 dark:text-amber-300"><li v-for="message in validationErrors" :key="message">{{ message }}</li></ul></div>
