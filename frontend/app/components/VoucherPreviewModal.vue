@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
 import type { LedgerVoucher } from '../features/ledger/voucher-data'
-import { voucherReport, type VoucherReport } from '../features/ledger/voucher-report'
+import { voucherReport, type VoucherReport, type VoucherReportAccount } from '../features/ledger/voucher-report'
 
 const props = defineProps<{ voucher: LedgerVoucher }>()
 const emit = defineEmits<{ close: [] }>()
@@ -25,6 +25,26 @@ function onKeydown(event: KeyboardEvent) {
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
 }
+/**
+ * Load every account of the voucher's accounting unit so the proposed journal
+ * can show account names. Reports remain frozen snapshots, so this catalog is
+ * only a display aid: a failure must not block the preview.
+ */
+async function loadVoucherAccounts(voucher: LedgerVoucher): Promise<VoucherReportAccount[]> {
+  const unit = voucher.accountingUnitId
+  if (!unit) return []
+  const rows: VoucherReportAccount[] = []
+  for (let pageNo = 1; pageNo <= 50; pageNo++) {
+    const page = await $fetch<{ data?: Array<{ id: string; accountNumber: string; accountName: string }>; totalPages?: number }>(
+      '/api/ledger/accounts',
+      { query: { accountingUnitId: unit, pageNo, pageSize: 200 }, timeout: 8000, retry: 0 },
+    )
+    const data = Array.isArray(page?.data) ? page.data : []
+    for (const row of data) rows.push({ id: row.id, accountNumber: row.accountNumber, name: row.accountName })
+    if (!data.length || pageNo >= Number(page?.totalPages || 1)) break
+  }
+  return rows
+}
 onMounted(async () => {
   closeButton.value?.focus()
   const oldOverflow = document.body.style.overflow
@@ -35,7 +55,11 @@ onMounted(async () => {
     companyProfile = (await $fetch<{ companyName?: string; companyLogoUrl?: string; address?: string; phoneNo?: string }>('/api/shared/company-profile', { timeout: 4000, retry: 0 })) || {}
   } catch { /* A missing profile must not undo a successful save. */ }
   if (disposed) return
-  try { report.value = voucherReport(props.voucher, companyProfile) }
+  // Journal lines store account IDs; resolve them so the preview never prints a UUID.
+  let accounts: VoucherReportAccount[] = []
+  try { accounts = await loadVoucherAccounts(props.voucher) } catch { /* Fall back to saved voucher labels. */ }
+  if (disposed) return
+  try { report.value = voucherReport(props.voucher, companyProfile, accounts) }
   catch { error.value = 'The voucher was saved, but its preview could not be prepared. Return to the voucher register and review the saved record.' }
   finally { loading.value = false }
 })

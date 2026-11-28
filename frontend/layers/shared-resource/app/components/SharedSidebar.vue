@@ -84,6 +84,10 @@ const ledgerGroups: NavigationGroup[] = [
         children: [
           { label: 'Voucher', to: '/ledger/vouchers', icon: 'credit-card' },
           { label: 'Voucher History', to: '/ledger/vouchers/history', icon: 'clock' },
+          { label: 'Unpaid Withholding', to: '/ledger/vouchers/unpaid-withholding', icon: 'banknotes' },
+          { label: 'Unpaid VAT Withholding', to: '/ledger/vouchers/unpaid-vat-withholding', icon: 'banknotes' },
+          { label: 'Paid Withholding', to: '/ledger/vouchers/paid-withholding', icon: 'check-circle' },
+          { label: 'Paid VAT Withholding', to: '/ledger/vouchers/paid-vat-withholding', icon: 'check-circle' },
         ],
       },
       {
