@@ -111,6 +111,25 @@ export function withholdingViewDescription(view: WithholdingView): string {
     : `Vouchers that carry a ${component} component and have not yet been paid.`
 }
 
+/**
+ * Whether a row offers the Pay action. It appears only on the unpaid registers,
+ * for vouchers that actually withhold this component and are approved: paying
+ * completes the payment by posting it to the General Ledger, which is what moves
+ * the voucher to the paid register. Drafts and vouchers awaiting approval have
+ * no payment to complete yet and must finish their workflow first, and a posted
+ * voucher is already paid.
+ */
+export function canPayWithholdingVoucher(
+  voucher: LedgerVoucher,
+  view: WithholdingView,
+): boolean {
+  return (
+    !view.paid &&
+    voucher.status === 'Approved' &&
+    voucherHasWithholding(voucher, view.component)
+  )
+}
+
 /** Stable file/route suffix, e.g. "unpaid-vat-withholding". */
 export function withholdingViewSlug(view: WithholdingView): string {
   return `${view.paid ? 'paid' : 'unpaid'}-${withholdingDefinitions[view.component].slug}`

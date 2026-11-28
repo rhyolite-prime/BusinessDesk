@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   ArrowDownToLine,
+  Banknote,
   Check,
   ChevronDown,
   Clock3,
@@ -25,6 +26,7 @@ import type {
 import { voucherTypeMetadata, voucherTypeInfo, isLedgerVoucherType } from '../voucher-data'
 import { taxKeys, taxLabels } from '../voucher-tax'
 import {
+  canPayWithholdingVoucher,
   matchesWithholdingView,
   withholdingViewDescription,
   withholdingViewSlug,
@@ -219,6 +221,19 @@ function requestVoucherAction(
   )
 }
 
+/**
+ * Paying from a withholding register completes the voucher payment. Posting the
+ * approved voucher is that completion step, so the existing confirmation flow is
+ * reused and the register moves the voucher to its paid view afterwards.
+ */
+function requestPayAction(voucher: LedgerVoucher) {
+  requestAction(
+    'post',
+    [voucher.id],
+    `pay ${voucher.voucherNumber} and post it to the General Ledger`,
+  )
+}
+
 async function executeAction() {
   if (!actionConfirmation.value || actionPending.value) return
   actionPending.value = true
@@ -237,7 +252,9 @@ async function executeAction() {
     actionSuccess.value =
       action === 'delete'
         ? 'Draft voucher deleted.'
-        : `Voucher action completed: ${action}.`
+        : action === 'post' && props.withholding
+          ? 'Voucher paid. Its payment is posted to the General Ledger and the voucher has moved to the paid register.'
+          : `Voucher action completed: ${action}.`
     selectedIds.value = new Set()
     selectedVoucher.value = null
     actionConfirmation.value = null
@@ -497,6 +514,7 @@ function exportCsv() {
               <td class="px-4 py-4"><div class="flex justify-end gap-1">
                 <button type="button" class="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white" :aria-label="`Preview ${voucher.voucherNumber}`" title="Preview voucher" @click="previewVoucher = voucher"><Printer :size="14" /></button>
                 <button type="button" class="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white" :aria-label="`View ${voucher.voucherNumber}`" title="View details" @click="selectedVoucher = voucher"><Eye :size="14" /></button>
+                <button v-if="withholding && canPayWithholdingVoucher(voucher, withholding)" type="button" class="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 px-2.5 py-2 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/50 dark:text-emerald-300 dark:hover:bg-emerald-950/30" :aria-label="`Pay ${voucher.voucherNumber}`" title="Pay this voucher" @click="requestPayAction(voucher)"><Banknote :size="14" /> Pay</button>
                 <NuxtLink v-if="voucher.status === 'Draft'" :to="`/ledger/vouchers/new/${voucher.type}?id=${encodeURIComponent(voucher.id)}`" class="rounded-md p-2 text-slate-400 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-950/30 dark:hover:text-brand-300" :aria-label="`Edit ${voucher.voucherNumber}`" title="Edit draft"><FilePenLine :size="14" /></NuxtLink>
                 <button v-if="voucher.status === 'Draft'" type="button" class="rounded-md p-2 text-slate-400 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-950/30 dark:hover:text-brand-300" :aria-label="`Submit ${voucher.voucherNumber}`" title="Submit for approval" @click="requestVoucherAction(voucher, 'submit')"><Send :size="14" /></button>
                 <button v-if="voucher.status === 'Pending approval'" type="button" class="rounded-md p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30" :aria-label="`Approve ${voucher.voucherNumber}`" title="Approve" @click="requestVoucherAction(voucher, 'approve')"><ShieldCheck :size="14" /></button>
