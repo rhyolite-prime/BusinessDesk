@@ -88,6 +88,8 @@ const ledgerGroups: NavigationGroup[] = [
           { label: 'Unpaid VAT Withholding', to: '/ledger/vouchers/unpaid-vat-withholding', icon: 'banknotes' },
           { label: 'Paid Withholding', to: '/ledger/vouchers/paid-withholding', icon: 'check-circle' },
           { label: 'Paid VAT Withholding', to: '/ledger/vouchers/paid-vat-withholding', icon: 'check-circle' },
+          { label: 'Withholding Payment Voucher', to: '/ledger/vouchers/withholding-payment/withholding', icon: 'banknotes' },
+          { label: 'VAT Withholding Payment Voucher', to: '/ledger/vouchers/withholding-payment/vat-withholding', icon: 'banknotes' },
         ],
       },
       {

@@ -15,6 +15,14 @@ const moneySource = transpile(await readFile('frontend/app/features/ledger/money
 const withholdingSource = transpile(await readFile('frontend/app/features/ledger/voucher-withholding.ts', 'utf8'))
   .replace(/^import \{ parseLedgerAmount \} from '\.\/money';$/m, '')
 const withholding = await import(data(`${moneySource}\n${withholdingSource}`))
+// The payment-voucher builder is loaded with the money, tax and withholding
+// helpers inlined, so its payload and journal can be asserted without Nuxt.
+const stripImports = (source) => source.replace(/^import[\s\S]*?;[ \t]*$/gm, '')
+const taxSource = stripImports(transpile(await readFile('frontend/app/features/ledger/voucher-tax.ts', 'utf8'))).replace(/export /g, '')
+const paymentSource = stripImports(transpile(await readFile('frontend/app/features/ledger/voucher-withholding-payment.ts', 'utf8')))
+const payment = await import(data(
+  `${moneySource}\n${taxSource}\n${withholdingSource.replace(/export /g, '')}\n${paymentSource}`,
+))
 const pdfjs = await import(pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')))
 
 // A saved supplier voucher whose proposed journal references accounts that are
@@ -184,20 +192,27 @@ assert.ok(documentXml.includes('2210 — VAT Withholding Payable'), 'Word shows 
 assert.ok(!documentXml.includes(vatWithheldAccount), 'Word shows no account UUIDs')
 assert.ok(documentXml.includes('<w:pageBreakBefore/>'), 'Word starts the journal on a new page')
 
-// 6. Withholding registers: paid status and the component actually withheld.
+// 6. Withholding registers: payment status and the component actually withheld.
 const view = (component, paid) => ({ component, paid })
 assert.equal(withholding.withholdingViewTitle(view('income', false)), 'Unpaid Withholding')
 assert.equal(withholding.withholdingViewTitle(view('vat', false)), 'Unpaid VAT Withholding')
 assert.equal(withholding.withholdingViewTitle(view('income', true)), 'Paid Withholding')
 assert.equal(withholding.withholdingViewTitle(view('vat', true)), 'Paid VAT Withholding')
 assert.equal(withholding.withholdingViewSlug(view('vat', false)), 'unpaid-vat-withholding')
+assert.equal(withholding.withholdingComponentFromSlug('vat-withholding'), 'vat')
+assert.equal(withholding.withholdingComponentFromSlug('withholding'), 'income')
+assert.equal(withholding.withholdingComponentFromSlug('nonsense'), null)
 assert.equal(withholding.voucherHasWithholding(baseVoucher, 'income'), true)
 assert.equal(withholding.voucherHasWithholding(baseVoucher, 'vat'), true)
-assert.equal(withholding.voucherIsPaid(baseVoucher), true)
-assert.equal(withholding.matchesWithholdingView(baseVoucher, view('income', true)), true)
-assert.equal(withholding.matchesWithholdingView(baseVoucher, view('income', false)), false)
+assert.equal(withholding.voucherWithholdingAccountId(baseVoucher, 'vat'), vatWithheldAccount)
+assert.equal(withholding.voucherWithholdingRate(baseVoucher, 'vat'), '7')
+
+// The source voucher's own posting no longer marks the withholding as remitted.
+assert.equal(withholding.matchesWithholdingView(baseVoucher, view('income', true)), false)
+assert.equal(withholding.matchesWithholdingView(baseVoucher, view('income', false)), true)
 assert.equal(withholding.matchesWithholdingView({ ...baseVoucher, status: 'Approved' }, view('vat', false)), true)
-assert.equal(withholding.matchesWithholdingView({ ...baseVoucher, status: 'Draft' }, view('vat', true)), false)
+assert.equal(withholding.matchesWithholdingView({ ...baseVoucher, status: 'Draft' }, view('vat', false)), true, 'drafts still queue their withholding as unpaid')
+assert.equal(withholding.matchesWithholdingView({ ...baseVoucher, status: 'Reversed' }, view('vat', false)), false, 'a cancelled voucher never queues a remittance')
 
 // A zero-deducted voucher is not withholding even if its form flags were enabled.
 const zeroWithholding = {
@@ -206,6 +221,7 @@ const zeroWithholding = {
 }
 assert.equal(withholding.voucherHasWithholding(zeroWithholding, 'income'), false)
 assert.equal(withholding.voucherHasWithholding(zeroWithholding, 'vat'), false)
+assert.equal(withholding.matchesWithholdingView(zeroWithholding, view('income', false)), false)
 // Legacy records without a calculation snapshot fall back to the stored flags/totals.
 const legacy = {
   ...baseVoucher,
@@ -218,19 +234,131 @@ assert.equal(withholding.voucherHasWithholding(legacy, 'vat'), false, 'legacy di
 assert.equal(withholding.matchesWithholdingView(legacy, view('vat', true)), false)
 assert.equal(withholding.voucherWithholdingAmount(legacy, 'income'), '300.000000')
 
-// 7. The Pay action is offered on the unpaid registers only, for vouchers that
-// actually withhold the component and are approved for payment.
+// 7. A withholding payment voucher is a supplier payment whose single line debits
+// the withholding GL credited by the source voucher; it settles the source only
+// once it is posted.
+const paymentVoucher = (overrides = {}) => ({
+  ...baseVoucher,
+  id: 'payment-1',
+  voucherNumber: 'SPV-2026-0101',
+  status: 'Draft',
+  taxSummary: {
+    ...baseVoucher.taxSummary,
+    incomeWithholding: '0.000000',
+    vatWithholding: '0.000000',
+  },
+  taxes: {
+    ...baseVoucher.taxes,
+    incomeWithholding: { enabled: false, rate: '0', accountId: null },
+    vatWithholding: { enabled: false, rate: '0', accountId: null },
+  },
+  lines: [{
+    id: 'payment-line',
+    accountId: vatWithheldAccount,
+    accountNumber: '2210',
+    accountName: 'VAT Withholding Payable',
+    description: '7% VAT Withholding · Adom Trading Company',
+    invoiceNumber: '',
+    referenceNumber: 'SPV-2026-0042',
+    organizationUnitId: '',
+    organizationUnitName: '',
+    localAmount: '420.000000',
+    foreignAmount: '0.000000',
+    isWithhold: false,
+  }],
+  retentions: [],
+  ...overrides,
+})
+const draftPayment = paymentVoucher()
+assert.equal(withholding.isWithholdingPaymentVoucher(draftPayment, baseVoucher, 'vat'), true)
+assert.equal(withholding.isWithholdingPaymentVoucher(draftPayment, baseVoucher, 'income'), false, 'an income payment cannot settle VAT withholding')
+assert.equal(withholding.isWithholdingPaymentVoucher(paymentVoucher({ lines: [...lines] }), baseVoucher, 'vat'), false, 'ordinary supplier payments do not settle withholding')
+assert.equal(withholding.isWithholdingPaymentVoucher(paymentVoucher({ status: 'Reversed' }), baseVoucher, 'vat'), false, 'a reversed payment settles nothing')
+assert.equal(withholding.withholdingIsPaid(baseVoucher, 'vat', [draftPayment]), false, 'a draft payment leaves the withholding unpaid')
+assert.equal(withholding.withholdingIsPaid(baseVoucher, 'vat', [paymentVoucher({ status: 'Posted' })]), true)
+assert.equal(withholding.matchesWithholdingView(baseVoucher, view('vat', false), [draftPayment]), true)
+assert.equal(withholding.matchesWithholdingView(baseVoucher, view('vat', true), [draftPayment]), false)
+assert.equal(withholding.matchesWithholdingView(baseVoucher, view('vat', true), [paymentVoucher({ status: 'Posted' })]), true)
+assert.equal(withholding.withholdingPaymentVoucher(baseVoucher, [draftPayment], 'vat')?.voucherNumber, 'SPV-2026-0101')
+assert.equal(withholding.withholdingPaymentVoucher(baseVoucher, [draftPayment], 'income'), null)
+
+// 8. The Pay action raises a payment voucher, so it is offered on the unpaid
+// registers for approved (or already supplier-paid) vouchers that withhold the
+// component and have not been settled by a posted payment voucher.
 const approved = { ...baseVoucher, status: 'Approved' }
 assert.equal(withholding.canPayWithholdingVoucher(approved, view('income', false)), true)
 assert.equal(withholding.canPayWithholdingVoucher(approved, view('vat', false)), true)
+assert.equal(withholding.canPayWithholdingVoucher(baseVoucher, view('income', false)), true, 'a supplier-paid voucher still needs its withholding remitted')
 assert.equal(withholding.canPayWithholdingVoucher(approved, view('income', true)), false, 'Paid registers never offer Pay')
 assert.equal(withholding.canPayWithholdingVoucher({ ...approved, status: 'Draft' }, view('income', false)), false, 'Drafts must finish the workflow first')
 assert.equal(withholding.canPayWithholdingVoucher({ ...approved, status: 'Pending approval' }, view('income', false)), false, 'Unapproved vouchers cannot be paid')
-assert.equal(withholding.canPayWithholdingVoucher(baseVoucher, view('income', false)), false, 'A posted voucher is already paid')
 assert.equal(withholding.canPayWithholdingVoucher(zeroWithholding, view('income', false)), false, 'No withholding component, no Pay action')
 assert.equal(withholding.canPayWithholdingVoucher(legacy, view('vat', false)), false, 'Legacy voucher without VAT withholding')
+assert.equal(
+  withholding.canPayWithholdingVoucher(approved, view('vat', false), [paymentVoucher({ status: 'Posted' })]),
+  false,
+  'A settled withholding no longer offers Pay',
+)
+assert.equal(
+  withholding.canPayWithholdingVoucher(approved, view('vat', false), [draftPayment]),
+  true,
+  'An unposted payment voucher still leaves the row payable',
+)
+assert.equal(
+  withholding.withholdingPaymentRoute('vat', 'voucher-1'),
+  '/ledger/vouchers/withholding-payment/vat-withholding?withholding=voucher-1',
+)
+assert.equal(withholding.withholdingPaymentTitle('income'), 'Payment Voucher (Withholding)')
+assert.equal(withholding.withholdingPaymentTitle('vat'), 'Payment Voucher (VAT Withholding)')
 
-// 8. Pages and menu items exist for all four registers.
+// 9. The payment voucher payload keeps one fixed withholding line and a zeroed
+// tax configuration, so no second withholding is calculated on the payment.
+const paymentSourceVoucher = payment.withholdingPaymentSource(approved, 'vat', '420.000000')
+const built = payment.withholdingPaymentInput(
+  paymentSourceVoucher,
+  {
+    bankGlAccountId: bankAccount,
+    bankGlAccountName: '1010 — Bank — Main Operating',
+    bankAccountId: '77777777-7777-4777-8777-777777777777',
+    bankAccountName: 'GCB Bank PLC · BD-DEMO-001',
+    mode: 'Bank transfer',
+    chequeNumber: '',
+    entryDate: '2026-11-28',
+    paymentDate: '2026-11-28',
+  },
+  {
+    requestId: '88888888-8888-4888-8888-888888888888',
+    periodId: '99999999-9999-4999-8999-999999999998',
+    accountingUnitId: baseVoucher.accountingUnitId,
+    currencyCode: 'GHS',
+    description: '7% VAT Withholding payment',
+  },
+)
+assert.equal(built.type, 'supplier-payment', 'the payment saves as a regular supplier payment voucher')
+assert.equal(built.payeeId, approved.payeeId, 'the payee is pre-filled from the withholding voucher')
+assert.equal(built.bankGlAccountId, bankAccount, 'the bank G/L forms the other leg')
+assert.equal(built.lines.length, 1, 'exactly one transaction line')
+assert.equal(built.lines[0].accountId, vatWithheldAccount, 'the line debits the VAT withholding GL')
+assert.equal(built.lines[0].localAmount, '420.000000', 'the withheld amount is fixed')
+assert.equal(built.lines[0].isWithhold, false, 'the payment line is not withheld again')
+assert.equal(built.retentions.length, 0)
+for (const key of Object.keys(built.taxes)) {
+  assert.equal(built.taxes[key].enabled, false, `${key} is disabled on the payment voucher`)
+}
+assert.equal(built.multiCurrency, false)
+assert.equal(built.exchangeRate, '1.0000000000')
+
+const journal = payment.withholdingPaymentJournal(paymentSourceVoucher, '1010 — Bank — Main Operating')
+assert.equal(journal.length, 2, 'the proposed journal has the withholding debit and the bank credit')
+assert.equal(journal[0].accountId, vatWithheldAccount)
+assert.equal(journal[0].debit, '420.000000')
+assert.equal(journal[0].credit, '0.000000')
+assert.equal(journal[1].account, '1010 — Bank — Main Operating')
+assert.equal(journal[1].credit, '420.000000')
+assert.equal(payment.withholdingPaymentJournal(paymentSourceVoucher, ''), null, 'no bank G/L, no journal')
+
+// 10. Pages and menu items exist for all four registers plus both payment
+// voucher entry pages.
 const pages = {
   'unpaid-withholding': ["component: 'income'", 'paid: false'],
   'unpaid-vat-withholding': ["component: 'vat'", 'paid: false'],
@@ -244,6 +372,14 @@ for (const [slug, expectations] of Object.entries(pages)) {
   assert.ok(source.includes(':withholding="view"'), `${slug} passes its withholding view`)
   for (const expectation of expectations) assert.ok(source.includes(expectation), `${slug} selects ${expectation}`)
 }
+const entryPage = await readFile('frontend/app/pages/ledger/vouchers/withholding-payment/[component].vue', 'utf8')
+assert.ok(entryPage.includes('withholdingPaymentTitle'), 'the entry page is titled for its component')
+assert.ok(entryPage.includes('voucherApi.create(buildInput())'), 'the entry page saves a regular voucher')
+assert.ok(entryPage.includes('withholdingPaymentJournal'), 'the entry page previews the proposed journal')
+assert.ok(entryPage.includes('line?.description'), 'the entry page shows the single withholding line')
+assert.ok(entryPage.includes('Bank / cash G/L *'), 'the user selects the bank G/L that forms the other leg')
+assert.ok(entryPage.includes('await loadCandidates()'), 'without a source voucher the user picks which withholding to pay')
+assert.ok(!/addLine|removeLine|Add line/.test(entryPage), 'the payment page never allows a second transaction line')
 const sidebar = await readFile('frontend/layers/shared-resource/app/components/SharedSidebar.vue', 'utf8')
 for (const [label, slug] of [
   ['Unpaid Withholding', 'unpaid-withholding'],
@@ -253,23 +389,29 @@ for (const [label, slug] of [
 ]) {
   assert.ok(sidebar.includes(`label: '${label}', to: '/ledger/vouchers/${slug}'`), `Menu links to ${label}`)
 }
+for (const [label, slug] of [
+  ['Withholding Payment Voucher', 'withholding'],
+  ['VAT Withholding Payment Voucher', 'vat-withholding'],
+]) {
+  assert.ok(
+    sidebar.includes(`label: '${label}', to: '/ledger/vouchers/withholding-payment/${slug}'`),
+    `Menu links to ${label}`,
+  )
+}
 
-// 9. The register renders the Pay button on unpaid withholding rows only, and
-// completes the payment through the reviewed posting endpoint.
+// 11. The register's Pay action opens that entry page instead of posting the
+// source voucher, and the paid register names the settling payment voucher.
 const register = await readFile('frontend/app/features/ledger/components/VoucherRegister.vue', 'utf8')
-assert.ok(
-  register.includes('v-if="withholding && canPayWithholdingVoucher(voucher, withholding)"'),
-  'Pay button is gated by the withholding view and the pay rule',
-)
+assert.ok(register.includes('<button v-if="withholding && canPay(voucher)"'), 'Pay is gated by the withholding view and the pay rule')
 assert.ok(register.includes('@click="requestPayAction(voucher)"'), 'Pay button requests the pay action')
-assert.ok(register.includes('`pay ${voucher.voucherNumber} and post it to the General Ledger`'), 'Pay action confirms the posting')
 assert.ok(register.includes('function requestPayAction('), 'Pay action helper exists')
-assert.ok(/requestAction\(\s*'post',/.test(register), 'Paying reuses the posted-payment action')
-assert.ok(register.includes("action === 'post' && props.withholding"), 'Withholding registers report the payment outcome')
-assert.equal(
-  (register.match(/canPayWithholdingVoucher\(voucher, withholding\)/g) || []).length,
-  1,
-  'Only the row action offers Pay; the details modal is unchanged',
+assert.ok(
+  register.includes('withholdingPaymentRoute(props.withholding.component, voucher.id)'),
+  'Pay opens the withholding payment voucher entry page',
 )
+assert.ok(register.includes('withholding && canPay(selectedVoucher)'), 'the details modal offers the same payment')
+assert.ok(register.includes('matchesWithholdingView(voucher, view, items)'), 'register filtering reads the posted payment vouchers')
+assert.ok(register.includes('Remitted by'), 'the paid register names the settling payment voucher')
+assert.ok(!/requestAction\(\s*'post',\s*\[voucher\.id\],\s*`pay /.test(register), 'Pay no longer posts the source voucher')
 
-console.log('Voucher proposed-journal account names, withholding registers and Pay action passed')
+console.log('Voucher proposed-journal account names, withholding registers and withholding payment vouchers passed')
