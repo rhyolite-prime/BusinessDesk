@@ -28,6 +28,8 @@ import { taxKeys, taxLabels } from '../voucher-tax'
 import {
   canPayWithholdingVoucher,
   matchesWithholdingView,
+  withholdingPaymentRoute,
+  withholdingPaymentVoucher,
   withholdingViewDescription,
   withholdingViewSlug,
   withholdingViewTitle,
@@ -85,11 +87,28 @@ const { data, pending, error, refresh } =
     { watch: [search, typeFilter, statusFilter] },
   )
 
+// A withholding row is settled by its own posted withholding payment voucher, so
+// that payment is part of the evidence used to place the row in a register.
+const registerItems = computed(() => data.value?.items ?? [])
 const vouchers = computed(() => {
-  const items = data.value?.items ?? []
+  const items = registerItems.value
   const view = props.withholding
-  return view ? items.filter((voucher) => matchesWithholdingView(voucher, view)) : items
+  return view
+    ? items.filter((voucher) => matchesWithholdingView(voucher, view, items))
+    : items
 })
+const canPay = (voucher: LedgerVoucher) =>
+  props.withholding
+    ? canPayWithholdingVoucher(voucher, props.withholding, registerItems.value)
+    : false
+const withholdingPaymentOf = (voucher: LedgerVoucher) =>
+  props.withholding
+    ? withholdingPaymentVoucher(
+        voucher,
+        registerItems.value,
+        props.withholding.component,
+      )
+    : null
 
 // Proposed-journal lines store account IDs only. Load the catalog for the units
 // in view so details never show a raw UUID; saved voucher labels remain the
@@ -222,15 +241,15 @@ function requestVoucherAction(
 }
 
 /**
- * Paying from a withholding register completes the voucher payment. Posting the
- * approved voucher is that completion step, so the existing confirmation flow is
- * reused and the register moves the voucher to its paid view afterwards.
+ * Paying from a withholding register raises a withholding payment voucher: one
+ * line on the statutory withholding GL the source voucher credited, with the
+ * selected bank GL as the other leg. The source voucher moves to the paid
+ * register once that payment voucher is approved and posted.
  */
 function requestPayAction(voucher: LedgerVoucher) {
-  requestAction(
-    'post',
-    [voucher.id],
-    `pay ${voucher.voucherNumber} and post it to the General Ledger`,
+  if (!props.withholding) return
+  return navigateTo(
+    withholdingPaymentRoute(props.withholding.component, voucher.id),
   )
 }
 
@@ -253,7 +272,7 @@ async function executeAction() {
       action === 'delete'
         ? 'Draft voucher deleted.'
         : action === 'post' && props.withholding
-          ? 'Voucher paid. Its payment is posted to the General Ledger and the voucher has moved to the paid register.'
+          ? 'Voucher posted to the General Ledger. Withholding is settled separately by its own payment voucher.'
           : `Voucher action completed: ${action}.`
     selectedIds.value = new Set()
     selectedVoucher.value = null
@@ -499,7 +518,7 @@ function exportCsv() {
             <tr v-if="pending"><td :colspan="history ? 14 : 10" class="px-5 py-12 text-center text-xs text-slate-400">Loading voucher batches…</td></tr>
             <tr v-for="voucher in vouchers" :key="voucher.id" class="group transition hover:bg-slate-50/60 dark:hover:bg-slate-900/40">
               <td v-if="!history" class="px-4 py-4"><input type="checkbox" :checked="selectedIds.has(voucher.id)" :aria-label="`Select ${voucher.voucherNumber}`" class="rounded border-slate-300 text-brand-700 focus:ring-brand-500" @change="toggleVoucher(voucher.id)" /></td>
-              <td class="px-4 py-4"><span class="block font-mono text-[11px] font-semibold text-brand-700 dark:text-brand-300">{{ voucher.receiptNo || voucher.voucherNumber }}</span><span class="mt-1 block text-[10px] text-slate-400">{{ voucherTypeInfo(voucher.type).shortLabel }} · {{ voucher.batchNumber }}</span></td>
+              <td class="px-4 py-4"><span class="block font-mono text-[11px] font-semibold text-brand-700 dark:text-brand-300">{{ voucher.receiptNo || voucher.voucherNumber }}</span><span class="mt-1 block text-[10px] text-slate-400">{{ voucherTypeInfo(voucher.type).shortLabel }} · {{ voucher.batchNumber }}</span><span v-if="withholding?.paid && withholdingPaymentOf(voucher)" class="mt-1 block text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">Remitted by {{ withholdingPaymentOf(voucher)?.voucherNumber }}</span></td>
               <td class="max-w-[230px] px-4 py-4"><span class="block truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{{ voucher.payeeName }}</span><span class="mt-1 block truncate text-[10px] text-slate-400">{{ voucher.description || 'No description' }}</span></td>
               <td class="px-4 py-4 text-xs text-slate-500">{{ formatDate(voucher.entryDate) }}</td>
               <td class="max-w-[190px] px-4 py-4"><span class="block truncate text-xs text-slate-600 dark:text-slate-300">{{ voucher.bankGlAccountName }}</span><span v-if="voucher.multiCurrency" class="mt-1 block text-[10px] text-slate-400">{{ voucher.currencyCode }} · rate {{ voucher.exchangeRate }}</span></td>
@@ -514,7 +533,7 @@ function exportCsv() {
               <td class="px-4 py-4"><div class="flex justify-end gap-1">
                 <button type="button" class="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white" :aria-label="`Preview ${voucher.voucherNumber}`" title="Preview voucher" @click="previewVoucher = voucher"><Printer :size="14" /></button>
                 <button type="button" class="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white" :aria-label="`View ${voucher.voucherNumber}`" title="View details" @click="selectedVoucher = voucher"><Eye :size="14" /></button>
-                <button v-if="withholding && canPayWithholdingVoucher(voucher, withholding)" type="button" class="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 px-2.5 py-2 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/50 dark:text-emerald-300 dark:hover:bg-emerald-950/30" :aria-label="`Pay ${voucher.voucherNumber}`" title="Pay this voucher" @click="requestPayAction(voucher)"><Banknote :size="14" /> Pay</button>
+                <button v-if="withholding && canPay(voucher)" type="button" class="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 px-2.5 py-2 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/50 dark:text-emerald-300 dark:hover:bg-emerald-950/30" :aria-label="`Pay ${voucher.voucherNumber}`" title="Pay this withholding with a payment voucher" @click="requestPayAction(voucher)"><Banknote :size="14" /> Pay</button>
                 <NuxtLink v-if="voucher.status === 'Draft'" :to="`/ledger/vouchers/new/${voucher.type}?id=${encodeURIComponent(voucher.id)}`" class="rounded-md p-2 text-slate-400 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-950/30 dark:hover:text-brand-300" :aria-label="`Edit ${voucher.voucherNumber}`" title="Edit draft"><FilePenLine :size="14" /></NuxtLink>
                 <button v-if="voucher.status === 'Draft'" type="button" class="rounded-md p-2 text-slate-400 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-950/30 dark:hover:text-brand-300" :aria-label="`Submit ${voucher.voucherNumber}`" title="Submit for approval" @click="requestVoucherAction(voucher, 'submit')"><Send :size="14" /></button>
                 <button v-if="voucher.status === 'Pending approval'" type="button" class="rounded-md p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30" :aria-label="`Approve ${voucher.voucherNumber}`" title="Approve" @click="requestVoucherAction(voucher, 'approve')"><ShieldCheck :size="14" /></button>
@@ -563,6 +582,9 @@ function exportCsv() {
             <span class="inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold" :class="statusClass(selectedVoucher.status)">{{ selectedVoucher.status }}</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <NuxtLink v-if="withholding && canPay(selectedVoucher)" :to="withholding ? withholdingPaymentRoute(withholding.component, selectedVoucher.id) : '/ledger/vouchers'" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700">
+              <Banknote :size="13" /> Pay withholding
+            </NuxtLink>
             <NuxtLink v-if="selectedVoucher.status === 'Draft'" :to="`/ledger/vouchers/new/${selectedVoucher.type}?id=${encodeURIComponent(selectedVoucher.id)}`" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200" @click="selectedVoucher = null">
               <FilePenLine :size="13" /> Edit draft
             </NuxtLink>
