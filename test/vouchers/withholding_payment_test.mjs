@@ -324,6 +324,9 @@ try {
   const unknown = await get('/ledger/vouchers/withholding-payment/nonsense')
   check(unknown.status === 404, 'an unknown component is a 404', String(unknown.status))
 
+  const incomeEntry = await get('/ledger/vouchers/withholding-payment/withholding')
+  check(incomeEntry.status === 200 && incomeEntry.html.includes('Payment Voucher (Withholding)'), 'income withholding entry page renders independently')
+
   const unpaid = await get('/ledger/vouchers/unpaid-vat-withholding')
   check(unpaid.status === 200 && unpaid.html.includes('Unpaid VAT Withholding'), 'the unpaid register still renders')
   check(unpaid.html.includes('Pay'), 'the unpaid register offers the Pay action')
