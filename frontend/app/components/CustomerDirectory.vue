@@ -415,6 +415,7 @@ onUnmounted(() => {
           <FormField v-if="group" label="Name" required
             ><TextInput
               v-model="form.name"
+              class="h-10"
               required
               maxlength="200" /></FormField
           ><template v-else>
@@ -432,6 +433,7 @@ onUnmounted(() => {
                   :required="'required' in field && field.required"
                   ><TextInput
                     v-model="form[field.key]"
+                    class="h-10"
                     :type="'type' in field ? field.type : 'text'"
                     :required="'required' in field && field.required"
                     :maxlength="field.max" /></FormField
@@ -477,6 +479,7 @@ onUnmounted(() => {
                   required
                   ><TextInput
                     v-model="form[field.key]"
+                    class="h-10"
                     required
                     inputmode="decimal"
                     :pattern="field.pattern"
@@ -485,6 +488,7 @@ onUnmounted(() => {
                   label="Balance"
                   hint="Read-only accounting balance; not editable here."
                   ><TextInput
+                    class="h-10"
                     :model-value="detail?.balance || '0.000000'"
                     readonly
                 /></FormField>
