@@ -218,7 +218,19 @@ assert.equal(withholding.voucherHasWithholding(legacy, 'vat'), false, 'legacy di
 assert.equal(withholding.matchesWithholdingView(legacy, view('vat', true)), false)
 assert.equal(withholding.voucherWithholdingAmount(legacy, 'income'), '300.000000')
 
-// 7. Pages and menu items exist for all four registers.
+// 7. The Pay action is offered on the unpaid registers only, for vouchers that
+// actually withhold the component and are approved for payment.
+const approved = { ...baseVoucher, status: 'Approved' }
+assert.equal(withholding.canPayWithholdingVoucher(approved, view('income', false)), true)
+assert.equal(withholding.canPayWithholdingVoucher(approved, view('vat', false)), true)
+assert.equal(withholding.canPayWithholdingVoucher(approved, view('income', true)), false, 'Paid registers never offer Pay')
+assert.equal(withholding.canPayWithholdingVoucher({ ...approved, status: 'Draft' }, view('income', false)), false, 'Drafts must finish the workflow first')
+assert.equal(withholding.canPayWithholdingVoucher({ ...approved, status: 'Pending approval' }, view('income', false)), false, 'Unapproved vouchers cannot be paid')
+assert.equal(withholding.canPayWithholdingVoucher(baseVoucher, view('income', false)), false, 'A posted voucher is already paid')
+assert.equal(withholding.canPayWithholdingVoucher(zeroWithholding, view('income', false)), false, 'No withholding component, no Pay action')
+assert.equal(withholding.canPayWithholdingVoucher(legacy, view('vat', false)), false, 'Legacy voucher without VAT withholding')
+
+// 8. Pages and menu items exist for all four registers.
 const pages = {
   'unpaid-withholding': ["component: 'income'", 'paid: false'],
   'unpaid-vat-withholding': ["component: 'vat'", 'paid: false'],
@@ -242,4 +254,22 @@ for (const [label, slug] of [
   assert.ok(sidebar.includes(`label: '${label}', to: '/ledger/vouchers/${slug}'`), `Menu links to ${label}`)
 }
 
-console.log('Voucher proposed-journal account names and withholding registers passed')
+// 9. The register renders the Pay button on unpaid withholding rows only, and
+// completes the payment through the reviewed posting endpoint.
+const register = await readFile('frontend/app/features/ledger/components/VoucherRegister.vue', 'utf8')
+assert.ok(
+  register.includes('v-if="withholding && canPayWithholdingVoucher(voucher, withholding)"'),
+  'Pay button is gated by the withholding view and the pay rule',
+)
+assert.ok(register.includes('@click="requestPayAction(voucher)"'), 'Pay button requests the pay action')
+assert.ok(register.includes('`pay ${voucher.voucherNumber} and post it to the General Ledger`'), 'Pay action confirms the posting')
+assert.ok(register.includes('function requestPayAction('), 'Pay action helper exists')
+assert.ok(/requestAction\(\s*'post',/.test(register), 'Paying reuses the posted-payment action')
+assert.ok(register.includes("action === 'post' && props.withholding"), 'Withholding registers report the payment outcome')
+assert.equal(
+  (register.match(/canPayWithholdingVoucher\(voucher, withholding\)/g) || []).length,
+  1,
+  'Only the row action offers Pay; the details modal is unchanged',
+)
+
+console.log('Voucher proposed-journal account names, withholding registers and Pay action passed')
