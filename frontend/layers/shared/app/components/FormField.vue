@@ -4,7 +4,11 @@ defineProps<{ label: string; hint?: string; required?: boolean }>()
 
 <template>
   <label class="block">
-    <span class="text-xs font-semibold text-ink-soft">
+    <!-- `block` keeps the label line box at the label's own 12px/18px metrics.
+         Left inline, the line box inherits the surrounding body strut (16px/24px),
+         which pushed the control below it 6px lower than a lookup's `block` label
+         and made mixed rows sit on two different baselines. -->
+    <span class="block text-xs font-semibold leading-[18px] text-ink-soft">
       {{ label }}<span v-if="required" class="text-red-500"> *</span>
     </span>
     <div class="mt-1.5">

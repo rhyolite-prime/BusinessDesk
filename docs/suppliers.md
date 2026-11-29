@@ -291,3 +291,25 @@ System numbers configuration and schema errors. Invalid successful preview
 payloads fail explicitly; the UI never fabricates or falls back to a number.
 Run `node test/suppliers/preview_http_test.mjs` after a frontend build to verify
 these BFF failure modes with a controlled upstream (no browser required).
+
+## Supplier and customer modal layout
+
+The New/Edit supplier (and customer) modal renders its fields in two-column
+`grid gap-4 sm:grid-cols-2` sections. Two rules keep the rows visually aligned,
+and both are covered by `test/suppliers/form_alignment_test.mjs` and
+`test/suppliers/field_alignment_test.mjs`:
+
+- **Only fields are grid cells.** Guidance text sits above or below a grid, never
+  between two fields. The next-number note in *Identity and contact* sits above
+  the grid for this reason: as a `sm:col-span-2` cell it pushed the Supplier group
+  lookup onto a new row, leaving Tax office isolated on the left.
+- **One caption metric and one control height per row.** Text fields rendered
+  beside a lookup must be pinned to the lookup's control height (`h-10`), and
+  every caption must be a `block` with an 18px line box (`text-xs leading-[18px]`)
+  over a 6px gap (`mt-1.5` / `mb-1.5`). `FormField` and `AccountControlPicker`
+  render their captions this way; an inline caption inherits the body strut
+  (24px) and pushes its control about 6px below the control beside it.
+
+Tax office (the last field of `supplierTextFields`) therefore pairs with Supplier
+group, and Currency pairs with Credit limit. The customer modal uses the same
+primitives and keeps the same alignment.
