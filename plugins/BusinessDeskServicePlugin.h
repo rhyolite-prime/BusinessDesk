@@ -11,6 +11,7 @@
 #include "domain_services/gl/GlService.h"
 #include "domain_services/users/UserService.h"
 #include "domain_services/tenants/TenantService.h"
+#include "domain_services/roles/RoleService.h"
 
 namespace business_desk::plugins {
     class BusinessDeskServicePlugin : public drogon::Plugin<BusinessDeskServicePlugin>
@@ -29,12 +30,14 @@ namespace business_desk::plugins {
         domain_services::GlService &getGlService() { return glService_; }
         domain_services::UserService &getUserService() { return userService_; }
         domain_services::TenantService &getTenantService() { return tenantService_; }
+        domain_services::RoleService &getRoleService() { return roleService_; }
 
 
     private:
         domain_services::GlService glService_;
         domain_services::UserService userService_;
         domain_services::TenantService tenantService_;
+        domain_services::RoleService roleService_;
     };
 
 }

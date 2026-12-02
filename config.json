@@ -653,6 +653,170 @@
                     }
                 ]
             }
+        ],
+        "PermissionGroups": [
+            {
+                "systemName": "user_management.manage",
+                "friendlyName": "User Management & Access Control",
+                "description": "Manage system roles, hierarchical user groups, and staff user accounts.",
+                "subPermissions": [
+                    { "systemName": "user_management.roles.view", "friendlyName": "View Roles", "description": "Browse roles and inspect assigned permission policies." },
+                    { "systemName": "user_management.roles.create", "friendlyName": "Create Roles", "description": "Define new system roles and assign modular permissions." },
+                    { "systemName": "user_management.roles.update", "friendlyName": "Update Roles", "description": "Modify existing role metadata and security permissions." },
+                    { "systemName": "user_management.roles.delete", "friendlyName": "Delete Roles", "description": "Remove unused roles from the workspace." },
+                    { "systemName": "user_management.user_groups.view", "friendlyName": "View User Groups", "description": "Browse organizational user groups and role mappings." },
+                    { "systemName": "user_management.user_groups.create", "friendlyName": "Create User Groups", "description": "Create functional teams and parent-child group trees." },
+                    { "systemName": "user_management.user_groups.update", "friendlyName": "Update User Groups", "description": "Update group hierarchy and assigned security roles." },
+                    { "systemName": "user_management.user_groups.delete", "friendlyName": "Delete User Groups", "description": "Archive leaf user groups with no active child groups." },
+                    { "systemName": "user_management.users.view", "friendlyName": "View Users", "description": "View staff accounts, group memberships, roles, and statuses." },
+                    { "systemName": "user_management.users.create", "friendlyName": "Create Users", "description": "Create staff accounts and assign groups or direct roles." },
+                    { "systemName": "user_management.users.update", "friendlyName": "Update Users", "description": "Edit user profiles, active status, groups, and roles." },
+                    { "systemName": "user_management.users.delete", "friendlyName": "Delete Users", "description": "Deactivate and soft-delete staff user accounts." }
+                ]
+            },
+            {
+                "systemName": "gl.manage",
+                "friendlyName": "General Ledger & Chart of Accounts",
+                "description": "Configure accounting units, chart of accounts, controls, and fiscal periods.",
+                "subPermissions": [
+                    { "systemName": "gl.accounts.view", "friendlyName": "View Chart of Accounts", "description": "Inspect account groups, controls, and GL detail accounts." },
+                    { "systemName": "gl.accounts.create", "friendlyName": "Create GL Accounts", "description": "Add account controls and detail ledger accounts." },
+                    { "systemName": "gl.accounts.update", "friendlyName": "Update GL Accounts", "description": "Modify GL account configuration and active status." },
+                    { "systemName": "gl.accounts.delete", "friendlyName": "Delete GL Accounts", "description": "Archive unused chart of account entries." },
+                    { "systemName": "gl.accounting_units.manage", "friendlyName": "Manage Accounting Units", "description": "Configure branches, base currencies, and fiscal calendar." },
+                    { "systemName": "gl.accounting_periods.manage", "friendlyName": "Manage Accounting Periods", "description": "Open, close, and lock fiscal accounting periods." }
+                ]
+            },
+            {
+                "systemName": "journals.manage",
+                "friendlyName": "Journals & Ledger Postings",
+                "description": "Draft, validate, review, and post multi-line general ledger journal batches.",
+                "subPermissions": [
+                    { "systemName": "journals.view", "friendlyName": "View Journal History", "description": "Browse posted and draft journal entries and audit trails." },
+                    { "systemName": "journals.create", "friendlyName": "Create Journal Entries", "description": "Draft and validate multi-currency journal batches." },
+                    { "systemName": "journals.post", "friendlyName": "Post Journal Entries", "description": "Approve and post balanced journals to the ledger." },
+                    { "systemName": "journals.delete", "friendlyName": "Delete Draft Journals", "description": "Remove unposted draft journal batches." }
+                ]
+            },
+            {
+                "systemName": "vouchers.manage",
+                "friendlyName": "Vouchers, Payables & Withholding",
+                "description": "Manage supplier payments, employee advances, customer receipts, and WHT/VAT settlements.",
+                "subPermissions": [
+                    { "systemName": "vouchers.view", "friendlyName": "View Vouchers & Registers", "description": "Inspect voucher history and unpaid/paid withholding registers." },
+                    { "systemName": "vouchers.create", "friendlyName": "Create Vouchers", "description": "Prepare payment, receipt, and withholding vouchers." },
+                    { "systemName": "vouchers.post", "friendlyName": "Post & Settle Vouchers", "description": "Approve, post, and settle voucher obligations." },
+                    { "systemName": "vouchers.withholding.manage", "friendlyName": "Manage Withholding Vouchers", "description": "Generate WHT and VAT withholding payment vouchers." }
+                ]
+            },
+            {
+                "systemName": "treasury.manage",
+                "friendlyName": "Banking, Budgets, Imprest & Petty Cash",
+                "description": "Control bank accounts, budgets, accountable imprests, and petty cash.",
+                "subPermissions": [
+                    { "systemName": "bank_accounts.manage", "friendlyName": "Manage Bank Accounts", "description": "Configure bank GL links and reconciliation accounts." },
+                    { "systemName": "budgets.manage", "friendlyName": "Manage Budgets", "description": "Create and adjust departmental and annual budgets." },
+                    { "systemName": "imprest.manage", "friendlyName": "Manage Accountable Imprest", "description": "Issue, retire, refund, and write off staff imprests." },
+                    { "systemName": "petty_cash.manage", "friendlyName": "Manage Petty Cash", "description": "Record petty cash transactions and manage recipients." }
+                ]
+            },
+            {
+                "systemName": "shared_config.manage",
+                "friendlyName": "Shared Configuration & Master Data",
+                "description": "Maintain company profile, cost centers, parties, currencies, and numbering.",
+                "subPermissions": [
+                    { "systemName": "shared_config.company_profile.manage", "friendlyName": "Manage Company Profile", "description": "Update organization details, logo, and default currency." },
+                    { "systemName": "shared_config.cost_centers.manage", "friendlyName": "Manage Cost Centers", "description": "Organize hierarchical cost centers and departments." },
+                    { "systemName": "shared_config.parties.manage", "friendlyName": "Manage Customers, Suppliers & Employees", "description": "Maintain customer, supplier, and employee directories." },
+                    { "systemName": "shared_config.system_numbers.manage", "friendlyName": "Manage System Numbers", "description": "Configure document numbering patterns and sequences." }
+                ]
+            },
+            {
+                "systemName": "reports.manage",
+                "friendlyName": "Financial Reports & Settings",
+                "description": "Generate financial statements, export audit reports, and manage workspace preferences.",
+                "subPermissions": [
+                    { "systemName": "reports.financial.view", "friendlyName": "View Financial Reports", "description": "Run trial balance, income statement, and balance sheet." },
+                    { "systemName": "reports.export", "friendlyName": "Export Financial Reports", "description": "Download financial and audit statements as CSV or PDF." },
+                    { "systemName": "settings.preferences.manage", "friendlyName": "Manage Preferences", "description": "Configure tenant accounting and localization preferences." },
+                    { "systemName": "settings.account.view", "friendlyName": "View Account & Subscription", "description": "Inspect active module subscriptions and billing details." }
+                ]
+            }
+        ],
+        "AdminPermissions": [
+            {
+                "systemName": "user_management.manage",
+                "subPermissions": [
+                    { "systemName": "user_management.roles.view" },
+                    { "systemName": "user_management.roles.create" },
+                    { "systemName": "user_management.roles.update" },
+                    { "systemName": "user_management.roles.delete" },
+                    { "systemName": "user_management.user_groups.view" },
+                    { "systemName": "user_management.user_groups.create" },
+                    { "systemName": "user_management.user_groups.update" },
+                    { "systemName": "user_management.user_groups.delete" },
+                    { "systemName": "user_management.users.view" },
+                    { "systemName": "user_management.users.create" },
+                    { "systemName": "user_management.users.update" },
+                    { "systemName": "user_management.users.delete" }
+                ]
+            },
+            {
+                "systemName": "gl.manage",
+                "subPermissions": [
+                    { "systemName": "gl.accounts.view" },
+                    { "systemName": "gl.accounts.create" },
+                    { "systemName": "gl.accounts.update" },
+                    { "systemName": "gl.accounts.delete" },
+                    { "systemName": "gl.accounting_units.manage" },
+                    { "systemName": "gl.accounting_periods.manage" }
+                ]
+            },
+            {
+                "systemName": "journals.manage",
+                "subPermissions": [
+                    { "systemName": "journals.view" },
+                    { "systemName": "journals.create" },
+                    { "systemName": "journals.post" },
+                    { "systemName": "journals.delete" }
+                ]
+            },
+            {
+                "systemName": "vouchers.manage",
+                "subPermissions": [
+                    { "systemName": "vouchers.view" },
+                    { "systemName": "vouchers.create" },
+                    { "systemName": "vouchers.post" },
+                    { "systemName": "vouchers.withholding.manage" }
+                ]
+            },
+            {
+                "systemName": "treasury.manage",
+                "subPermissions": [
+                    { "systemName": "bank_accounts.manage" },
+                    { "systemName": "budgets.manage" },
+                    { "systemName": "imprest.manage" },
+                    { "systemName": "petty_cash.manage" }
+                ]
+            },
+            {
+                "systemName": "shared_config.manage",
+                "subPermissions": [
+                    { "systemName": "shared_config.company_profile.manage" },
+                    { "systemName": "shared_config.cost_centers.manage" },
+                    { "systemName": "shared_config.parties.manage" },
+                    { "systemName": "shared_config.system_numbers.manage" }
+                ]
+            },
+            {
+                "systemName": "reports.manage",
+                "subPermissions": [
+                    { "systemName": "reports.financial.view" },
+                    { "systemName": "reports.export" },
+                    { "systemName": "settings.preferences.manage" },
+                    { "systemName": "settings.account.view" }
+                ]
+            }
         ]
     }
 }

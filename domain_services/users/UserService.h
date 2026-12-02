@@ -18,7 +18,7 @@ namespace business_desk::domain_services {
 
     public:
 
-        drogon::Task<dto::BaseApiResponse> getAllUsers(int pageNo, int pageSize, const std::string &tenantId, const std::string &query); // if tenantId is empty , it means we query for host users by default
+        drogon::Task<dto::BaseApiResponse> getAllUsers(int pageNo, int pageSize, const std::string &tenantId, const std::string &query, const std::string &roleId = "", const std::string &status = ""); // if tenantId is empty , it means we query for host users by default
 
         drogon::Task<dto::BaseApiResponse> createUser(const dto::UserDto &dto, const utils::AuditIdentity &identity);
 

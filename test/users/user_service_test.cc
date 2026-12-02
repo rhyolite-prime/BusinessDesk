@@ -28,6 +28,7 @@ void checkTotpLogin();
 void checkRequestAuthorization();
 void checkAccountHeads();
 void checkAccountControls();
+void checkRoleAndUserGroupManagement();
 void checkAccountDetails();
 void checkAccountingUnits();
 void checkGlSoftDeletes();
@@ -222,5 +223,6 @@ int main() {
  cfg["JwtSecurityKey"]=""; login.setAccountId(""); check(!service.validateHostUserCredentials(login).get().success,"empty signing key rejected");
  checkRequestAuthorization();
  checkTotpLogin();
+ checkRoleAndUserGroupManagement();
  std::cout<<checks<<" checks passed\n";
 }

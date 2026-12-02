@@ -79,6 +79,17 @@ std::string validate(const Json::Value &body, bool creating) {
     if (!body.isObject()) return "Expected a JSON object.";
     if (body.empty()) return "At least one user field is required.";
     for (const auto &key : body.getMemberNames()) {
+        if (key == "roleIds" || key == "userGroupIds") {
+            if (!body[key].isArray()) return key + " must be an array of IDs.";
+            for (const auto &el : body[key]) {
+                if (!el.isString() || !uuid(el.asString())) return key + " entries must be valid UUIDs.";
+            }
+            continue;
+        }
+        if (key == "isActive") {
+            if (!body[key].isBool()) return "isActive must be a boolean.";
+            continue;
+        }
         if (key != "firstName" && key != "lastName" && key != "username" && key != "email" &&
             key != "password" && key != "phoneNumber" && key != "country")
             return "Unsupported user field: " + key + ". Tenant, role and privilege fields cannot be supplied.";
@@ -87,9 +98,10 @@ std::string validate(const Json::Value &body, bool creating) {
         const size_t max = (key == "firstName" || key == "lastName" || key == "username") ? 100 : key == "password" ? 72 : 255;
         if (value.size() > max) return key + " exceeds its maximum length.";
         if (value.find('\0') != std::string::npos) return key + " cannot contain NUL characters.";
-        if ((key == "username" || key == "email" || key == "password") && value.empty()) return key + " cannot be empty.";
+        if ((key == "email" || key == "password") && value.empty()) return key + " cannot be empty.";
+        if (key == "username" && !creating && value.empty()) return "username cannot be empty.";
         if (key == "password" && value.size() < 8) return "password must contain 8 to 72 bytes.";
-        if (key == "username" && std::any_of(value.begin(), value.end(), [](unsigned char c) { return std::isspace(c) || c < 32; }))
+        if (key == "username" && !value.empty() && std::any_of(value.begin(), value.end(), [](unsigned char c) { return std::isspace(c) || c < 32; }))
             return "username cannot contain whitespace or control characters.";
         if (key == "email") {
             auto at = value.find('@');
@@ -135,7 +147,11 @@ drogon::Task<drogon::HttpResponsePtr> dispatch(drogon::HttpRequestPtr request, s
             int pageNo = 1, pageSize = 20;
             if (!page(request->getParameter("pageNo"), pageNo) || !page(request->getParameter("pageSize"), pageSize))
                 co_return reject(constants::ERR_VALIDATION, "pageNo and pageSize must be positive integers.");
-            body = co_await service.getAllUsers(pageNo, pageSize, identity.tenantId, request->getParameter("query"));
+            body = co_await service.getAllUsers(
+                pageNo, pageSize, identity.tenantId,
+                request->getParameter("query"),
+                request->getParameter("roleId"),
+                request->getParameter("status"));
         } else if (action == Action::Delete) body = co_await service.deleteUser(id, identity);
         else {
             const auto json = request->getJsonObject();
