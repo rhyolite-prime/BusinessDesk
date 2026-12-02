@@ -107,6 +107,7 @@ const withholdingPaymentIds = computed(() => {
     items
       .filter(
         (voucher) =>
+          Boolean(voucher.sourceVoucherId) ||
           withholdingPaymentSourceId(voucher, view.component, items) !== '',
       )
       .map((voucher) => voucher.id),
@@ -138,6 +139,11 @@ const withholdingPaymentOf = (voucher: LedgerVoucher) =>
         props.withholding.component,
       )
     : null
+const sourceVoucherNumber = (voucher: LedgerVoucher) =>
+  voucher.sourceVoucherId
+    ? registerItems.value.find((item) => item.id === voucher.sourceVoucherId)
+        ?.voucherNumber || voucher.sourceVoucherId
+    : ''
 
 // Proposed-journal lines store account IDs only. Load the catalog for the units
 // in view so details never show a raw UUID; saved voucher labels remain the
@@ -588,7 +594,7 @@ function exportCsv() {
 
     <div v-if="selectedVoucher" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" @click.self="selectedVoucher = null">
       <section class="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#15201e]">
-        <div class="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-100 bg-white/95 p-5 backdrop-blur dark:border-slate-800 dark:bg-[#15201e]/95 sm:px-6"><div><p class="text-[10px] font-semibold uppercase tracking-[0.13em] text-slate-400">{{ voucherTypeInfo(selectedVoucher.type).label }}</p><h2 class="mt-1 text-lg font-semibold text-slate-900 dark:text-white">{{ selectedVoucher.receiptNo || selectedVoucher.voucherNumber }}</h2><p class="mt-1 text-xs text-slate-500"><span v-if="selectedVoucher.receiptNo && selectedVoucher.receiptNo !== selectedVoucher.batchNumber">Receipt {{ selectedVoucher.receiptNo }} · </span>Batch {{ selectedVoucher.batchNumber }} · {{ selectedVoucher.status }}</p></div><div class="flex items-center gap-2"><button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700" title="Print or preview voucher" @click="previewVoucher = selectedVoucher"><Printer :size="14" /> Preview / Print</button><button type="button" class="rounded-md p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close details" @click="selectedVoucher = null"><X :size="16" /></button></div></div>
+        <div class="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-100 bg-white/95 p-5 backdrop-blur dark:border-slate-800 dark:bg-[#15201e]/95 sm:px-6"><div><p class="text-[10px] font-semibold uppercase tracking-[0.13em] text-slate-400">{{ voucherTypeInfo(selectedVoucher.type).label }}</p><h2 class="mt-1 text-lg font-semibold text-slate-900 dark:text-white">{{ selectedVoucher.receiptNo || selectedVoucher.voucherNumber }}</h2><p class="mt-1 text-xs text-slate-500"><span v-if="selectedVoucher.receiptNo && selectedVoucher.receiptNo !== selectedVoucher.batchNumber">Receipt {{ selectedVoucher.receiptNo }} · </span>Batch {{ selectedVoucher.batchNumber }} · {{ selectedVoucher.status }}<span v-if="selectedVoucher.sourceVoucherId"> · Remits withholding for {{ sourceVoucherNumber(selectedVoucher) }}</span></p></div><div class="flex items-center gap-2"><button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700" title="Print or preview voucher" @click="previewVoucher = selectedVoucher"><Printer :size="14" /> Preview / Print</button><button type="button" class="rounded-md p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close details" @click="selectedVoucher = null"><X :size="16" /></button></div></div>
         <div class="space-y-5 p-5 sm:p-6">
           <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div><span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Payee / customer</span><span class="mt-1 block text-xs font-semibold text-slate-800 dark:text-slate-200">{{ selectedVoucher.payeeName }}</span></div>

@@ -206,6 +206,18 @@ assert.equal(withholding.voucherHasWithholding(baseVoucher, 'income'), true)
 assert.equal(withholding.voucherHasWithholding(baseVoucher, 'vat'), true)
 assert.equal(withholding.voucherWithholdingAccountId(baseVoucher, 'vat'), vatWithheldAccount)
 assert.equal(withholding.voucherWithholdingRate(baseVoucher, 'vat'), '7')
+assert.equal(
+  withholding.voucherWithholdingRate(
+    {
+      ...baseVoucher,
+      taxes: { ...baseVoucher.taxes, vatWithholding: { enabled: false, rate: '0', accountId: null } },
+      withholdingVatPercentage: '7.500000',
+    },
+    'vat',
+  ),
+  '7.5',
+  'legacy VAT withholding percentage fallback strips trailing zeros',
+)
 
 // The source voucher's own posting no longer marks the withholding as remitted.
 assert.equal(withholding.matchesWithholdingView(baseVoucher, view('income', true)), false)
@@ -356,6 +368,51 @@ assert.equal(withholding.withholdingPaymentVoucher(baseVoucher, [postedPayment, 
 assert.equal(withholding.withholdingIsPaid(baseVoucher, 'vat', [draftPayment, postedPayment]), true)
 assert.equal(withholding.withholdingIsPaid(baseVoucher, 'vat', [postedPayment, draftPayment]), true)
 assert.equal(withholding.withholdingIsPaid(baseVoucher, 'vat', [draftPayment]), false)
+
+// 7d. sourceVoucherId links a payment directly to its parent voucher even when
+// payee (e.g. GRA), reference and description were edited, and parent
+// isWithholdingPaid / isVatWithholdingPaid flags settle the row directly.
+const directLinkedPayment = paymentVoucher({
+  id: 'payment-direct',
+  voucherNumber: 'SPV-2026-0210',
+  status: 'Posted',
+  payeeId: 'gra-authority',
+  payeeName: 'Ghana Revenue Authority',
+  sourceVoucherId: baseVoucher.id,
+  taxType: 'vat-withholding',
+  lines: [
+    {
+      ...paymentVoucher().lines[0],
+      referenceNumber: 'CUSTOM-REF',
+      description: 'Remittance batch 2026-11',
+    },
+  ],
+})
+assert.equal(
+  withholding.withholdingPaymentSourceId(directLinkedPayment, 'vat', [baseVoucher, directLinkedPayment]),
+  baseVoucher.id,
+  'sourceVoucherId matches parent even with different payee and edited reference/description',
+)
+assert.equal(
+  withholding.withholdingPaymentSourceId(directLinkedPayment, 'income', [baseVoucher, directLinkedPayment]),
+  '',
+  'taxType vat-withholding does not settle income withholding',
+)
+assert.equal(
+  withholding.withholdingIsPaid({ ...baseVoucher, isVatWithholdingPaid: true }, 'vat', []),
+  true,
+  'parent isVatWithholdingPaid settles VAT withholding independently',
+)
+assert.equal(
+  withholding.withholdingIsPaid({ ...baseVoucher, isVatWithholdingPaid: true }, 'income', []),
+  false,
+  'parent isVatWithholdingPaid leaves income withholding unpaid',
+)
+assert.equal(
+  withholding.withholdingIsPaid({ ...baseVoucher, isWithholdingPaid: true }, 'income', []),
+  true,
+  'parent isWithholdingPaid settles income withholding',
+)
 assert.equal(
   withholding.matchesWithholdingView(
     postedPayment,
@@ -490,6 +547,8 @@ const built = payment.withholdingPaymentInput(
   },
 )
 assert.equal(built.type, 'supplier-payment', 'the payment saves as a regular supplier payment voucher')
+assert.equal(built.sourceVoucherId, approved.id, 'the payment records the parent sourceVoucherId')
+assert.equal(built.taxType, 'vat-withholding', 'the payment records which withholding component it settles')
 assert.equal(built.payeeId, approved.payeeId, 'the payee is pre-filled from the withholding voucher')
 assert.equal(built.bankGlAccountId, bankAccount, 'the bank G/L forms the other leg')
 assert.equal(built.lines.length, 1, 'exactly one transaction line')
@@ -575,10 +634,18 @@ for (const [slug, expectations] of Object.entries(pages)) {
   assert.ok(source.includes(':withholding="view"'), `${slug} passes its withholding view`)
   for (const expectation of expectations) assert.ok(source.includes(expectation), `${slug} selects ${expectation}`)
 }
-const entryPage = await readFile('frontend/app/pages/ledger/vouchers/withholding-payment/[component].vue', 'utf8')
+const vatPaymentPage = await readFile('frontend/app/pages/ledger/vouchers/withholding-payment/vat-withholding.vue', 'utf8')
+assert.ok(vatPaymentPage.includes('WithholdingPaymentForm'), 'VAT withholding has its own dedicated payment page')
+assert.ok(vatPaymentPage.includes('component="vat"'), 'the VAT withholding payment page selects component="vat"')
+const componentEntryPage = await readFile('frontend/app/pages/ledger/vouchers/withholding-payment/[component].vue', 'utf8')
+assert.ok(componentEntryPage.includes('WithholdingPaymentForm'), 'the component entry page delegates to WithholdingPaymentForm')
+const entryPage = await readFile('frontend/app/features/ledger/components/WithholdingPaymentForm.vue', 'utf8')
 assert.ok(entryPage.includes('withholdingPaymentTitle'), 'the entry page is titled for its component')
+assert.ok(entryPage.includes('VAT Withhold rate') && entryPage.includes('VAT Withhold amount'), 'the entry form exposes VAT Withhold rate and amount details')
 assert.ok(entryPage.includes('voucherApi.create(buildInput())'), 'the entry page saves a regular voucher')
 assert.ok(entryPage.includes('withholdingPaymentJournal'), 'the entry page previews the proposed journal')
+assert.ok(entryPage.includes('Save &amp; submit') || entryPage.includes('Save & submit'), 'the entry page supports Save & submit')
+assert.ok(entryPage.includes("path: '/ledger/vouchers'") && entryPage.includes("type: 'supplier-payment'"), 'saving navigates to supplier vouchers')
 assert.ok(entryPage.includes('line?.description'), 'the entry page shows the single withholding line')
 assert.ok(
   entryPage.includes('<AccountControlPicker show-label kind="suppliers" label="Supplier / payee *"'),

@@ -101,7 +101,8 @@ void validate(Json::Value &b, bool create) {
            "version",
            "requestId",
            "receiptNo",
-           "receiptNumber"});
+           "receiptNumber",
+           "sourceVoucherId"});
   if (b["type"] != "supplier-payment" && b["type"] != "employee-payment" &&
       b["type"] != "customer-receipt")
     throw std::invalid_argument("Unsupported voucher type.");
@@ -111,6 +112,8 @@ void validate(Json::Value &b, bool create) {
        {"accountingUnitId", "payeeId", "bankAccountId", "bankGlAccountId"})
     identifier(b[k]);
   identifier(b["periodId"]);
+  if (b.isMember("sourceVoucherId"))
+    identifier(b["sourceVoucherId"], true);
   if (create)
     identifier(b["requestId"]);
   else if (!b["version"].isInt() || b["version"].asInt() < 1)
@@ -180,6 +183,17 @@ void validate(Json::Value &b, bool create) {
   math::calculate(b);
   for (auto k : {"incomeWithholding", "vatWithholding"})
     identifier(b["taxes"][k]["accountId"], !b["taxes"][k]["enabled"].asBool());
+  if (b.isMember("sourceVoucherId") && !b["sourceVoucherId"].isNull()) {
+    if (b["type"] != "supplier-payment")
+      throw std::invalid_argument("Only supplier payment vouchers can settle a source withholding voucher.");
+    if (b["lines"].size() != 1 || b["lines"][0]["isWithhold"].asBool() ||
+        !b["retentions"].empty())
+      throw std::invalid_argument("Withholding payment vouchers must have one non-withheld line and no retentions.");
+    for (auto k : {"nhil", "getfund", "vat", "cst", "covid",
+                   "incomeWithholding", "vatWithholding"})
+      if (b["taxes"][k]["enabled"].asBool())
+        throw std::invalid_argument("Withholding payment vouchers cannot enable additional taxes or withholding.");
+  }
 }
 std::string selection() {
   return R"(SELECT (v.source_payload ||
@@ -191,9 +205,154 @@ std::string selection() {
  'status',CASE v.status WHEN 'draft' THEN 'Draft' WHEN 'pending_approval' THEN 'Pending approval' WHEN 'approved' THEN 'Approved' WHEN 'posted' THEN 'Posted' ELSE v.status END,
  'createdAt',v.created_at,'updatedAt',COALESCE(v.last_modified_at,v.created_at),'preparer',COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,''),
  'totalAmount',v.calculation->>'gross','netAmount',v.calculation->>'net','retentionsTotal',v.calculation->>'retained','taxSummary',v.calculation,
- 'proposedJournal',v.proposed_journal,'journalId',v.journal_batch_id,'periodId',v.posting_period_id))::text AS record
+ 'proposedJournal',v.proposed_journal,'journalId',v.journal_batch_id,'periodId',v.posting_period_id,
+ 'sourceVoucherId',v.source_voucher_id,'isWithholdingPaid',v.is_withholding_paid,'isVatWithholdingPaid',v.is_vat_withholding_paid))::text AS record
  FROM gl_payment_vouchers v LEFT JOIN users u ON u.id=v.created_by_user_id AND u.tenant_id=v.tenant_id AND u.is_deleted=false
  WHERE v.tenant_id=$1 AND v.is_deleted=false AND v.source_payload IS NOT NULL AND v.voucher_type IN ('supplier-payment','employee-payment','customer-receipt'))";
+}
+struct WithholdingSettlement {
+  bool settleIncome = false;
+  bool settleVat = false;
+};
+struct SourceSettlementResult {
+  dto::BaseApiResponse response;
+  WithholdingSettlement settlement;
+};
+drogon::Task<SourceSettlementResult>
+resolveSourceSettlement(DbClientPtr db, Json::Value b, Json::Value calc,
+                        const std::string &unit,
+                        const utils::AuditIdentity &who,
+                        const std::string &selfId, bool forUpdate) {
+  SourceSettlementResult out;
+  out.response.success = true;
+  if (!b.isMember("sourceVoucherId") || b["sourceVoucherId"].isNull())
+    co_return out;
+  const std::string parentId = b["sourceVoucherId"].asString();
+  if (!selfId.empty() && parentId == selfId) {
+    out.response = fail("validation_error",
+                        "A voucher cannot reference itself as its source voucher.");
+    co_return out;
+  }
+  const std::string lockClause = forUpdate ? " FOR UPDATE" : " FOR SHARE";
+  const std::string parentSql =
+      std::string("SELECT id,voucher_type,status,accounting_unit_id::text AS "
+                  "accounting_unit_id,COALESCE(total_withheld,0)::text AS "
+                  "total_withheld,"
+                  "COALESCE(total_vat_withheld,0)::text AS total_vat_withheld,"
+                  "COALESCE(withholding_account_id::text,'') AS "
+                  "withholding_account_id,"
+                  "COALESCE(vat_withholding_account_id::text,'') AS "
+                  "vat_withholding_account_id,is_withholding_paid,is_vat_"
+                  "withholding_paid "
+                  "FROM gl_payment_vouchers WHERE tenant_id=$1 AND id=$2 AND "
+                  "is_deleted=false AND source_payload IS NOT NULL") +
+      lockClause;
+  auto parent = co_await db->execSqlCoro(parentSql, who.tenantId, parentId);
+  if (parent.empty()) {
+    out.response = fail("not_found", "Source withholding voucher not found.");
+    co_return out;
+  }
+  if (parent[0]["voucher_type"].as<std::string>() != "supplier-payment") {
+    out.response = fail("validation_error",
+                        "Source voucher must be a supplier payment voucher.");
+    co_return out;
+  }
+  if (parent[0]["accounting_unit_id"].as<std::string>() != unit) {
+    out.response = fail("validation_error",
+                        "Source voucher belongs to another accounting unit.");
+    co_return out;
+  }
+  const std::string pstatus = parent[0]["status"].as<std::string>();
+  if (pstatus != "approved" && pstatus != "posted") {
+    out.response = fail("conflict",
+                        "Source voucher must be approved or posted before its "
+                        "withholding can be paid.");
+    co_return out;
+  }
+  const auto childAmount = math::parse(calc["gross"]);
+  const std::string childAccount = b["lines"][0]["accountId"].asString();
+  const auto incomeAmt =
+      math::parse(Json::Value(parent[0]["total_withheld"].as<std::string>()));
+  const auto vatAmt = math::parse(
+      Json::Value(parent[0]["total_vat_withheld"].as<std::string>()));
+  const std::string incomeAccount =
+      parent[0]["withholding_account_id"].as<std::string>();
+  const std::string vatAccount =
+      parent[0]["vat_withholding_account_id"].as<std::string>();
+  const bool matchIncome =
+      incomeAmt > 0 && !incomeAccount.empty() &&
+      childAccount == incomeAccount && childAmount == incomeAmt;
+  const bool matchVat =
+      vatAmt > 0 && !vatAccount.empty() &&
+      childAccount == vatAccount && childAmount == vatAmt;
+  const std::string taxType =
+      b.isMember("taxType") && b["taxType"].isString()
+          ? b["taxType"].asString()
+          : std::string{};
+  const bool explicitIncome =
+      taxType == "income" || taxType == "withholding" ||
+      taxType == "incomeWithholding";
+  const bool explicitVat =
+      taxType == "vat" || taxType == "vat-withholding" ||
+      taxType == "vatWithholding";
+  if (!taxType.empty() && !explicitIncome && !explicitVat) {
+    out.response = fail("validation_error", "Unsupported withholding tax type.");
+    co_return out;
+  }
+  if (explicitIncome) {
+    if (!matchIncome) {
+      out.response = fail("validation_error",
+                          "Payment line must match the parent voucher's income "
+                          "withholding GL and amount.");
+      co_return out;
+    }
+    out.settlement.settleIncome = true;
+  } else if (explicitVat) {
+    if (!matchVat) {
+      out.response = fail("validation_error",
+                          "Payment line must match the parent voucher's VAT "
+                          "withholding GL and amount.");
+      co_return out;
+    }
+    out.settlement.settleVat = true;
+  } else {
+    if (matchIncome && !matchVat)
+      out.settlement.settleIncome = true;
+    else if (matchVat && !matchIncome)
+      out.settlement.settleVat = true;
+    else if (matchIncome && matchVat) {
+      if (!parent[0]["is_withholding_paid"].as<bool>())
+        out.settlement.settleIncome = true;
+      else if (!parent[0]["is_vat_withholding_paid"].as<bool>())
+        out.settlement.settleVat = true;
+      else {
+        out.response = fail("conflict",
+                            "Both withholding components on the source voucher have "
+                            "already been paid.");
+        co_return out;
+      }
+    } else {
+      out.response = fail("validation_error",
+                          "Payment line must match an unpaid withholding GL and "
+                          "amount on the source voucher.");
+      co_return out;
+    }
+  }
+  if (out.settlement.settleIncome &&
+      parent[0]["is_withholding_paid"].as<bool>()) {
+    out.response = fail("conflict",
+                        "The source voucher's income withholding has already been "
+                        "paid.");
+    co_return out;
+  }
+  if (out.settlement.settleVat &&
+      parent[0]["is_vat_withholding_paid"].as<bool>()) {
+    out.response = fail("conflict",
+                        "The source voucher's VAT withholding has already been "
+                        "paid.");
+    co_return out;
+  }
+  co_return out;
 }
 struct Prepared {
   Json::Value source, calc, proposal;
@@ -572,9 +731,12 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
     if (current["status"] != "Approved")
       co_return fail("conflict", "Approve the voucher before posting.");
     auto source = co_await db->execSqlCoro(
-        "SELECT source_payload::text FROM gl_payment_vouchers WHERE "
-        "tenant_id=$1 AND id=$2 AND is_deleted=false",
+        "SELECT source_payload::text, COALESCE(source_voucher_id::text,'') AS "
+        "source_voucher_id FROM gl_payment_vouchers WHERE tenant_id=$1 AND "
+        "id=$2 AND is_deleted=false",
         who.tenantId, id);
+    const std::string sourceVoucherId =
+        source[0]["source_voucher_id"].as<std::string>();
     auto fresh = parse(source[0]["source_payload"].as<std::string>());
     // Saved projections have derived fields; rebuild the writable source before
     // revalidation.
@@ -586,6 +748,8 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
     for (auto &r : fresh["retentions"])
       for (auto k : {"accountName", "accountNumber", "amount"})
         r.removeMember(k);
+    if (!sourceVoucherId.empty())
+      fresh["sourceVoucherId"] = sourceVoucherId;
     fresh["version"] = current["version"];
     validate(fresh, false);
     auto prepared = co_await prepare(db, fresh, base, who);
@@ -596,6 +760,14 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       co_return fail("conflict", "Voucher calculation has changed since approval. Recreate the voucher and obtain approval before posting.");
     if (prepared.proposal != current["proposedJournal"])
       co_return fail("conflict", "The saved proposed journal no longer matches this voucher. Recreate the voucher and obtain approval before posting.");
+    WithholdingSettlement settlement;
+    if (!sourceVoucherId.empty()) {
+      auto checkParent = co_await resolveSourceSettlement(
+          db, fresh, prepared.calc, unit, who, id, true);
+      if (!checkParent.response.success)
+        co_return checkParent.response;
+      settlement = checkParent.settlement;
+    }
     auto posted =
         co_await JournalService::createAndPost(db, current["proposedJournal"], who);
     if (!posted.success)
@@ -614,6 +786,19 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
         who.tenantId, id, posted.result["id"].asString(), who.userId);
     if (linked.size() != 1 || !linked[0]["linked"].as<bool>())
       co_return fail("conflict", "The voucher could not be linked to its posted journal. Refresh and retry.");
+    if (!sourceVoucherId.empty()) {
+      auto settledParent = co_await db->execSqlCoro(
+          "UPDATE gl_payment_vouchers SET "
+          "is_withholding_paid=is_withholding_paid OR $3,"
+          "is_vat_withholding_paid=is_vat_withholding_paid OR $4,"
+          "version=version+1,last_modified_at=now(),"
+          "last_modified_by_user_id=$5 WHERE tenant_id=$1 AND id=$2 AND "
+          "is_deleted=false RETURNING id",
+          who.tenantId, sourceVoucherId, settlement.settleIncome,
+          settlement.settleVat, who.userId);
+      if (settledParent.size() != 1)
+        co_return fail("conflict", "The parent withholding voucher state could not be updated.");
+    }
   } else {
     if (op == "update" &&
         (current["status"] != "Draft" ||
@@ -642,6 +827,11 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
     }
     const std::string signature = json(b);
     auto prepared = co_await prepare(db, b, base, who);
+    const std::string selfId = op == "update" ? id : std::string{};
+    auto checkSource = co_await resolveSourceSettlement(
+        db, prepared.source, prepared.calc, unit, who, selfId, false);
+    if (!checkSource.response.success)
+      co_return checkSource.response;
     if (op == "preview") {
       result.success = true;
       result.result["taxSummary"] = prepared.calc;
@@ -698,8 +888,8 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       calculation = json(prepared.calc);
       proposal = json(prepared.proposal);
       auto saved = co_await db->execSqlCoro(
-          R"(INSERT INTO gl_payment_vouchers(tenant_id,accounting_unit_id,batch_number,voucher_entry_date,payment_date,mode_of_payment,voucher_type,currency_id,buy_rate,supplier_id,supplier_name,bank_account_id,gross_amount,net_amount,total_withheld,total_vat_withheld,total_retained,base_amount,total_vat_amount,source_payload,calculation,proposed_journal,posting_period_id,idempotency_key,request_hash,created_by_user_id)
- VALUES($1,$2,$3,($4::jsonb->>'entryDate')::date,COALESCE($4::jsonb->>'receiptDate',$4::jsonb->>'paymentDate')::date,$4::jsonb->>'mode',$4::jsonb->>'type',(SELECT id FROM core_currencies WHERE code=$4::jsonb->>'currencyCode' AND is_deleted=false AND is_active=true),($4::jsonb->>'exchangeRate')::numeric,CASE WHEN $4::jsonb->>'type'='supplier-payment' THEN ($4::jsonb->>'payeeId')::uuid END,CASE WHEN $4::jsonb->>'type'='supplier-payment' THEN $4::jsonb->>'payeeName' END,($4::jsonb->>'bankAccountId')::uuid,($5::jsonb->>'gross')::numeric,($5::jsonb->>'net')::numeric,($5::jsonb->>'incomeWithholding')::numeric,($5::jsonb->>'vatWithholding')::numeric,($5::jsonb->>'retained')::numeric,($5::jsonb->>'base')::numeric,($5::jsonb->>'vat')::numeric,$4::jsonb,$5::jsonb,$6::jsonb,($4::jsonb->>'periodId')::uuid,$4::jsonb->>'requestId',md5($7::jsonb::text),$8) RETURNING id)",
+          R"(INSERT INTO gl_payment_vouchers(tenant_id,accounting_unit_id,batch_number,voucher_entry_date,payment_date,mode_of_payment,voucher_type,currency_id,buy_rate,supplier_id,supplier_name,bank_account_id,gross_amount,net_amount,total_withheld,total_vat_withheld,total_retained,base_amount,total_vat_amount,source_payload,calculation,proposed_journal,posting_period_id,source_voucher_id,idempotency_key,request_hash,created_by_user_id)
+ VALUES($1,$2,$3,($4::jsonb->>'entryDate')::date,COALESCE($4::jsonb->>'receiptDate',$4::jsonb->>'paymentDate')::date,$4::jsonb->>'mode',$4::jsonb->>'type',(SELECT id FROM core_currencies WHERE code=$4::jsonb->>'currencyCode' AND is_deleted=false AND is_active=true),($4::jsonb->>'exchangeRate')::numeric,CASE WHEN $4::jsonb->>'type'='supplier-payment' THEN ($4::jsonb->>'payeeId')::uuid END,CASE WHEN $4::jsonb->>'type'='supplier-payment' THEN $4::jsonb->>'payeeName' END,($4::jsonb->>'bankAccountId')::uuid,($5::jsonb->>'gross')::numeric,($5::jsonb->>'net')::numeric,($5::jsonb->>'incomeWithholding')::numeric,($5::jsonb->>'vatWithholding')::numeric,($5::jsonb->>'retained')::numeric,($5::jsonb->>'base')::numeric,($5::jsonb->>'vat')::numeric,$4::jsonb,$5::jsonb,$6::jsonb,($4::jsonb->>'periodId')::uuid,NULLIF($4::jsonb->>'sourceVoucherId','')::uuid,$4::jsonb->>'requestId',md5($7::jsonb::text),$8) RETURNING id)",
           who.tenantId, unit, number, payload, calculation, proposal, signature,
           who.userId);
       id = saved[0]["id"].as<std::string>();
@@ -723,7 +913,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       calculation = json(prepared.calc);
       proposal = json(prepared.proposal);
       co_await db->execSqlCoro(
-          R"(UPDATE gl_payment_vouchers SET voucher_entry_date=($3::jsonb->>'entryDate')::date,payment_date=COALESCE($3::jsonb->>'receiptDate',$3::jsonb->>'paymentDate')::date,mode_of_payment=$3::jsonb->>'mode',currency_id=(SELECT id FROM core_currencies WHERE code=$3::jsonb->>'currencyCode' AND is_deleted=false AND is_active=true),buy_rate=($3::jsonb->>'exchangeRate')::numeric,supplier_id=CASE WHEN $3::jsonb->>'type'='supplier-payment' THEN ($3::jsonb->>'payeeId')::uuid END,supplier_name=CASE WHEN $3::jsonb->>'type'='supplier-payment' THEN $3::jsonb->>'payeeName' END,bank_account_id=($3::jsonb->>'bankAccountId')::uuid,gross_amount=($4::jsonb->>'gross')::numeric,net_amount=($4::jsonb->>'net')::numeric,total_withheld=($4::jsonb->>'incomeWithholding')::numeric,total_vat_withheld=($4::jsonb->>'vatWithholding')::numeric,total_retained=($4::jsonb->>'retained')::numeric,base_amount=($4::jsonb->>'base')::numeric,total_vat_amount=($4::jsonb->>'vat')::numeric,source_payload=$3::jsonb,calculation=$4::jsonb,proposed_journal=$5::jsonb,posting_period_id=($3::jsonb->>'periodId')::uuid,version=version+1,last_modified_at=now(),last_modified_by_user_id=$6 WHERE tenant_id=$1 AND id=$2 AND is_deleted=false)",
+          R"(UPDATE gl_payment_vouchers SET voucher_entry_date=($3::jsonb->>'entryDate')::date,payment_date=COALESCE($3::jsonb->>'receiptDate',$3::jsonb->>'paymentDate')::date,mode_of_payment=$3::jsonb->>'mode',currency_id=(SELECT id FROM core_currencies WHERE code=$3::jsonb->>'currencyCode' AND is_deleted=false AND is_active=true),buy_rate=($3::jsonb->>'exchangeRate')::numeric,supplier_id=CASE WHEN $3::jsonb->>'type'='supplier-payment' THEN ($3::jsonb->>'payeeId')::uuid END,supplier_name=CASE WHEN $3::jsonb->>'type'='supplier-payment' THEN $3::jsonb->>'payeeName' END,bank_account_id=($3::jsonb->>'bankAccountId')::uuid,gross_amount=($4::jsonb->>'gross')::numeric,net_amount=($4::jsonb->>'net')::numeric,total_withheld=($4::jsonb->>'incomeWithholding')::numeric,total_vat_withheld=($4::jsonb->>'vatWithholding')::numeric,total_retained=($4::jsonb->>'retained')::numeric,base_amount=($4::jsonb->>'base')::numeric,total_vat_amount=($4::jsonb->>'vat')::numeric,source_payload=$3::jsonb,calculation=$4::jsonb,proposed_journal=$5::jsonb,posting_period_id=($3::jsonb->>'periodId')::uuid,source_voucher_id=NULLIF($3::jsonb->>'sourceVoucherId','')::uuid,version=version+1,last_modified_at=now(),last_modified_by_user_id=$6 WHERE tenant_id=$1 AND id=$2 AND is_deleted=false)",
           who.tenantId, id, payload, calculation, proposal, who.userId);
       for (auto table :
            {"gl_payment_voucher_lines", "gl_payment_voucher_retentions"})
@@ -791,10 +981,19 @@ SupplierVoucherService::execute(std::string op, std::string id,
         "SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE "
         "attrelid=to_regclass('gl_payment_vouchers') AND "
         "attname='proposed_journal' AND NOT attisdropped) AND "
+        "EXISTS(SELECT 1 FROM pg_attribute WHERE "
+        "attrelid=to_regclass('gl_payment_vouchers') AND "
+        "attname='source_voucher_id' AND NOT attisdropped) AND "
+        "EXISTS(SELECT 1 FROM pg_attribute WHERE "
+        "attrelid=to_regclass('gl_payment_vouchers') AND "
+        "attname='is_withholding_paid' AND NOT attisdropped) AND "
+        "EXISTS(SELECT 1 FROM pg_attribute WHERE "
+        "attrelid=to_regclass('gl_payment_vouchers') AND "
+        "attname='is_vat_withholding_paid' AND NOT attisdropped) AND "
         "to_regclass('core_system_numbers') IS NOT NULL AS ready");
     if (!ready[0]["ready"].as<bool>())
       co_return fail("schema_not_ready",
-                     "Apply migration 017_supplier_voucher_posting.sql.");
+                     "Apply migrations 017_supplier_voucher_posting.sql and 044_voucher_source_voucher_id.sql.");
     if (body["type"] == "employee-payment") {
       auto employees = co_await db->execSqlCoro(
           "SELECT to_regclass('hr_employee_biodata') IS NOT NULL AS ready");

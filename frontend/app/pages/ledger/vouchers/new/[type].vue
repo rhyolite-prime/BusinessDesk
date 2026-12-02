@@ -975,7 +975,14 @@ function buildInput(): CreateLedgerVoucherInput {
       ? { version: existingVoucher.value?.version }
       : { requestId: requestId.value }),
     periodId: periodId.value,
-    ...(type.value === 'employee-payment' ? { taxType: form.taxType || '' } : {}),
+    ...(editing.value && existingVoucher.value?.sourceVoucherId
+      ? { sourceVoucherId: existingVoucher.value.sourceVoucherId }
+      : {}),
+    ...(type.value === 'employee-payment'
+      ? { taxType: form.taxType || '' }
+      : editing.value && existingVoucher.value?.taxType
+        ? { taxType: existingVoucher.value.taxType }
+        : {}),
     taxes: isReceipt.value ? defaultVoucherTaxes() : structuredClone(toRaw(taxes)),
     accountingUnitId: unitId.value,
     payeeId: form.payeeId,
