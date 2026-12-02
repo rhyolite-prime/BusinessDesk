@@ -11,6 +11,9 @@ drogon::Task<drogon::HttpResponsePtr> handle(drogon::HttpRequestPtr req,std::str
 }
 
 drogon::Task<drogon::HttpResponsePtr> CostCenterController::list(drogon::HttpRequestPtr req) { co_return co_await handle(req,"list",std::string{}); }
+drogon::Task<drogon::HttpResponsePtr> CostCenterController::listUsers(drogon::HttpRequestPtr req) { co_return co_await handle(req,"users",std::string{}); }
+drogon::Task<drogon::HttpResponsePtr> CostCenterController::getPermissions(drogon::HttpRequestPtr req, std::string id) { co_return co_await handle(req,"get_permissions",id); }
+drogon::Task<drogon::HttpResponsePtr> CostCenterController::setPermissions(drogon::HttpRequestPtr req, std::string id) { co_return co_await handle(req,"set_permissions",id); }
 drogon::Task<drogon::HttpResponsePtr> CostCenterController::get(drogon::HttpRequestPtr req, std::string id) { co_return co_await handle(req,"get",id); }
 drogon::Task<drogon::HttpResponsePtr> CostCenterController::create(drogon::HttpRequestPtr req) { co_return co_await handle(req,"create",std::string{}); }
 drogon::Task<drogon::HttpResponsePtr> CostCenterController::update(drogon::HttpRequestPtr req, std::string id) { co_return co_await handle(req,"update",id); }
