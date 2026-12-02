@@ -440,13 +440,17 @@ onUnmounted(() => {
                     :maxlength="field.max"
                     :readonly="field.key === 'accountNumber' && !editing"
                     :placeholder="field.key === 'accountNumber' && !editing ? 'Loading next number…' : undefined" /></FormField
-                ><p v-if="!editing" class="text-xs text-ink-faint sm:col-span-2">This is the next available account number from supplier-account-id. It is not reserved; if taken before saving, the next available number will be assigned. Cancelling does not consume a number.</p><SupplierLookup
+                >
+                
+                <SupplierLookup
                   v-model="form.supplierGroupId"
                   label="Supplier group"
                   kind="groups"
                   :selected-label="detail?.supplierGroupName"
                   :disabled="readOnly || busy"
-                /><FormField label="Status" required
+                />
+                
+                <FormField label="Status" required
                   ><select
                     v-model="form.statusId"
                     aria-label="Status"
