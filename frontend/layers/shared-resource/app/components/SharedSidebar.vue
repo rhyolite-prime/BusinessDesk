@@ -117,6 +117,15 @@ const ledgerGroups: NavigationGroup[] = [
           { label: 'All Reports', to: '/ledger/reports', icon: 'chart-bar-square' },
         ],
       },
+      {
+        label: 'User Management',
+        icon: 'shield-check',
+        children: [
+          { label: 'Roles', to: '/ledger/user-management/roles', icon: 'shield-check' },
+          { label: 'User Groups', to: '/ledger/user-management/user-groups', icon: 'user-group' },
+          { label: 'Users', to: '/ledger/user-management/users', icon: 'users' },
+        ],
+      },
     ],
   },
 ]
