@@ -77,15 +77,38 @@ drogon::Task<Normalized> normalize(DbClientPtr db,Json::Value body,const Json::V
  const std::string payload=Json::FastWriter().write(body["lines"]),lock=write?" FOR UPDATE":"";
  auto accounts=co_await db->execSqlCoro("SELECT id,account_name,COALESCE(currency_id,$4::uuid) AS currency_id,standard_account_type FROM gl_accounts WHERE tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false AND status='active' AND allow_manual_posting=true AND is_control_account=false AND id IN(SELECT (x->>'accountId')::uuid FROM jsonb_array_elements($3::jsonb) x) ORDER BY id"+lock,who.tenantId,unit,payload,base);
  auto currencies=co_await db->execSqlCoro("SELECT id,code,name FROM core_currencies WHERE is_deleted=false AND is_active=true AND (id=$1 OR id IN(SELECT (x->>'currencyId')::uuid FROM jsonb_array_elements($2::jsonb) x)) ORDER BY id"+lock,base,payload);
- auto centers=co_await db->execSqlCoro("SELECT id,name FROM core_cost_centers WHERE tenant_id=$1 AND is_deleted=false AND id IN(SELECT (x->>'costCenterId')::uuid FROM jsonb_array_elements($2::jsonb) x) ORDER BY id"+lock,who.tenantId,payload);
+ auto centers=co_await db->execSqlCoro("SELECT id,name,allowed_user_ids FROM core_cost_centers WHERE tenant_id=$1 AND is_deleted=false AND id IN(SELECT (x->>'costCenterId')::uuid FROM jsonb_array_elements($2::jsonb) x) ORDER BY id"+lock,who.tenantId,payload);
  std::map<std::string,Json::Value> accountMap,currencyMap;std::map<std::string,std::string> centerNames;
+ std::map<std::string,bool> centerAllowed;
  for(auto& r:accounts){Json::Value a;a["name"]=r["account_name"].as<std::string>();a["currency"]=r["currency_id"].as<std::string>();a["type"]=r["standard_account_type"].as<int>();accountMap[r["id"].as<std::string>()]=a;}
  for(auto& r:currencies){Json::Value c;c["code"]=r["code"].as<std::string>();c["name"]=r["name"].as<std::string>();currencyMap[r["id"].as<std::string>()]=c;}
- for(auto& r:centers)centerNames[r["id"].as<std::string>()]=r["name"].as<std::string>();
+ for(auto& r:centers){
+  const auto cid=r["id"].as<std::string>();
+  centerNames[cid]=r["name"].as<std::string>();
+  bool allowed=true;
+  try{
+   const auto raw=r["allowed_user_ids"].as<std::string>();
+   if(!raw.empty()){
+    Json::Reader reader;
+    Json::Value parsed;
+    if(reader.parse(raw,parsed)&&parsed.isArray()&&!parsed.empty()){
+     allowed=false;
+     for(const auto& u:parsed){
+      if(u.isString()&&u.asString()==who.userId){allowed=true;break;}
+     }
+    }
+   }
+  }catch(...){}
+  centerAllowed[cid]=allowed;
+ }
  if(!currencyMap.count(base))co_return invalid("The unit's base currency must be live and active.");
  int position=0;for(auto& l:body["lines"]){const auto a=l["accountId"].asString(),c=l["currencyId"].asString();
   if(!accountMap.count(a)||!currencyMap.count(c)||accountMap[a]["currency"]!=c)co_return invalid("GL must be active, manual-postable, non-control, in this unit and match the selected active currency.");
-  if(!l["costCenterId"].isNull()&&!centerNames.count(l["costCenterId"].asString()))co_return invalid("Cost center must be live in this tenant.");
+  if(!l["costCenterId"].isNull()){
+   const auto cid=l["costCenterId"].asString();
+   if(!centerNames.count(cid))co_return invalid("Cost center must be live in this tenant.");
+   if(!centerAllowed[cid])co_return invalid("You do not have permission to post to this cost center.");
+  }
   if((!body["isMultiCurrency"].asBool()&&c!=base)||(c==base&&!one(l["exchangeRate"].asString())))co_return invalid("Local journals must use the company profile default currency at rate 1; enable multi-currency mode for foreign currencies.");
   l["accountName"]=accountMap[a]["name"];l["standardAccountType"]=accountMap[a]["type"];l["currencyCode"]=currencyMap[c]["code"];l["currencyName"]=currencyMap[c]["name"];l["lineNumber"]=++position;
   l["organizationUnitId"]=l["costCenterId"];l["organizationUnitName"]=l["costCenterId"].isNull()?"":centerNames[l["costCenterId"].asString()];
@@ -115,13 +138,29 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,const std::string& op,cons
  if(op=="options"){
   auto accounts=co_await db->execSqlCoro("SELECT id,account_number,account_name,COALESCE(currency_id,$3::uuid) AS currency_id FROM gl_accounts WHERE tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false AND status='active' AND allow_manual_posting=true AND is_control_account=false ORDER BY account_number,id",who.tenantId,unit,base);
   auto currencies=co_await db->execSqlCoro("SELECT id,code,name FROM core_currencies WHERE is_deleted=false AND is_active=true ORDER BY code,id");
-  auto centers=co_await db->execSqlCoro("SELECT id,name,parent_id FROM core_cost_centers WHERE tenant_id=$1 AND is_deleted=false ORDER BY lower(name),id",who.tenantId);
+  auto centers=co_await db->execSqlCoro("SELECT id,name,parent_id,allowed_user_ids FROM core_cost_centers WHERE tenant_id=$1 AND is_deleted=false ORDER BY lower(name),id",who.tenantId);
   auto periods=co_await db->execSqlCoro("SELECT id,period,period_start_date::text AS begin_date,period_end_date::text AS end_date FROM gl_accounting_periods WHERE tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false AND status='open' ORDER BY period DESC,id",who.tenantId,unit);
   for(auto key:{"accounts","currencies","costCenters","periods"})result.result[key]=Json::arrayValue;
   result.result["baseCurrencyId"]=base;
   for(auto& r:accounts){Json::Value v;v["id"]=r["id"].as<std::string>();v["accountNumber"]=r["account_number"].as<std::string>();v["name"]=r["account_name"].as<std::string>();v["currencyId"]=r["currency_id"].as<std::string>();result.result["accounts"].append(v);}
   for(auto& r:currencies){Json::Value v;for(auto k:{"id","code","name"})v[k]=r[k].as<std::string>();result.result["currencies"].append(v);}
-  for(auto& r:centers){Json::Value v;v["id"]=r["id"].as<std::string>();v["name"]=r["name"].as<std::string>();const auto parent=r["parent_id"].as<std::string>();v["parentId"]=parent.empty()?Json::Value():Json::Value(parent);result.result["costCenters"].append(v);}
+  for(auto& r:centers){
+   Json::Value v;
+   v["id"]=r["id"].as<std::string>();
+   v["name"]=r["name"].as<std::string>();
+   const auto parent=r["parent_id"].as<std::string>();
+   v["parentId"]=parent.empty()?Json::Value():Json::Value(parent);
+   v["allowedUserIds"]=Json::arrayValue;
+   try{
+    const auto raw=r["allowed_user_ids"].as<std::string>();
+    if(!raw.empty()){
+     Json::Reader reader;
+     Json::Value parsed;
+     if(reader.parse(raw,parsed)&&parsed.isArray())v["allowedUserIds"]=parsed;
+    }
+   }catch(...){}
+   result.result["costCenters"].append(v);
+  }
   for(auto& r:periods){Json::Value v;v["id"]=r["id"].as<std::string>();v["period"]=r["period"].as<int>();v["beginDate"]=r["begin_date"].as<std::string>();v["endDate"]=r["end_date"].as<std::string>();result.result["periods"].append(v);}
   result.success=true;co_return result;
  }

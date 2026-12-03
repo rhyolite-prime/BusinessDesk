@@ -13,8 +13,9 @@ import {
 } from '@lucide/vue'
 import type { AccountsResponse, LedgerAccount } from '../../../features/ledger/types'
 import { formatLedgerAmount, parseLedgerAmount, parseLedgerRate } from '../../../features/ledger/money'
+import { isCostCenterAllowed } from '../../../features/ledger/cost-center-permissions'
 import { voucherRateDisplay, voucherRateInput } from '../../../features/ledger/voucher-rate-input'
-import { ledgerOrganizationalUnits } from '../../../features/ledger/organization-data'
+import { ledgerOrganizationalUnits, type LedgerOrganizationalUnit } from '../../../features/ledger/organization-data'
 import {
   useLedgerPettyCash,
   type LedgerPettyCashBatch,
@@ -99,6 +100,25 @@ const currencyOptions = computed(() => {
 })
 
 const batches = pettyCash.batches
+const { user } = useBusinessDeskAuth()
+const currentUserId = computed(() => user.value?.id || user.value?.userId || user.value?.accountId || '')
+const organizationalUnits = ref<LedgerOrganizationalUnit[]>(ledgerOrganizationalUnits)
+onMounted(async () => {
+  try {
+    const res = await request<{ data: Array<{ id: string; name: string; parentId: string | null; allowedUserIds?: string[] }> }>('/api/shared/cost-centers')
+    if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
+      organizationalUnits.value = res.data.map((c) => ({
+        id: c.id,
+        name: c.name,
+        path: c.name,
+        allowedUserIds: c.allowedUserIds || [],
+      }))
+    }
+  } catch {}
+})
+const allowedOrganizationalUnits = computed(() =>
+  organizationalUnits.value.filter((unit) => isCostCenterAllowed(unit, currentUserId.value))
+)
 const journalMode = ref<LedgerPettyCashJournalMode>('non-consolidated')
 const activeBatchId = ref('')
 const recordStatus = ref<LedgerPettyCashStatus>('draft')
@@ -345,7 +365,9 @@ function accountLabel(accountId: string) {
 }
 
 function organizationUnitName(id: string) {
-  return ledgerOrganizationalUnits.find((unit) => unit.id === id)?.name || (id ? 'Organizational unit unavailable' : 'Not assigned')
+  return organizationalUnits.value.find((unit) => unit.id === id)?.name
+    || ledgerOrganizationalUnits.find((unit) => unit.id === id)?.name
+    || (id ? 'Organizational unit unavailable' : 'Not assigned')
 }
 
 function formatMoneyUnits(units: bigint, currencyCode = form.currencyCode) {
@@ -476,8 +498,15 @@ function validateBatch() {
       errors.push(`Expense ${rowNumber}: enter a positive amount with up to six decimal places.`)
     if (line.referenceNumber.trim().length > 80)
       errors.push(`Expense ${rowNumber}: reference number must be 80 characters or fewer.`)
-    if (!ledgerOrganizationalUnits.some((unit) => unit.id === line.organizationUnitId) && line.organizationUnitId)
-      errors.push(`Expense ${rowNumber}: select a valid organizational unit.`)
+    if (line.organizationUnitId) {
+      const unit = organizationalUnits.value.find((u) => u.id === line.organizationUnitId)
+        || ledgerOrganizationalUnits.find((u) => u.id === line.organizationUnitId)
+      if (!unit) {
+        errors.push(`Expense ${rowNumber}: select a valid organizational unit.`)
+      } else if (!isCostCenterAllowed(unit, currentUserId.value)) {
+        errors.push(`Expense ${rowNumber}: You do not have permission to post to organizational unit "${unit.name}".`)
+      }
+    }
     if (expenseAccount && expenseAccount.currency.toUpperCase() !== form.currencyCode) {
       errors.push(
         `Expense ${rowNumber}: ${expenseAccount.accountNumber} is denominated in ${expenseAccount.currency}; use a matching currency and account.`,
@@ -853,7 +882,7 @@ watch(
                       :aria-label="`Organizational unit for expense ${index + 1}`"
                     >
                       <option value="">No unit</option>
-                      <option v-for="unit in ledgerOrganizationalUnits" :key="unit.id" :value="unit.id">
+                      <option v-for="unit in allowedOrganizationalUnits" :key="unit.id" :value="unit.id">
                         {{ unit.name }}
                       </option>
                     </select>

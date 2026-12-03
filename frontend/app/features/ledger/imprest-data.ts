@@ -1,4 +1,6 @@
-import { convertLedgerAmount, formatLedgerAmount, parseLedgerAmount, parseLedgerRate } from './money'
+import { convertLedgerAmount, formatLedgerAmount, parseLedgerAmount, parseLedgerRate } from './money.ts'
+import { isCostCenterAllowed } from './cost-center-permissions.ts'
+import { ledgerOrganizationalUnits } from './organization-data.ts'
 
 export type ImprestStatus =
   | 'draft'
@@ -702,4 +704,15 @@ export function useLedgerImprests() {
     removePayrollLoanConversion,
     convertPayrollLoanConversion,
   }
+}
+
+export function validateImprestUnitPermissions(
+  unitId: string | null | undefined,
+  userId: string | null | undefined,
+  units: readonly { id: string; name: string; allowedUserIds?: string[] }[] = ledgerOrganizationalUnits,
+): boolean {
+  if (!unitId) return true
+  const unit = units.find((u) => u.id === unitId)
+  if (!unit) return false
+  return isCostCenterAllowed(unit, userId)
 }

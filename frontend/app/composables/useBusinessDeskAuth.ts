@@ -1,4 +1,6 @@
 export interface BusinessDeskUser {
+  id?: string
+  userId?: string
   accountId: string
   username: string
   displayName: string
@@ -7,6 +9,8 @@ export interface BusinessDeskUser {
 interface AuthIdentityResponse {
   authenticated?: boolean
   demo?: boolean
+  id?: string
+  userId?: string
   accountId?: string
   username?: string
   name?: string
@@ -30,6 +34,8 @@ export function useBusinessDeskAuth() {
       const identity = await requestFetch<AuthIdentityResponse>('/api/auth/me')
       user.value = identity.authenticated && identity.username
         ? {
+            id: identity.id || identity.userId || identity.accountId || '',
+            userId: identity.userId || identity.id || identity.accountId || '',
             accountId: identity.accountId || '',
             username: identity.username,
             displayName: identity.name || identity.username,

@@ -2,6 +2,7 @@ export interface LedgerOrganizationalUnit {
   id: string
   name: string
   path: string
+  allowedUserIds?: string[]
 }
 
 export const ledgerOrganizationalUnits: LedgerOrganizationalUnit[] = [

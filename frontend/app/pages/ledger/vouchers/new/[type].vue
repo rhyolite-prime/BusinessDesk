@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, Calculator, Check, ChevronDown, Plus, Save, Trash2 } from '@lucide/vue'
+import { isCostCenterAllowed } from '../../../../features/ledger/cost-center-permissions'
 import { voucherRateDisplay, voucherRateInput } from '../../../../features/ledger/voucher-rate-input'
 import { employeeLineFlags } from '../../../../features/ledger/employee-line-flags'
 import { useVoucherLookups } from '../../../../features/ledger/useVoucherLookups'
@@ -366,7 +367,13 @@ const withholdingGlChoices = computed(() => activeAccounts.value.map(account => 
 const allocationGlChoices = computed(() => lineAccounts.value.map(account => ({
   id: account.id, label: `${account.accountNumber} — ${account.name}`, type: 'GL accounts',
 })))
-const organizationChoices = computed(() => ledgerOrganizationalUnits.value.map(center => ({
+const currentUserId = computed(() => voucherUser.value?.id || voucherUser.value?.userId || voucherUser.value?.accountId || '')
+const allowedOrganizationalUnits = computed(() => {
+  return ledgerOrganizationalUnits.value.filter((center: any) =>
+    isCostCenterAllowed(center, currentUserId.value)
+  )
+})
+const organizationChoices = computed(() => allowedOrganizationalUnits.value.map(center => ({
   id: center.id, label: center.path, type: 'Organizational units',
 })))
 const voucherPickersDisabled = computed(() => accountsPending.value || saving.value || voucherPending.value || !!accountError.value || !!voucherLoadError.value || (editing.value && existingVoucher.value?.status !== 'Draft'))
@@ -851,13 +858,16 @@ const validationErrors = computed(() => {
       errors.push(
         `Line ${index + 1}: invoice, reference, or description is too long.`,
       )
-    if (
-      line.organizationUnitId &&
-      !ledgerOrganizationalUnits.value.some(
-        (unit) => unit.id === line.organizationUnitId,
+    if (line.organizationUnitId) {
+      const unit = ledgerOrganizationalUnits.value.find(
+        (u: any) => u.id === line.organizationUnitId,
       )
-    )
-      errors.push(`Line ${index + 1}: select a valid organizational unit.`)
+      if (!unit) {
+        errors.push(`Line ${index + 1}: select a valid organizational unit.`)
+      } else if (!isCostCenterAllowed(unit, currentUserId.value)) {
+        errors.push(`Line ${index + 1}: You do not have permission to post to organizational unit "${unit.name}".`)
+      }
+    }
   })
   if (supportsRetentions.value) {
     applicableRetentions.value.forEach((retention, index) => {
