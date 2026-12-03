@@ -212,6 +212,44 @@ void checkRoleAndUserGroupManagement() {
     check(groupCtrl.deleteTenantUserGroup(groupReq, groupAId).get()->status == 200, "DELETE /api/v1/user-groups/{id} soft-deletes group");
     check(roleCtrl.deleteTenantRole(roleReq, roleAId).get()->status == 200, "DELETE /api/v1/roles/{id} deletes unused role");
 
+    // 6. Legacy tenant admin with empty role permissions still resolves '*' and accesses all 4 endpoints,
+    // while a regular non-admin user without permissions gets 403.
+    {
+        Roles emptyAdminRole;
+        emptyAdminRole.setId("55555555-5555-4555-8555-555555555555");
+        emptyAdminRole.setTenantId(tenantA);
+        emptyAdminRole.setName("Tenant administrator");
+        emptyAdminRole.setPermissions("[]");
+        CoroMapper<Roles>::rows.push_back(emptyAdminRole);
+
+        Users legacyAdmin;
+        legacyAdmin.setId("66666666-6666-4666-8666-666666666666");
+        legacyAdmin.setTenantId(tenantA);
+        legacyAdmin.setEmail("legacy-admin@acme.test");
+        legacyAdmin.setUsername("legacy_admin");
+        legacyAdmin.setIsHostAdminUser(false);
+        legacyAdmin.setIsTenantAdminUser(true);
+        legacyAdmin.setIsActive(true);
+        legacyAdmin.setIsLockedOut(false);
+        legacyAdmin.setIsDeleted(false);
+        legacyAdmin.setRoles("[\"55555555-5555-4555-8555-555555555555\"]");
+        CoroMapper<Users>::rows.push_back(legacyAdmin);
+
+        auto auth = domain_services::PermissionService::resolveRequestAuthorization(
+            legacyAdmin.getValueOfId(), tenantA, false, true).get();
+        check(auth.authenticated && auth.permissions.count("*") == 1,
+              "tenant admin with empty legacy role receives wildcard permission");
+
+        auto legacyReq = makeReq(false, tenantA, legacyAdmin.getValueOfId(), {"*"});
+        check(roleCtrl.listTenantPermissions(legacyReq).get()->status == 200, "tenant admin GET /api/v1/permissions");
+        check(roleCtrl.listTenantRoles(legacyReq).get()->status == 200, "tenant admin GET /api/v1/roles");
+        check(groupCtrl.listTenantUserGroups(legacyReq).get()->status == 200, "tenant admin GET /api/v1/user-groups");
+        check(userCtrl.listTenantUsers(legacyReq).get()->status == 200, "tenant admin GET /api/v1/users");
+
+        auto noPermReq = makeReq(false, tenantA, userAId, {});
+        check(userCtrl.listTenantUsers(noPermReq).get()->status == 403, "unprivileged user still gets 403 on GET /api/v1/users");
+    }
+
     CoroMapper<Roles>::rows.clear();
     CoroMapper<UserGroups>::rows.clear();
     CoroMapper<Users>::rows.clear();

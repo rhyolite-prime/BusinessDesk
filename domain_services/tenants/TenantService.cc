@@ -2,6 +2,7 @@
 #include "TenantSql.h"
 #include "Tenants.h"
 #include "constants/TenantConstants.h"
+#include "domain_services/permissions/PermissionService.h"
 #include <drogon/orm/CoroMapper.h>
 #include <bcrypt.h>
 #include <openssl/rand.h>
@@ -79,7 +80,10 @@ void collectPermissions(const Json::Value &groups, std::set<std::string> &permis
 }
 std::string adminPermissions() {
     std::set<std::string> permissions;
-    collectPermissions(drogon::app().getCustomConfig()["AdminPermissions"],permissions);
+    const auto configured = drogon::app().getCustomConfig()["AdminPermissions"];
+    collectPermissions(
+        (configured.isArray() && !configured.empty()) ? configured : PermissionService::getAllPermissionGroups(),
+        permissions);
     Json::Value array(Json::arrayValue);
     for (const auto &permission : permissions) array.append(permission);
     return Json::FastWriter().write(array);

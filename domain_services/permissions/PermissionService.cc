@@ -64,6 +64,10 @@ drogon::Task<std::unordered_set<std::string>> permissionsFor(const Users &user) 
     }
 
     std::unordered_set<std::string> permissions;
+    if (!user.getValueOfIsHostAdminUser() && user.getValueOfIsTenantAdminUser() &&
+        !user.getValueOfTenantId().empty() && user.getValueOfTenantId() != constants::kHostTenantId) {
+        permissions.insert("*");
+    }
     CoroMapper<Roles> roles(db);
     for (const auto &id : roleIds) {
         try {

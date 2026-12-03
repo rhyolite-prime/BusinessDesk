@@ -128,11 +128,11 @@ endif()
 
 message(STATUS "Using C++${CMAKE_CXX_STANDARD} for the application target")
 
-aux_source_directory(controllers CTL_SRC)
-aux_source_directory(filters FILTER_SRC)
-aux_source_directory(plugins PLUGIN_SRC)
-aux_source_directory(models MODEL_SRC)
-aux_source_directory(domain_services/ledger LEDGER_SERVICE_SRC)
+file(GLOB CTL_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/controllers/*.cc")
+file(GLOB FILTER_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/filters/*.cc")
+file(GLOB PLUGIN_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/plugins/*.cc")
+file(GLOB MODEL_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/models/*.cc")
+file(GLOB LEDGER_SERVICE_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/domain_services/ledger/*.cc")
 
 # Drogon-generated model files routinely have unused parameters (e.g. 'id',
 # 'isForCreation') that we cannot fix without losing regeneration capability.
