@@ -2234,7 +2234,7 @@ Json::Value UserGroups::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 14)
+    if(pMasqueradingVector.size() == 15)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -2430,6 +2430,20 @@ Json::Value UserGroups::toMasqueradedJson(
             else
             {
                 ret[pMasqueradingVector[13]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[14].empty())
+        {
+            if(getTenantId())
+            {
+
+                ret[pMasqueradingVector[14]]=getValueOfTenantId();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[14]]=Json::Value();
             }
         }
 

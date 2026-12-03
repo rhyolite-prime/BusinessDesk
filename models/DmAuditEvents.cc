@@ -51,6 +51,10 @@ const std::string DmAuditEvents::Cols::_is_deleted = "\"is_deleted\"";
 
 const std::string DmAuditEvents::Cols::_version = "\"version\"";
 
+const std::string DmAuditEvents::Cols::_prev_hash = "\"prev_hash\"";
+
+const std::string DmAuditEvents::Cols::_curr_hash = "\"curr_hash\"";
+
 
 const std::string DmAuditEvents::primaryKeyName = "id";
 
@@ -71,7 +75,9 @@ const std::vector<typename DmAuditEvents::MetaData> DmAuditEvents::metaData_={
 {"ip_address","std::string","character varying",60,0,0,1},
 {"created_at","::trantor::Date","timestamp with time zone",0,0,0,1},
 {"is_deleted","bool","boolean",1,0,0,1},
-{"version","int32_t","integer",4,0,0,1}
+{"version","int32_t","integer",4,0,0,1},
+{"prev_hash","std::string","character varying",64,0,0,1},
+{"curr_hash","std::string","character varying",64,0,0,1}
 
 };
 const std::string &DmAuditEvents::getColumnName(size_t index) noexcept(false)
@@ -185,11 +191,25 @@ DmAuditEvents::DmAuditEvents(const Row &r, const ssize_t indexOffset) noexcept
 
         }
 
+        if(!r["prev_hash"].isNull())
+        {
+
+            prevHash_=std::make_shared<std::string>(r["prev_hash"].as<std::string>());
+
+        }
+
+        if(!r["curr_hash"].isNull())
+        {
+
+            currHash_=std::make_shared<std::string>(r["curr_hash"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 12 > r.size())
+        if(offset + 14 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -309,13 +329,29 @@ DmAuditEvents::DmAuditEvents(const Row &r, const ssize_t indexOffset) noexcept
 
         }
 
+        index = offset + 12;
+        if(!r[index].isNull())
+        {
+
+            prevHash_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
+        index = offset + 13;
+        if(!r[index].isNull())
+        {
+
+            currHash_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 DmAuditEvents::DmAuditEvents(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 12)
+    if(pMasqueradingVector.size() != 14)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -445,6 +481,24 @@ DmAuditEvents::DmAuditEvents(const Json::Value &pJson, const std::vector<std::st
         if(!pJson[pMasqueradingVector[11]].isNull())
         {
             version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[11]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[12].empty() && pJson.isMember(pMasqueradingVector[12]))
+    {
+        dirtyFlag_[12] = true;
+        if(!pJson[pMasqueradingVector[12]].isNull())
+        {
+            prevHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[12]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
+    {
+        dirtyFlag_[13] = true;
+        if(!pJson[pMasqueradingVector[13]].isNull())
+        {
+            currHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[13]].asString());
         }
     }
 
@@ -580,12 +634,30 @@ DmAuditEvents::DmAuditEvents(const Json::Value &pJson) noexcept(false)
         }
     }
 
+    if(pJson.isMember("prev_hash"))
+    {
+        dirtyFlag_[12]=true;
+        if(!pJson["prev_hash"].isNull())
+        {
+            prevHash_=std::make_shared<std::string>(pJson["prev_hash"].asString());
+        }
+    }
+
+    if(pJson.isMember("curr_hash"))
+    {
+        dirtyFlag_[13]=true;
+        if(!pJson["curr_hash"].isNull())
+        {
+            currHash_=std::make_shared<std::string>(pJson["curr_hash"].asString());
+        }
+    }
+
 }
 
 void DmAuditEvents::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 12)
+    if(pMasqueradingVector.size() != 14)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -717,6 +789,24 @@ void DmAuditEvents::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[12].empty() && pJson.isMember(pMasqueradingVector[12]))
+    {
+        dirtyFlag_[12] = true;
+        if(!pJson[pMasqueradingVector[12]].isNull())
+        {
+            prevHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[12]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
+    {
+        dirtyFlag_[13] = true;
+        if(!pJson[pMasqueradingVector[13]].isNull())
+        {
+            currHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[13]].asString());
+        }
+    }
+
 }
 
 void DmAuditEvents::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -845,6 +935,24 @@ void DmAuditEvents::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["version"].isNull())
         {
             version_=std::make_shared<int32_t>((int32_t)pJson["version"].asInt64());
+        }
+    }
+
+    if(pJson.isMember("prev_hash"))
+    {
+        dirtyFlag_[12] = true;
+        if(!pJson["prev_hash"].isNull())
+        {
+            prevHash_=std::make_shared<std::string>(pJson["prev_hash"].asString());
+        }
+    }
+
+    if(pJson.isMember("curr_hash"))
+    {
+        dirtyFlag_[13] = true;
+        if(!pJson["curr_hash"].isNull())
+        {
+            currHash_=std::make_shared<std::string>(pJson["curr_hash"].asString());
         }
     }
 
@@ -1114,6 +1222,50 @@ void DmAuditEvents::setVersion(const int32_t &pVersion) noexcept
     dirtyFlag_[11] = true;
 }
 
+const std::string &DmAuditEvents::getValueOfPrevHash() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(prevHash_)
+        return *prevHash_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &DmAuditEvents::getPrevHash() const noexcept
+{
+    return prevHash_;
+}
+void DmAuditEvents::setPrevHash(const std::string &pPrevHash) noexcept
+{
+    prevHash_ = std::make_shared<std::string>(pPrevHash);
+    dirtyFlag_[12] = true;
+}
+void DmAuditEvents::setPrevHash(std::string &&pPrevHash) noexcept
+{
+    prevHash_ = std::make_shared<std::string>(std::move(pPrevHash));
+    dirtyFlag_[12] = true;
+}
+
+const std::string &DmAuditEvents::getValueOfCurrHash() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(currHash_)
+        return *currHash_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &DmAuditEvents::getCurrHash() const noexcept
+{
+    return currHash_;
+}
+void DmAuditEvents::setCurrHash(const std::string &pCurrHash) noexcept
+{
+    currHash_ = std::make_shared<std::string>(pCurrHash);
+    dirtyFlag_[13] = true;
+}
+void DmAuditEvents::setCurrHash(std::string &&pCurrHash) noexcept
+{
+    currHash_ = std::make_shared<std::string>(std::move(pCurrHash));
+    dirtyFlag_[13] = true;
+}
+
 void DmAuditEvents::updateId(const uint64_t id)
 {
 }
@@ -1133,7 +1285,9 @@ const std::vector<std::string> &DmAuditEvents::insertColumns() noexcept
         "ip_address",
         "created_at",
         "is_deleted",
-        "version"
+        "version",
+        "prev_hash",
+        "curr_hash"
 
     };
     return inCols;
@@ -1286,6 +1440,30 @@ void DmAuditEvents::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
+    if(dirtyFlag_[12])
+    {
+        if(getPrevHash())
+        {
+            binder << getValueOfPrevHash();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[13])
+    {
+        if(getCurrHash())
+        {
+            binder << getValueOfCurrHash();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> DmAuditEvents::updateColumns() const
@@ -1350,6 +1528,16 @@ const std::vector<std::string> DmAuditEvents::updateColumns() const
     if(dirtyFlag_[11])
     {
         ret.push_back(getColumnName(11));
+    }
+
+    if(dirtyFlag_[12])
+    {
+        ret.push_back(getColumnName(12));
+    }
+
+    if(dirtyFlag_[13])
+    {
+        ret.push_back(getColumnName(13));
     }
 
     return ret;
@@ -1502,6 +1690,30 @@ void DmAuditEvents::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
+    if(dirtyFlag_[12])
+    {
+        if(getPrevHash())
+        {
+            binder << getValueOfPrevHash();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[13])
+    {
+        if(getCurrHash())
+        {
+            binder << getValueOfCurrHash();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value DmAuditEvents::toJson() const
 {
@@ -1639,6 +1851,28 @@ Json::Value DmAuditEvents::toJson() const
         ret["version"]=Json::Value();
     }
 
+    if(getPrevHash())
+    {
+
+        ret["prev_hash"]=getValueOfPrevHash();
+
+    }
+    else
+    {
+        ret["prev_hash"]=Json::Value();
+    }
+
+    if(getCurrHash())
+    {
+
+        ret["curr_hash"]=getValueOfCurrHash();
+
+    }
+    else
+    {
+        ret["curr_hash"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -1651,7 +1885,7 @@ Json::Value DmAuditEvents::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 12)
+    if(pMasqueradingVector.size() == 14)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -1822,6 +2056,34 @@ Json::Value DmAuditEvents::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[12].empty())
+        {
+            if(getPrevHash())
+            {
+
+                ret[pMasqueradingVector[12]]=getValueOfPrevHash();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[12]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[13].empty())
+        {
+            if(getCurrHash())
+            {
+
+                ret[pMasqueradingVector[13]]=getValueOfCurrHash();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[13]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -1958,6 +2220,28 @@ Json::Value DmAuditEvents::toMasqueradedJson(
         ret["version"]=Json::Value();
     }
 
+    if(getPrevHash())
+    {
+
+        ret["prev_hash"]=getValueOfPrevHash();
+
+    }
+    else
+    {
+        ret["prev_hash"]=Json::Value();
+    }
+
+    if(getCurrHash())
+    {
+
+        ret["curr_hash"]=getValueOfCurrHash();
+
+    }
+    else
+    {
+        ret["curr_hash"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2054,13 +2338,25 @@ bool DmAuditEvents::validateJsonForCreation(const Json::Value &pJson, std::strin
             return false;
     }
 
+    if(pJson.isMember("prev_hash"))
+    {
+        if(!validJsonOfField(12, "prev_hash", pJson["prev_hash"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("curr_hash"))
+    {
+        if(!validJsonOfField(13, "curr_hash", pJson["curr_hash"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool DmAuditEvents::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                        const std::vector<std::string> &pMasqueradingVector,
                                                        std::string &err)
 {
-    if(pMasqueradingVector.size() != 12)
+    if(pMasqueradingVector.size() != 14)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2205,6 +2501,26 @@ bool DmAuditEvents::validateMasqueradedJsonForCreation(const Json::Value &pJson,
 
       }
 
+      if(!pMasqueradingVector[12].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[12]))
+          {
+              if(!validJsonOfField(12, pMasqueradingVector[12], pJson[pMasqueradingVector[12]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[13].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[13]))
+          {
+              if(!validJsonOfField(13, pMasqueradingVector[13], pJson[pMasqueradingVector[13]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -2294,13 +2610,25 @@ bool DmAuditEvents::validateJsonForUpdate(const Json::Value &pJson, std::string 
             return false;
     }
 
+    if(pJson.isMember("prev_hash"))
+    {
+        if(!validJsonOfField(12, "prev_hash", pJson["prev_hash"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("curr_hash"))
+    {
+        if(!validJsonOfField(13, "curr_hash", pJson["curr_hash"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool DmAuditEvents::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                      const std::vector<std::string> &pMasqueradingVector,
                                                      std::string &err)
 {
-    if(pMasqueradingVector.size() != 12)
+    if(pMasqueradingVector.size() != 14)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2382,6 +2710,18 @@ bool DmAuditEvents::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
       if(!pMasqueradingVector[11].empty() && pJson.isMember(pMasqueradingVector[11]))
       {
           if(!validJsonOfField(11, pMasqueradingVector[11], pJson[pMasqueradingVector[11]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[12].empty() && pJson.isMember(pMasqueradingVector[12]))
+      {
+          if(!validJsonOfField(12, pMasqueradingVector[12], pJson[pMasqueradingVector[12]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
+      {
+          if(!validJsonOfField(13, pMasqueradingVector[13], pJson[pMasqueradingVector[13]], err, false))
               return false;
       }
 
@@ -2611,6 +2951,54 @@ bool DmAuditEvents::validJsonOfField(size_t index,
             if(!pJson.isInt())
             {
                 err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 12:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 64)
+            {
+                err="String length exceeds limit for the " +
+                    fieldName +
+                    " field (the maximum value is 64)";
+                return false;
+            }
+
+            break;
+
+        case 13:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 64)
+            {
+                err="String length exceeds limit for the " +
+                    fieldName +
+                    " field (the maximum value is 64)";
                 return false;
             }
 

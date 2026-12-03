@@ -45,6 +45,8 @@ const std::string CoreCostCenters::Cols::_deleted_at = "\"deleted_at\"";
 
 const std::string CoreCostCenters::Cols::_deleted_by_user_id = "\"deleted_by_user_id\"";
 
+const std::string CoreCostCenters::Cols::_allowed_user_ids = "\"allowed_user_ids\"";
+
 
 const std::string CoreCostCenters::primaryKeyName = "id";
 
@@ -64,7 +66,8 @@ const std::vector<typename CoreCostCenters::MetaData> CoreCostCenters::metaData_
 {"last_modified_by_user_id","std::string","uuid",0,0,0,0},
 {"is_deleted","bool","boolean",1,0,0,1},
 {"deleted_at","::trantor::Date","timestamp with time zone",0,0,0,0},
-{"deleted_by_user_id","std::string","uuid",0,0,0,0}
+{"deleted_by_user_id","std::string","uuid",0,0,0,0},
+{"allowed_user_ids","std::string","jsonb",0,0,0,1}
 
 };
 const std::string &CoreCostCenters::getColumnName(size_t index) noexcept(false)
@@ -205,11 +208,18 @@ CoreCostCenters::CoreCostCenters(const Row &r, const ssize_t indexOffset) noexce
 
         }
 
+        if(!r["allowed_user_ids"].isNull())
+        {
+
+            allowedUserIds_=std::make_shared<std::string>(r["allowed_user_ids"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 11 > r.size())
+        if(offset + 12 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -355,13 +365,21 @@ CoreCostCenters::CoreCostCenters(const Row &r, const ssize_t indexOffset) noexce
 
         }
 
+        index = offset + 11;
+        if(!r[index].isNull())
+        {
+
+            allowedUserIds_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 CoreCostCenters::CoreCostCenters(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 11)
+    if(pMasqueradingVector.size() != 12)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -520,6 +538,15 @@ CoreCostCenters::CoreCostCenters(const Json::Value &pJson, const std::vector<std
         if(!pJson[pMasqueradingVector[10]].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[10]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[11].empty() && pJson.isMember(pMasqueradingVector[11]))
+    {
+        dirtyFlag_[11] = true;
+        if(!pJson[pMasqueradingVector[11]].isNull())
+        {
+            allowedUserIds_=std::make_shared<std::string>(pJson[pMasqueradingVector[11]].asString());
         }
     }
 
@@ -684,12 +711,21 @@ CoreCostCenters::CoreCostCenters(const Json::Value &pJson) noexcept(false)
         }
     }
 
+    if(pJson.isMember("allowed_user_ids"))
+    {
+        dirtyFlag_[11]=true;
+        if(!pJson["allowed_user_ids"].isNull())
+        {
+            allowedUserIds_=std::make_shared<std::string>(pJson["allowed_user_ids"].asString());
+        }
+    }
+
 }
 
 void CoreCostCenters::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 11)
+    if(pMasqueradingVector.size() != 12)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -850,6 +886,15 @@ void CoreCostCenters::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[11].empty() && pJson.isMember(pMasqueradingVector[11]))
+    {
+        dirtyFlag_[11] = true;
+        if(!pJson[pMasqueradingVector[11]].isNull())
+        {
+            allowedUserIds_=std::make_shared<std::string>(pJson[pMasqueradingVector[11]].asString());
+        }
+    }
+
 }
 
 void CoreCostCenters::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -1007,6 +1052,15 @@ void CoreCostCenters::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["deleted_by_user_id"].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson["deleted_by_user_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("allowed_user_ids"))
+    {
+        dirtyFlag_[11] = true;
+        if(!pJson["allowed_user_ids"].isNull())
+        {
+            allowedUserIds_=std::make_shared<std::string>(pJson["allowed_user_ids"].asString());
         }
     }
 
@@ -1264,6 +1318,28 @@ void CoreCostCenters::setDeletedByUserIdToNull() noexcept
     dirtyFlag_[10] = true;
 }
 
+const std::string &CoreCostCenters::getValueOfAllowedUserIds() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(allowedUserIds_)
+        return *allowedUserIds_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &CoreCostCenters::getAllowedUserIds() const noexcept
+{
+    return allowedUserIds_;
+}
+void CoreCostCenters::setAllowedUserIds(const std::string &pAllowedUserIds) noexcept
+{
+    allowedUserIds_ = std::make_shared<std::string>(pAllowedUserIds);
+    dirtyFlag_[11] = true;
+}
+void CoreCostCenters::setAllowedUserIds(std::string &&pAllowedUserIds) noexcept
+{
+    allowedUserIds_ = std::make_shared<std::string>(std::move(pAllowedUserIds));
+    dirtyFlag_[11] = true;
+}
+
 void CoreCostCenters::updateId(const uint64_t id)
 {
 }
@@ -1282,7 +1358,8 @@ const std::vector<std::string> &CoreCostCenters::insertColumns() noexcept
         "last_modified_by_user_id",
         "is_deleted",
         "deleted_at",
-        "deleted_by_user_id"
+        "deleted_by_user_id",
+        "allowed_user_ids"
 
     };
     return inCols;
@@ -1423,6 +1500,18 @@ void CoreCostCenters::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
+    if(dirtyFlag_[11])
+    {
+        if(getAllowedUserIds())
+        {
+            binder << getValueOfAllowedUserIds();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> CoreCostCenters::updateColumns() const
@@ -1482,6 +1571,11 @@ const std::vector<std::string> CoreCostCenters::updateColumns() const
     if(dirtyFlag_[10])
     {
         ret.push_back(getColumnName(10));
+    }
+
+    if(dirtyFlag_[11])
+    {
+        ret.push_back(getColumnName(11));
     }
 
     return ret;
@@ -1622,6 +1716,18 @@ void CoreCostCenters::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
+    if(dirtyFlag_[11])
+    {
+        if(getAllowedUserIds())
+        {
+            binder << getValueOfAllowedUserIds();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value CoreCostCenters::toJson() const
 {
@@ -1748,6 +1854,17 @@ Json::Value CoreCostCenters::toJson() const
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getAllowedUserIds())
+    {
+
+        ret["allowed_user_ids"]=getValueOfAllowedUserIds();
+
+    }
+    else
+    {
+        ret["allowed_user_ids"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -1760,7 +1877,7 @@ Json::Value CoreCostCenters::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 11)
+    if(pMasqueradingVector.size() == 12)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -1917,6 +2034,20 @@ Json::Value CoreCostCenters::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[11].empty())
+        {
+            if(getAllowedUserIds())
+            {
+
+                ret[pMasqueradingVector[11]]=getValueOfAllowedUserIds();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[11]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -2042,6 +2173,17 @@ Json::Value CoreCostCenters::toMasqueradedJson(
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getAllowedUserIds())
+    {
+
+        ret["allowed_user_ids"]=getValueOfAllowedUserIds();
+
+    }
+    else
+    {
+        ret["allowed_user_ids"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2132,13 +2274,19 @@ bool CoreCostCenters::validateJsonForCreation(const Json::Value &pJson, std::str
             return false;
     }
 
+    if(pJson.isMember("allowed_user_ids"))
+    {
+        if(!validJsonOfField(11, "allowed_user_ids", pJson["allowed_user_ids"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool CoreCostCenters::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                          const std::vector<std::string> &pMasqueradingVector,
                                                          std::string &err)
 {
-    if(pMasqueradingVector.size() != 11)
+    if(pMasqueradingVector.size() != 12)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2273,6 +2421,16 @@ bool CoreCostCenters::validateMasqueradedJsonForCreation(const Json::Value &pJso
 
       }
 
+      if(!pMasqueradingVector[11].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[11]))
+          {
+              if(!validJsonOfField(11, pMasqueradingVector[11], pJson[pMasqueradingVector[11]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -2356,13 +2514,19 @@ bool CoreCostCenters::validateJsonForUpdate(const Json::Value &pJson, std::strin
             return false;
     }
 
+    if(pJson.isMember("allowed_user_ids"))
+    {
+        if(!validJsonOfField(11, "allowed_user_ids", pJson["allowed_user_ids"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool CoreCostCenters::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                        const std::vector<std::string> &pMasqueradingVector,
                                                        std::string &err)
 {
-    if(pMasqueradingVector.size() != 11)
+    if(pMasqueradingVector.size() != 12)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2438,6 +2602,12 @@ bool CoreCostCenters::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
       if(!pMasqueradingVector[10].empty() && pJson.isMember(pMasqueradingVector[10]))
       {
           if(!validJsonOfField(10, pMasqueradingVector[10], pJson[pMasqueradingVector[10]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[11].empty() && pJson.isMember(pMasqueradingVector[11]))
+      {
+          if(!validJsonOfField(11, pMasqueradingVector[11], pJson[pMasqueradingVector[11]], err, false))
               return false;
       }
 
@@ -2627,6 +2797,22 @@ bool CoreCostCenters::validJsonOfField(size_t index,
             if(pJson.isNull())
             {
                 return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 11:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
             }
 
             if(!pJson.isString())
