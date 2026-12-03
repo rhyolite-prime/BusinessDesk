@@ -406,6 +406,22 @@ int main() {
   check(call("preview", "", input).success,
         "supplier without defaults can use explicitly selected voucher GL "
         "accounts");
+  sql("UPDATE core_cost_centers SET allowed_user_ids=$2::jsonb WHERE id=$1",
+      {center, "[\"10000000-0000-4000-8000-000000000099\"]"});
+  check(!call("preview", "", input).success &&
+            call("preview", "", input).error["message"] ==
+                "You do not have permission to post to this cost center.",
+        "disallowed cost center rejected on voucher preview");
+  sql("UPDATE core_cost_centers SET allowed_user_ids=$2::jsonb WHERE id=$1",
+      {center, Json::FastWriter().write([&]() {
+         Json::Value a = Json::arrayValue;
+         a.append(actor);
+         return a;
+       }())});
+  check(call("preview", "", input).success,
+        "allowed cost center permitted on voucher preview");
+  sql("UPDATE core_cost_centers SET allowed_user_ids='[]'::jsonb WHERE id=$1",
+      {center});
   auto noPosting = input;
   noPosting["lines"][0]["accountId"] = "";
   check(!call("preview", "", noPosting).success,

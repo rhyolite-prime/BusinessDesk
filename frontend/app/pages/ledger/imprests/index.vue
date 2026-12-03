@@ -3,8 +3,9 @@ import { AlertTriangle, ArrowRightLeft, Banknote, Check, ChevronDown, Clock3, Do
 import type { AccountsResponse } from '../../../features/ledger/types'
 import { convertLedgerAmount, formatLedgerAmount, parseLedgerAmount, parseLedgerRate } from '../../../features/ledger/money'
 import { useLedgerApi } from '../../../features/ledger/useLedgerApi'
+import { isCostCenterAllowed } from '../../../features/ledger/cost-center-permissions'
 import { ledgerCurrencyOptions, useLedgerSetup } from '../../../features/ledger/setup-data'
-import { ledgerOrganizationalUnits } from '../../../features/ledger/organization-data'
+import { ledgerOrganizationalUnits, type LedgerOrganizationalUnit } from '../../../features/ledger/organization-data'
 import {
   useLedgerImprests,
   type ImprestSettlementStatus,
@@ -19,6 +20,25 @@ useHead({ title: 'Accountable imprests' })
 const api = useLedgerApi()
 const setup = useLedgerSetup()
 const ledger = useLedgerImprests()
+const { user } = useBusinessDeskAuth()
+const currentUserId = computed(() => user.value?.id || user.value?.userId || user.value?.accountId || '')
+const organizationalUnits = ref<LedgerOrganizationalUnit[]>(ledgerOrganizationalUnits)
+onMounted(async () => {
+  try {
+    const res = await $fetch<{ data: Array<{ id: string; name: string; parentId: string | null; allowedUserIds?: string[] }> }>('/api/shared/cost-centers')
+    if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
+      organizationalUnits.value = res.data.map((c) => ({
+        id: c.id,
+        name: c.name,
+        path: c.name,
+        allowedUserIds: c.allowedUserIds || [],
+      }))
+    }
+  } catch {}
+})
+const allowedOrganizationalUnits = computed(() =>
+  organizationalUnits.value.filter((unit) => isCostCenterAllowed(unit, currentUserId.value))
+)
 const { data: accountResponse, error: accountError, refresh: refreshAccounts } = await useAsyncData<AccountsResponse>(
   'ledger-imprest-accounts',
   () => api.accounts(),
@@ -245,7 +265,9 @@ function defaultBankGlAccount() {
 }
 
 function organizationUnitName(id: string) {
-  return ledgerOrganizationalUnits.find((unit) => unit.id === id)?.name || '—'
+  return organizationalUnits.value.find((unit) => unit.id === id)?.name
+    || ledgerOrganizationalUnits.find((unit) => unit.id === id)?.name
+    || '—'
 }
 
 function employeeFor(id: string) {
@@ -373,6 +395,15 @@ function saveImprest() {
     imprestFormError.value = 'Enter the cheque number for cheque payments.'
     return
   }
+  const targetUnitId = imprestForm.organizationUnitId || employee.organizationUnitId
+  if (targetUnitId) {
+    const unit = organizationalUnits.value.find((u) => u.id === targetUnitId)
+      || ledgerOrganizationalUnits.find((u) => u.id === targetUnitId)
+    if (unit && !isCostCenterAllowed(unit, currentUserId.value)) {
+      imprestFormError.value = `You do not have permission to post to organizational unit "${unit.name}".`
+      return
+    }
+  }
   const input: SaveImprestInput = {
     id: editingImprestId.value || undefined,
     imprestNumber: imprestForm.imprestNumber,
@@ -468,6 +499,17 @@ function saveSettlement() {
     })) {
       settlementError.value = 'Each receipt line needs a date, receipt number, description, positive amount, accounts and organizational unit.'
       return
+    }
+    for (let i = 0; i < retirementLines.value.length; i++) {
+      const line = retirementLines.value[i]
+      if (line.organizationUnitId) {
+        const unit = organizationalUnits.value.find((u) => u.id === line.organizationUnitId)
+          || ledgerOrganizationalUnits.find((u) => u.id === line.organizationUnitId)
+        if (unit && !isCostCenterAllowed(unit, currentUserId.value)) {
+          settlementError.value = `Line ${i + 1}: You do not have permission to post to organizational unit "${unit.name}".`
+          return
+        }
+      }
     }
     if (retirementLineTotalUnits.value > (parseLedgerAmount(imprest.balance) ?? BigInt(0))) {
       settlementError.value = 'Retirement details cannot exceed the outstanding imprest balance.'
@@ -742,7 +784,7 @@ function exportCurrentTab() {
             <label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Currency</span><select v-model="imprestForm.currencyCode" class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900" @change="onCurrencyChange"><option v-for="currency in ledgerCurrencyOptions" :key="currency.code" :value="currency.code">{{ currency.code }} — {{ currency.name }}</option></select></label>
             <label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Disbursement date <span class="text-rose-500">*</span></span><input v-model="imprestForm.disbursementDate" required type="date" class="h-10 w-full rounded-lg border border-slate-200 px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900" /></label>
             <label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Expected retirement <span class="text-rose-500">*</span></span><input v-model="imprestForm.expectedRetirementDate" required type="date" class="h-10 w-full rounded-lg border border-slate-200 px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900" /></label>
-            <label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Organizational unit</span><select v-model="imprestForm.organizationUnitId" class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900"><option value="">Use employee's unit</option><option v-for="unit in ledgerOrganizationalUnits" :key="unit.id" :value="unit.id">{{ unit.path }}</option></select></label>
+            <label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Organizational unit</span><select v-model="imprestForm.organizationUnitId" class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900"><option value="">Use employee's unit</option><option v-for="unit in allowedOrganizationalUnits" :key="unit.id" :value="unit.id">{{ unit.path }}</option></select></label>
             <label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Payment method</span><select v-model="imprestForm.paymentMethod" class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900"><option>Bank transfer</option><option>Cheque</option><option>Cash</option><option>Mobile money</option></select></label>
             <label v-if="imprestForm.paymentMethod === 'Cheque'" class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Cheque number <span class="text-rose-500">*</span></span><input v-model="imprestForm.chequeNumber" maxlength="80" class="h-10 w-full rounded-lg border border-slate-200 px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900" placeholder="Cheque number" /></label>
             <label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Payment reference <span class="text-rose-500">*</span></span><input v-model="imprestForm.referenceNumber" required maxlength="100" class="h-10 w-full rounded-lg border border-slate-200 px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900" placeholder="Bank transfer or cheque reference" /></label>
@@ -764,7 +806,7 @@ function exportCurrentTab() {
         <div class="space-y-5 p-5 sm:p-6">
           <div v-if="settlementType === 'retirement'" class="space-y-5">
             <div class="grid gap-4 sm:grid-cols-3"><label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Retirement date</span><input v-model="retirementForm.retirementDate" required type="date" class="h-10 w-full rounded-lg border border-slate-200 px-3 text-xs dark:border-slate-700 dark:bg-slate-900" /></label><label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Retired by</span><input v-model="retirementForm.retiredBy" required maxlength="120" class="h-10 w-full rounded-lg border border-slate-200 px-3 text-xs dark:border-slate-700 dark:bg-slate-900" /></label><label class="block"><span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Rate to GHS</span><input v-model="retirementForm.exchangeRate" required min="0.0000000001" step="0.0000000001" type="number" class="h-10 w-full rounded-lg border border-slate-200 px-3 text-right text-xs tabular-nums dark:border-slate-700 dark:bg-slate-900" /></label></div>
-            <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700"><div class="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 dark:border-slate-800"><div><h3 class="text-xs font-semibold text-slate-900 dark:text-white">Receipt detail lines</h3><p class="mt-1 text-[10px] text-slate-500">Itemize receipts; the total cannot exceed the outstanding balance.</p></div><button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 px-2.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800" @click="addRetirementLine"><Plus :size="13" /> Add line</button></div><table class="w-full min-w-[1140px] text-left text-xs"><thead class="bg-slate-50/70 text-[10px] uppercase tracking-wide text-slate-400 dark:bg-slate-900/50"><tr><th class="px-3 py-2.5">Receipt date</th><th class="px-3 py-2.5">Receipt no.</th><th class="px-3 py-2.5">Description</th><th class="px-3 py-2.5 text-right">Amount · {{ selectedSettlementImprest.currencyCode }}</th><th class="px-3 py-2.5">Debit account</th><th class="px-3 py-2.5">Credit account</th><th class="px-3 py-2.5">Org unit</th><th class="w-10 px-2 py-2.5" /></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800"><tr v-for="(line, index) in retirementLines" :key="line.key"><td class="px-3 py-2"><input v-model="line.receiptDate" type="date" class="h-9 w-[130px] rounded-md border border-slate-200 px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900" /></td><td class="px-3 py-2"><input v-model="line.receiptNumber" maxlength="80" class="h-9 w-[130px] rounded-md border border-slate-200 px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900" placeholder="Receipt no." /></td><td class="px-3 py-2"><input v-model="line.description" maxlength="300" class="h-9 w-[180px] rounded-md border border-slate-200 px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900" placeholder="Expense description" /></td><td class="px-3 py-2"><input v-model="line.amount" min="0.000001" step="0.000001" type="number" class="h-9 w-[125px] rounded-md border border-slate-200 px-2 text-right text-[10px] tabular-nums dark:border-slate-700 dark:bg-slate-900" placeholder="0.00" /></td><td class="px-3 py-2"><select v-model="line.debitAccountId" class="h-9 w-[180px] rounded-md border border-slate-200 bg-white px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900"><option value="" disabled>Debit account</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.accountNumber }} — {{ account.name }}</option></select></td><td class="px-3 py-2"><select v-model="line.creditAccountId" class="h-9 w-[180px] rounded-md border border-slate-200 bg-white px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900"><option value="" disabled>Credit account</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.accountNumber }} — {{ account.name }}</option></select></td><td class="px-3 py-2"><select v-model="line.organizationUnitId" class="h-9 w-[160px] rounded-md border border-slate-200 bg-white px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900"><option value="" disabled>Select unit</option><option v-for="unit in ledgerOrganizationalUnits" :key="unit.id" :value="unit.id">{{ unit.name }}</option></select></td><td class="px-2 py-2"><button type="button" :disabled="retirementLines.length <= 1" class="rounded-md p-1.5 text-slate-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 dark:hover:bg-rose-950/30" :aria-label="`Remove receipt line ${index + 1}`" @click="retirementLines.splice(index, 1)"><Trash2 :size="13" /></button></td></tr></tbody><tfoot class="bg-slate-50/70 dark:bg-slate-900/50"><tr><td colspan="3" class="px-3 py-3 text-right text-[10px] font-semibold uppercase tracking-wide text-slate-500">Retirement total</td><td class="px-3 py-3 text-right text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-200">{{ formatCurrency(retirementLineTotal, selectedSettlementImprest.currencyCode) }}</td><td colspan="4" class="px-3 py-3 text-right text-[10px] text-slate-500">Outstanding {{ formatCurrency(selectedSettlementImprest.balance, selectedSettlementImprest.currencyCode) }}</td></tr></tfoot></table></div>
+            <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700"><div class="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 dark:border-slate-800"><div><h3 class="text-xs font-semibold text-slate-900 dark:text-white">Receipt detail lines</h3><p class="mt-1 text-[10px] text-slate-500">Itemize receipts; the total cannot exceed the outstanding balance.</p></div><button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 px-2.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800" @click="addRetirementLine"><Plus :size="13" /> Add line</button></div><table class="w-full min-w-[1140px] text-left text-xs"><thead class="bg-slate-50/70 text-[10px] uppercase tracking-wide text-slate-400 dark:bg-slate-900/50"><tr><th class="px-3 py-2.5">Receipt date</th><th class="px-3 py-2.5">Receipt no.</th><th class="px-3 py-2.5">Description</th><th class="px-3 py-2.5 text-right">Amount · {{ selectedSettlementImprest.currencyCode }}</th><th class="px-3 py-2.5">Debit account</th><th class="px-3 py-2.5">Credit account</th><th class="px-3 py-2.5">Org unit</th><th class="w-10 px-2 py-2.5" /></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800"><tr v-for="(line, index) in retirementLines" :key="line.key"><td class="px-3 py-2"><input v-model="line.receiptDate" type="date" class="h-9 w-[130px] rounded-md border border-slate-200 px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900" /></td><td class="px-3 py-2"><input v-model="line.receiptNumber" maxlength="80" class="h-9 w-[130px] rounded-md border border-slate-200 px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900" placeholder="Receipt no." /></td><td class="px-3 py-2"><input v-model="line.description" maxlength="300" class="h-9 w-[180px] rounded-md border border-slate-200 px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900" placeholder="Expense description" /></td><td class="px-3 py-2"><input v-model="line.amount" min="0.000001" step="0.000001" type="number" class="h-9 w-[125px] rounded-md border border-slate-200 px-2 text-right text-[10px] tabular-nums dark:border-slate-700 dark:bg-slate-900" placeholder="0.00" /></td><td class="px-3 py-2"><select v-model="line.debitAccountId" class="h-9 w-[180px] rounded-md border border-slate-200 bg-white px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900"><option value="" disabled>Debit account</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.accountNumber }} — {{ account.name }}</option></select></td><td class="px-3 py-2"><select v-model="line.creditAccountId" class="h-9 w-[180px] rounded-md border border-slate-200 bg-white px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900"><option value="" disabled>Credit account</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.accountNumber }} — {{ account.name }}</option></select></td><td class="px-3 py-2"><select v-model="line.organizationUnitId" class="h-9 w-[160px] rounded-md border border-slate-200 bg-white px-2 text-[10px] dark:border-slate-700 dark:bg-slate-900"><option value="" disabled>Select unit</option><option v-for="unit in allowedOrganizationalUnits" :key="unit.id" :value="unit.id">{{ unit.name }}</option></select></td><td class="px-2 py-2"><button type="button" :disabled="retirementLines.length <= 1" class="rounded-md p-1.5 text-slate-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 dark:hover:bg-rose-950/30" :aria-label="`Remove receipt line ${index + 1}`" @click="retirementLines.splice(index, 1)"><Trash2 :size="13" /></button></td></tr></tbody><tfoot class="bg-slate-50/70 dark:bg-slate-900/50"><tr><td colspan="3" class="px-3 py-3 text-right text-[10px] font-semibold uppercase tracking-wide text-slate-500">Retirement total</td><td class="px-3 py-3 text-right text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-200">{{ formatCurrency(retirementLineTotal, selectedSettlementImprest.currencyCode) }}</td><td colspan="4" class="px-3 py-3 text-right text-[10px] text-slate-500">Outstanding {{ formatCurrency(selectedSettlementImprest.balance, selectedSettlementImprest.currencyCode) }}</td></tr></tfoot></table></div>
           </div>
 
           <div v-else-if="settlementType === 'refund'" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

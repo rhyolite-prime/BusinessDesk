@@ -547,21 +547,47 @@ drogon::Task<Prepared> prepare(DbClientPtr db, Json::Value b,
   for (auto &l : journal["lines"])
     requirePostingAccount(l["accountId"].asString());
   auto centers = co_await db->execSqlCoro(
-      "SELECT id,name FROM core_cost_centers WHERE tenant_id=$1 AND "
+      "SELECT id,name,allowed_user_ids FROM core_cost_centers WHERE tenant_id=$1 AND "
       "is_deleted=false AND id IN(SELECT (x->>'organizationUnitId')::uuid FROM "
       "jsonb_array_elements($2::jsonb) x) ORDER BY id FOR UPDATE",
       who.tenantId, json(journal["lines"]));
   std::map<std::string, std::string> centerNames;
-  for (auto &c : centers)
-    centerNames[c["id"].as<std::string>()] = c["name"].as<std::string>();
+  std::map<std::string, bool> centerAllowed;
+  for (auto &c : centers) {
+    const auto cid = c["id"].as<std::string>();
+    centerNames[cid] = c["name"].as<std::string>();
+    bool allowed = true;
+    try {
+      const auto raw = c["allowed_user_ids"].as<std::string>();
+      if (!raw.empty()) {
+        Json::Reader r;
+        Json::Value parsed;
+        if (r.parse(raw, parsed) && parsed.isArray() && !parsed.empty()) {
+          allowed = false;
+          for (const auto &u : parsed) {
+            if (u.isString() && u.asString() == who.userId) {
+              allowed = true;
+              break;
+            }
+          }
+        }
+      }
+    } catch (...) {}
+    centerAllowed[cid] = allowed;
+  }
   for (auto &l : b["lines"]) {
     auto account = names[l["accountId"].asString()];
     l["accountName"] = account["name"];
     l["accountNumber"] = account["number"];
-    if (!l["organizationUnitId"].isNull() &&
-        !centerNames.count(l["organizationUnitId"].asString()))
-      throw std::invalid_argument(
-          "Organization must be a live tenant cost center.");
+    if (!l["organizationUnitId"].isNull()) {
+      const auto cid = l["organizationUnitId"].asString();
+      if (!centerNames.count(cid))
+        throw std::invalid_argument(
+            "Organization must be a live tenant cost center.");
+      if (!centerAllowed[cid])
+        throw std::invalid_argument(
+            "You do not have permission to post to this cost center.");
+    }
     l["organizationUnitName"] =
         l["organizationUnitId"].isNull()
             ? ""
