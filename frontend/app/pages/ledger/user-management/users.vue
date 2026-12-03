@@ -612,13 +612,18 @@ onUnmounted(() => {
       </footer>
     </section>
 
-    <!-- Slide-over Drawer: Create / Edit User (Screenshot 4) -->
-    <div v-if="drawerOpen" class="fixed inset-0 z-[70] flex justify-end bg-slate-950/40 backdrop-blur-[2px]">
+    <!-- Modal: Create / Edit User -->
+    <div
+      v-if="drawerOpen"
+      class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
+      @click.self="!saving && (drawerOpen = false)"
+      @keydown.esc="!saving && (drawerOpen = false)"
+    >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="user-drawer-title"
-        class="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl dark:bg-[#15201e]"
+        class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#172321]"
       >
         <div class="flex items-start justify-between border-b border-slate-100 px-6 py-5 dark:border-slate-800">
           <div>
@@ -631,7 +636,7 @@ onUnmounted(() => {
           </div>
           <button
             type="button"
-            aria-label="Close drawer"
+            aria-label="Close modal"
             :disabled="saving"
             class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             @click="drawerOpen = false"

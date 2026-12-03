@@ -593,13 +593,18 @@ onMounted(loadData)
       </div>
     </section>
 
-    <!-- Slide-over Drawer 1: Create / Edit User Group -->
-    <div v-if="formDrawerOpen" class="fixed inset-0 z-[70] flex justify-end bg-slate-950/40 backdrop-blur-[2px]">
+    <!-- Modal 1: Create / Edit User Group -->
+    <div
+      v-if="formDrawerOpen"
+      class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
+      @click.self="!saving && (formDrawerOpen = false)"
+      @keydown.esc="!saving && (formDrawerOpen = false)"
+    >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="group-drawer-title"
-        class="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl dark:bg-[#15201e]"
+        class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#172321]"
       >
         <div class="flex items-start justify-between border-b border-slate-100 px-6 py-5 dark:border-slate-800">
           <div>
@@ -612,7 +617,7 @@ onMounted(loadData)
           </div>
           <button
             type="button"
-            aria-label="Close drawer"
+            aria-label="Close modal"
             :disabled="saving"
             class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             @click="formDrawerOpen = false"
@@ -732,13 +737,18 @@ onMounted(loadData)
       </section>
     </div>
 
-    <!-- Slide-over Drawer 2: Assign Roles to Group (Screenshot 6) -->
-    <div v-if="assignDrawerGroup" class="fixed inset-0 z-[70] flex justify-end bg-slate-950/40 backdrop-blur-[2px]">
+    <!-- Modal 2: Assign Roles to Group -->
+    <div
+      v-if="assignDrawerGroup"
+      class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
+      @click.self="!saving && (assignDrawerGroup = null)"
+      @keydown.esc="!saving && (assignDrawerGroup = null)"
+    >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="assign-roles-title"
-        class="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl dark:bg-[#15201e]"
+        class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#172321]"
       >
         <div class="flex items-start justify-between border-b border-slate-100 px-6 py-5 dark:border-slate-800">
           <div>
@@ -751,7 +761,7 @@ onMounted(loadData)
           </div>
           <button
             type="button"
-            aria-label="Close drawer"
+            aria-label="Close modal"
             :disabled="saving"
             class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             @click="assignDrawerGroup = null"
@@ -841,13 +851,18 @@ onMounted(loadData)
       </section>
     </div>
 
-    <!-- Slide-over Drawer 3: Combined Permission Matrix & Permissions by Role (Screenshots 6 & 7) -->
-    <div v-if="matrixDrawerGroup" class="fixed inset-0 z-[70] flex justify-end bg-slate-950/40 backdrop-blur-[2px]">
+    <!-- Modal 3: Combined Permission Matrix & Permissions by Role -->
+    <div
+      v-if="matrixDrawerGroup"
+      class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
+      @click.self="matrixDrawerGroup = null"
+      @keydown.esc="matrixDrawerGroup = null"
+    >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="matrix-drawer-title"
-        class="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl dark:bg-[#15201e]"
+        class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#172321]"
       >
         <div class="flex items-start justify-between border-b border-slate-100 px-6 py-5 dark:border-slate-800">
           <div>
@@ -860,7 +875,7 @@ onMounted(loadData)
           </div>
           <button
             type="button"
-            aria-label="Close drawer"
+            aria-label="Close modal"
             class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             @click="matrixDrawerGroup = null"
           >
