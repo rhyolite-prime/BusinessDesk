@@ -5,6 +5,8 @@
 #ifndef BUSINESSDESKAPI_USERDTO_H
 #define BUSINESSDESKAPI_USERDTO_H
 #include <json/json.h>
+#include <string>
+#include <vector>
 
 namespace business_desk::dto {
 
@@ -24,6 +26,12 @@ namespace business_desk::dto {
         [[nodiscard]] const std::string& getPassword() const { return password_; }
         [[nodiscard]] const std::string& getPhoneNumber() const { return phone_number_; }
         [[nodiscard]] const std::string& getCountry() const { return country_; }
+        [[nodiscard]] const std::vector<std::string>& getRoleIds() const { return role_ids_; }
+        [[nodiscard]] const std::vector<std::string>& getUserGroupIds() const { return user_group_ids_; }
+        [[nodiscard]] bool getIsActive() const { return is_active_; }
+        [[nodiscard]] bool hasRoleIds() const { return has_role_ids_; }
+        [[nodiscard]] bool hasUserGroupIds() const { return has_user_group_ids_; }
+        [[nodiscard]] bool hasIsActive() const { return has_is_active_; }
 
         // Setters
         void setFirstName(const std::string& value) { first_name_ = value; }
@@ -33,6 +41,9 @@ namespace business_desk::dto {
         void setPassword(const std::string& value) { password_ = value; }
         void setPhoneNumber(const std::string& value) { phone_number_ = value; }
         void setCountry(const std::string& value) { country_ = value; }
+        void setRoleIds(const std::vector<std::string>& value) { role_ids_ = value; has_role_ids_ = true; }
+        void setUserGroupIds(const std::vector<std::string>& value) { user_group_ids_ = value; has_user_group_ids_ = true; }
+        void setIsActive(bool value) { is_active_ = value; has_is_active_ = true; }
 
 
     private:
@@ -44,6 +55,12 @@ namespace business_desk::dto {
         std::string password_;
         std::string phone_number_;
         std::string country_;
+        std::vector<std::string> role_ids_;
+        std::vector<std::string> user_group_ids_;
+        bool is_active_ = true;
+        bool has_role_ids_ = false;
+        bool has_user_group_ids_ = false;
+        bool has_is_active_ = false;
     };
 
     inline void UserDto::fromJson(const Json::Value& json) {
@@ -74,6 +91,27 @@ namespace business_desk::dto {
 
         if (json.isMember("country") && !json["country"].isNull()) {
             country_ = json["country"].asString();
+        }
+
+        if (json.isMember("roleIds") && json["roleIds"].isArray()) {
+            has_role_ids_ = true;
+            role_ids_.clear();
+            for (const auto &item : json["roleIds"]) {
+                if (item.isString()) role_ids_.push_back(item.asString());
+            }
+        }
+
+        if (json.isMember("userGroupIds") && json["userGroupIds"].isArray()) {
+            has_user_group_ids_ = true;
+            user_group_ids_.clear();
+            for (const auto &item : json["userGroupIds"]) {
+                if (item.isString()) user_group_ids_.push_back(item.asString());
+            }
+        }
+
+        if (json.isMember("isActive") && json["isActive"].isBool()) {
+            has_is_active_ = true;
+            is_active_ = json["isActive"].asBool();
         }
 
     }

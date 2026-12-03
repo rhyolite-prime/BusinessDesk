@@ -418,6 +418,7 @@ onUnmounted(() => {
           <FormField v-if="group" label="Name" required
             ><TextInput
               v-model="form.name"
+              class="h-10"
               required
               maxlength="200" /></FormField
           ><template v-else>
@@ -427,6 +428,15 @@ onUnmounted(() => {
               >
                 Identity and contact
               </h3>
+              <p
+                v-if="!editing"
+                class="mb-4 text-xs text-ink-faint"
+              >
+                This is the next available account number from
+                supplier-account-id. It is not reserved; if taken before saving,
+                the next available number will be assigned. Cancelling does not
+                consume a number.
+              </p>
               <div class="grid gap-4 sm:grid-cols-2">
                 <FormField
                   v-for="field in supplierTextFields"
@@ -435,18 +445,21 @@ onUnmounted(() => {
                   :required="'required' in field && field.required && (field.key !== 'accountNumber' || !!editing)"
                   ><TextInput
                     v-model="form[field.key]"
+                    class="h-10"
                     :type="'type' in field ? field.type : 'text'"
                     :required="'required' in field && field.required && (field.key !== 'accountNumber' || !!editing)"
                     :maxlength="field.max"
                     :readonly="field.key === 'accountNumber' && !editing"
                     :placeholder="field.key === 'accountNumber' && !editing ? 'Loading next number…' : undefined" /></FormField
-                ><p v-if="!editing" class="text-xs text-ink-faint sm:col-span-2">This is the next available account number from supplier-account-id. It is not reserved; if taken before saving, the next available number will be assigned. Cancelling does not consume a number.</p><SupplierLookup
+                ><SupplierLookup
                   v-model="form.supplierGroupId"
                   label="Supplier group"
                   kind="groups"
                   :selected-label="detail?.supplierGroupName"
                   :disabled="readOnly || busy"
-                /><FormField label="Status" required
+                />
+                
+                <FormField label="Status" required
                   ><select
                     v-model="form.statusId"
                     aria-label="Status"
@@ -491,6 +504,7 @@ onUnmounted(() => {
                   required
                   ><TextInput
                     v-model="form[field.key]"
+                    class="h-10"
                     required
                     inputmode="decimal"
                     :pattern="field.pattern"
@@ -499,6 +513,7 @@ onUnmounted(() => {
                   label="Balance"
                   hint="Read-only. Maintained by accounting transactions, not supplier edits."
                   ><TextInput
+                    class="h-10"
                     :model-value="detail?.balance || '0.000000'"
                     readonly
                 /></FormField>

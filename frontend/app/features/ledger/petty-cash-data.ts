@@ -1,3 +1,6 @@
+import { isCostCenterAllowed } from './cost-center-permissions.ts'
+import { ledgerOrganizationalUnits } from './organization-data.ts'
+
 export type LedgerPettyCashStatus = 'draft' | 'posted'
 export type LedgerPettyCashJournalMode = 'consolidated' | 'non-consolidated'
 
@@ -187,4 +190,15 @@ export function useLedgerPettyCash() {
   }
 
   return { batches, nextBatchNumber, saveBatch, postBatch, deleteBatch }
+}
+
+export function validatePettyCashLinePermissions(
+  line: LedgerPettyCashLine,
+  userId: string | null | undefined,
+  units: readonly { id: string; name: string; allowedUserIds?: string[] }[] = ledgerOrganizationalUnits,
+): boolean {
+  if (!line.organizationUnitId) return true
+  const unit = units.find((u) => u.id === line.organizationUnitId)
+  if (!unit) return false
+  return isCostCenterAllowed(unit, userId)
 }

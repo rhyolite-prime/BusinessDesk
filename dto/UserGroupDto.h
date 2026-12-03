@@ -30,10 +30,11 @@ namespace business_desk::dto {
         [[nodiscard]] const std::vector<RoleItem> &getRoles() const { return roles_; }
         [[nodiscard]] bool hasParentId() const { return has_parent_id_; }
         [[nodiscard]] bool hasRoles() const { return has_roles_; }
+        [[nodiscard]] bool hasDescription() const { return has_description_; }
 
         // Setters
         void setTitle(const std::string& title) { title_ = title; }
-        void setDescription(const std::string& description) { description_ = description; }
+        void setDescription(const std::string& description) { description_ = description; has_description_ = true; }
         void setParentId(const std::string& parent_id) { parent_id_ = parent_id; has_parent_id_ = true; }
         void setRoles(const std::vector<RoleItem> &value) { roles_ = value; has_roles_ = true; }
 
@@ -45,6 +46,7 @@ namespace business_desk::dto {
         std::vector<RoleItem> roles_;
         bool has_parent_id_ = false;
         bool has_roles_ = false;
+        bool has_description_ = false;
 
     };
 
@@ -55,8 +57,13 @@ namespace business_desk::dto {
             title_ = json["title"].asString();
         }
 
-        if (json.isMember("description") && !json["description"].isNull()) {
-            description_ = json["description"].asString();
+        if (json.isMember("description")) {
+            has_description_ = true;
+            if (!json["description"].isNull()) {
+                description_ = json["description"].asString();
+            } else {
+                description_.clear();
+            }
         }
 
         if (json.isMember("parentId")) {

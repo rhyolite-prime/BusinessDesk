@@ -67,6 +67,8 @@ class DmAuditEvents
         static const std::string _created_at;
         static const std::string _is_deleted;
         static const std::string _version;
+        static const std::string _prev_hash;
+        static const std::string _curr_hash;
 
     };
 
@@ -230,9 +232,27 @@ class DmAuditEvents
     ///Set the value of the column version
     void setVersion(const int32_t &pVersion) noexcept;
 
+    /**  For column prev_hash  */
+    ///Get the value of the column prev_hash, returns the default value if the column is null
+    const std::string &getValueOfPrevHash() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getPrevHash() const noexcept;
+    ///Set the value of the column prev_hash
+    void setPrevHash(const std::string &pPrevHash) noexcept;
+    void setPrevHash(std::string &&pPrevHash) noexcept;
+
+    /**  For column curr_hash  */
+    ///Get the value of the column curr_hash, returns the default value if the column is null
+    const std::string &getValueOfCurrHash() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getCurrHash() const noexcept;
+    ///Set the value of the column curr_hash
+    void setCurrHash(const std::string &pCurrHash) noexcept;
+    void setCurrHash(std::string &&pCurrHash) noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 12;  }
+
+    static size_t getColumnNumber() noexcept {  return 14;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -287,6 +307,8 @@ class DmAuditEvents
     std::shared_ptr<::trantor::Date> createdAt_;
     std::shared_ptr<bool> isDeleted_;
     std::shared_ptr<int32_t> version_;
+    std::shared_ptr<std::string> prevHash_;
+    std::shared_ptr<std::string> currHash_;
 
     struct MetaData
     {
@@ -299,7 +321,7 @@ class DmAuditEvents
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[12]={ false };
+    bool dirtyFlag_[14]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -399,6 +421,20 @@ class DmAuditEvents
         ++parametersCount;
 
         if(!dirtyFlag_[11])
+        {
+            needSelection=true;
+        }
+        sql += "prev_hash,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[12])
+        {
+            needSelection=true;
+        }
+        sql += "curr_hash,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[13])
         {
             needSelection=true;
         }
@@ -535,6 +571,32 @@ class DmAuditEvents
         }
 
         if(dirtyFlag_[11])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
+        }
+
+        if(dirtyFlag_[12])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
+        }
+
+        if(dirtyFlag_[13])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);

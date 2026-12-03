@@ -51,6 +51,8 @@ class GlBankAccounts;
 
 class GlJournalBatches;
 
+class GlPaymentVouchers;
+
 
 class GlPaymentVouchers
 {
@@ -127,6 +129,9 @@ class GlPaymentVouchers
         static const std::string _proposed_journal;
         static const std::string _posting_period_id;
         static const std::string _request_hash;
+        static const std::string _source_voucher_id;
+        static const std::string _is_withholding_paid;
+        static const std::string _is_vat_withholding_paid;
 
     };
 
@@ -828,9 +833,35 @@ class GlPaymentVouchers
     void setRequestHash(std::string &&pRequestHash) noexcept;
     void setRequestHashToNull() noexcept;
 
+    /**  For column source_voucher_id  */
+    ///Get the value of the column source_voucher_id, returns the default value if the column is null
+    const std::string &getValueOfSourceVoucherId() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getSourceVoucherId() const noexcept;
+    ///Set the value of the column source_voucher_id
+    void setSourceVoucherId(const std::string &pSourceVoucherId) noexcept;
+    void setSourceVoucherId(std::string &&pSourceVoucherId) noexcept;
+    void setSourceVoucherIdToNull() noexcept;
+
+    /**  For column is_withholding_paid  */
+    ///Get the value of the column is_withholding_paid, returns the default value if the column is null
+    const bool &getValueOfIsWithholdingPaid() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<bool> &getIsWithholdingPaid() const noexcept;
+    ///Set the value of the column is_withholding_paid
+    void setIsWithholdingPaid(const bool &pIsWithholdingPaid) noexcept;
+
+    /**  For column is_vat_withholding_paid  */
+    ///Get the value of the column is_vat_withholding_paid, returns the default value if the column is null
+    const bool &getValueOfIsVatWithholdingPaid() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<bool> &getIsVatWithholdingPaid() const noexcept;
+    ///Set the value of the column is_vat_withholding_paid
+    void setIsVatWithholdingPaid(const bool &pIsVatWithholdingPaid) noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 70;  }
+
+    static size_t getColumnNumber() noexcept {  return 73;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -862,6 +893,11 @@ class GlPaymentVouchers
     void getGlJournalBatches(const drogon::orm::DbClientPtr &clientPtr,
                              const std::function<void(GlJournalBatches)> &rcb,
                              const drogon::orm::ExceptionCallback &ecb) const;
+
+    GlPaymentVouchers getGlPaymentVouchers(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getGlPaymentVouchers(const drogon::orm::DbClientPtr &clientPtr,
+                              const std::function<void(GlPaymentVouchers)> &rcb,
+                              const drogon::orm::ExceptionCallback &ecb) const;
 
   private:
     friend drogon::orm::Mapper<GlPaymentVouchers>;
@@ -948,6 +984,9 @@ class GlPaymentVouchers
     std::shared_ptr<std::string> proposedJournal_;
     std::shared_ptr<std::string> postingPeriodId_;
     std::shared_ptr<std::string> requestHash_;
+    std::shared_ptr<std::string> sourceVoucherId_;
+    std::shared_ptr<bool> isWithholdingPaid_;
+    std::shared_ptr<bool> isVatWithholdingPaid_;
 
     struct MetaData
     {
@@ -960,7 +999,7 @@ class GlPaymentVouchers
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[70]={ false };
+    bool dirtyFlag_[73]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -1435,6 +1474,26 @@ class GlPaymentVouchers
         {
             sql += "request_hash,";
             ++parametersCount;
+        }
+
+        if(dirtyFlag_[70])
+        {
+            sql += "source_voucher_id,";
+            ++parametersCount;
+        }
+        sql += "is_withholding_paid,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[71])
+        {
+            needSelection=true;
+        }
+        sql += "is_vat_withholding_paid,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[72])
+        {
+            needSelection=true;
         }
 
         if(parametersCount > 0)
@@ -2168,6 +2227,40 @@ class GlPaymentVouchers
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
             sql.append(placeholderStr, n);
 
+        }
+
+        if(dirtyFlag_[70])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[71])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
+        }
+
+        if(dirtyFlag_[72])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
         }
 
         if(parametersCount > 0)

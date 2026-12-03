@@ -41,6 +41,7 @@ interface Center {
   id: string
   name: string
   parentId: string | null
+  allowedUserIds?: string[]
 }
 export function useVoucherLookups(
   includeEmployees: () => boolean = () => false,

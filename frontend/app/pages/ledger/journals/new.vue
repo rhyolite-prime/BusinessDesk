@@ -2,6 +2,7 @@
 import { ArrowLeft, Plus, Trash2, Save } from '@lucide/vue'
 import { toRaw } from 'vue'
 import { costCenterOptions } from '../../../features/ledger/cost-center-options'
+import { isCostCenterAllowed } from '../../../features/ledger/cost-center-permissions'
 import { journalRateDisplay } from '../../../features/ledger/journal-rate-display'
 import {
   suggestBatchDescription,
@@ -56,7 +57,12 @@ const header = reactive({ costCenterId: null as string | null })
 const addLineButton = ref<HTMLButtonElement | null>(null)
 const batchNumber = ref('')
 const mixedCostCenters = '__mixed__'
-const centerChoices = computed(() => costCenterOptions(options.value.costCenters))
+const { user } = useBusinessDeskAuth()
+const currentUserId = computed(() => user.value?.id || user.value?.userId || user.value?.accountId || '')
+const allowedCostCenters = computed(() =>
+  options.value.costCenters.filter((c: any) => isCostCenterAllowed(c, currentUserId.value))
+)
+const centerChoices = computed(() => costCenterOptions(allowedCostCenters.value))
 function applyHeaderCostCenter() {
   if (header.costCenterId === mixedCostCenters) return
   for (const line of lines.value) line.costCenterId = header.costCenterId
@@ -406,6 +412,12 @@ const issues = computed(() => {
   if (!realDate(form.batchDate)) e.push('Enter a valid batch date (1900–2999).')
   if (lines.value.length < 2 || lines.value.length > 500)
     e.push('Use 2–500 journal lines.')
+  if (header.costCenterId && header.costCenterId !== mixedCostCenters) {
+    const center = options.value.costCenters.find((c: any) => c.id === header.costCenterId)
+    if (center && !isCostCenterAllowed(center, currentUserId.value)) {
+      e.push(`Header: You do not have permission to post to cost center "${center.name}".`)
+    }
+  }
   lines.value.forEach((l, i) => {
     const a = options.value.accounts.find((a) => a.id === l.accountId),
       d = parseLedgerAmount(l.debit, true),
@@ -457,6 +469,12 @@ const issues = computed(() => {
         prefix +
           'description limit 300 bytes; reference/cheque limit 40 bytes.',
       )
+    if (l.costCenterId) {
+      const center = options.value.costCenters.find((c: any) => c.id === l.costCenterId)
+      if (center && !isCostCenterAllowed(center, currentUserId.value)) {
+        e.push(prefix + `You do not have permission to post to cost center "${center.name}".`)
+      }
+    }
   })
   if (totals.value.debit > max || totals.value.credit > max)
     e.push('Base totals exceed numeric(20,6).')

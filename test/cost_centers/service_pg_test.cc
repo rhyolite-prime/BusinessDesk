@@ -42,9 +42,10 @@ int main(){
  };
  // Dedicated disposable database/schema only. Setup uses individual statements for execParams.
  sql("DROP SCHEMA IF EXISTS cost_center_test CASCADE");sql("CREATE SCHEMA cost_center_test");sql("SET search_path TO cost_center_test");
- sql("CREATE TABLE tenants(id uuid PRIMARY KEY,is_deleted boolean NOT NULL DEFAULT false)");sql("CREATE TABLE users(id uuid PRIMARY KEY,is_deleted boolean DEFAULT false,is_active boolean DEFAULT true,is_locked_out boolean DEFAULT false,is_host_admin_user boolean DEFAULT false)");
+ sql("CREATE TABLE tenants(id uuid PRIMARY KEY,is_deleted boolean NOT NULL DEFAULT false)");sql("CREATE TABLE users(id uuid PRIMARY KEY,tenant_id uuid,username text,first_name text,last_name text,email text,is_deleted boolean DEFAULT false,is_active boolean DEFAULT true,is_locked_out boolean DEFAULT false,is_host_admin_user boolean DEFAULT false)");
  std::ifstream migration("database/migrations/007_cost_centers.sql");std::stringstream source;source<<migration.rdbuf();std::stringstream statements(source.str());std::string statement;while(std::getline(statements,statement,';'))if(statement.find_first_not_of(" \n\r\t")!=std::string::npos)sql(statement);
- sql("INSERT INTO tenants(id) VALUES($1),($2)",{tenant,other});sql("INSERT INTO users(id) VALUES($1),($2)",{actor,actor2});
+ std::ifstream migration2("database/migrations/044_cost_center_permissions.sql");std::stringstream source2;source2<<migration2.rdbuf();std::stringstream statements2(source2.str());while(std::getline(statements2,statement,';'))if(statement.find_first_not_of(" \n\r\t")!=std::string::npos)sql(statement);
+ sql("INSERT INTO tenants(id) VALUES($1),($2)",{tenant,other});sql("INSERT INTO users(id,tenant_id,username,first_name,last_name,email) VALUES($1,$2,'actor','Actor','One','actor1@example.com'),($3,$2,'actor2','Actor','Two','actor2@example.com')",{actor,tenant,actor2});
  for(const auto& table:{"gl_account_balances","gl_budgets","gl_journal_lines"})sql("CREATE TABLE "+std::string(table)+"(id uuid DEFAULT gen_random_uuid(),tenant_id uuid,cost_center_id uuid"+std::string(std::string(table)=="gl_account_balances"?"":",is_deleted boolean DEFAULT false")+")");
  sql("CREATE TABLE gl_cash_receipts(id uuid PRIMARY KEY,tenant_id uuid,is_deleted boolean DEFAULT false)");sql("CREATE TABLE gl_cash_receipt_lines(id uuid DEFAULT gen_random_uuid(),tenant_id uuid,cost_center_id uuid,cash_receipt_id uuid)");
  bool lockVerified=false;
@@ -109,6 +110,15 @@ int main(){
  }
  sql("INSERT INTO gl_cash_receipts(id,tenant_id) VALUES($1,$2)",{actor,tenant});sql("INSERT INTO gl_cash_receipt_lines(tenant_id,cost_center_id,cash_receipt_id) VALUES($1,$2,$3)",{tenant,root,actor});
  check(!call("delete",root).success,"live cash receipt blocks delete");sql("UPDATE gl_cash_receipts SET is_deleted=true");check(call("delete",root).success,"deleted receipt no longer blocks delete");
+ auto uList=call("users");check(uList.success&&uList.result["data"].size()==2,"users list for permissions");
+ check(uList.result["data"][0]["username"].asString()=="actor","user fields returned");
+ auto permGetInit=call("get_permissions",root);check(permGetInit.success&&permGetInit.result["allowedUserIds"].empty()&&permGetInit.result["users"].size()==2,"get permissions initial state");
+ Json::Value permBody;permBody["allowedUserIds"]=Json::arrayValue;permBody["allowedUserIds"].append(actor);
+ auto permSet=call("set_permissions",root,permBody);check(permSet.success&&permSet.result["allowedUserIds"].size()==1&&permSet.result["allowedUserIds"][0]==actor,"set permissions on cost center");
+ auto permGetAfter=call("get_permissions",root);check(permGetAfter.success&&permGetAfter.result["allowedUserIds"].size()==1&&permGetAfter.result["allowedUserIds"][0]==actor,"get permissions reflects updated user IDs");
+ check(call("get",root).result["allowedUserIds"].size()==1,"get cost center includes allowedUserIds");
+ Json::Value invalidPerm;invalidPerm["allowedUserIds"]=Json::arrayValue;invalidPerm["allowedUserIds"].append("not-a-uuid");
+ check(!call("set_permissions",root,invalidPerm).success,"reject invalid user UUID");
  sql("DROP SCHEMA cost_center_test CASCADE");drogon::app().getDbClient()->execute={};PQfinish(db);
  std::cout<<checks<<" cost center PostgreSQL checks passed\n";
 }

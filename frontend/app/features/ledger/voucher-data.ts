@@ -59,6 +59,9 @@ export interface LedgerVoucher {
     | 'lines'
   >
   journalId?: string | null
+  sourceVoucherId?: string | null
+  isWithholdingPaid?: boolean
+  isVatWithholdingPaid?: boolean
 
   accountingUnitId?: string
   id: string
@@ -119,6 +122,7 @@ export interface CreateLedgerVoucherInput {
   requestId?: string
   periodId?: string | null
   taxType?: string
+  sourceVoucherId?: string | null
   taxes?: VoucherTaxes
 
   accountingUnitId?: string

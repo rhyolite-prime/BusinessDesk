@@ -23,12 +23,15 @@ namespace business_desk::dto {
         [[nodiscard]] const std::string& getDescription() const { return description_; }
         [[nodiscard]] const std::string& getPartnerId() const { return partner_id_; }
         [[nodiscard]] const std::vector<std::string> &getPermissions() const { return permissions_; }
+        [[nodiscard]] bool hasName() const { return has_name_; }
+        [[nodiscard]] bool hasDescription() const { return has_description_; }
+        [[nodiscard]] bool hasPermissions() const { return has_permissions_; }
 
         // Setters
-        void setName(const std::string& name) { name_ = name; }
-        void setDescription(const std::string& description) { description_ = description; }
+        void setName(const std::string& name) { name_ = name; has_name_ = true; }
+        void setDescription(const std::string& description) { description_ = description; has_description_ = true; }
         void setPartnerId(const std::string& partner_id) { partner_id_ = partner_id; }
-        void setPermissions(const std::vector<std::string> &value) { permissions_ = value; }
+        void setPermissions(const std::vector<std::string> &value) { permissions_ = value; has_permissions_ = true; }
 
     private:
 
@@ -36,6 +39,9 @@ namespace business_desk::dto {
         std::string description_;
         std::string partner_id_;
         std::vector<std::string> permissions_;
+        bool has_name_ = false;
+        bool has_description_ = false;
+        bool has_permissions_ = false;
 
     };
 
@@ -43,10 +49,16 @@ namespace business_desk::dto {
 
         if (json.isMember("name") && !json["name"].isNull()) {
             name_ = json["name"].asString();
+            has_name_ = true;
         }
 
-        if (json.isMember("description") && !json["description"].isNull()) {
-            description_ = json["description"].asString();
+        if (json.isMember("description")) {
+            has_description_ = true;
+            if (!json["description"].isNull()) {
+                description_ = json["description"].asString();
+            } else {
+                description_.clear();
+            }
         }
 
         if (json.isMember("partnerId") && !json["partnerId"].isNull()) {
@@ -54,8 +66,10 @@ namespace business_desk::dto {
         }
 
         if (json.isMember("permissions") && json["permissions"].isArray()) {
+            has_permissions_ = true;
+            permissions_.clear();
             for (const auto &ip : json["permissions"]) {
-                permissions_.push_back(ip.asString());
+                if (ip.isString()) permissions_.push_back(ip.asString());
             }
         }
 

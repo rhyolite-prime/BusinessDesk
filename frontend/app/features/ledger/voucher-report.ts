@@ -2,7 +2,6 @@ import type { LedgerVoucher } from './voucher-data'
 import type { EmbeddedReport } from '../reports/report-types'
 
 export interface VoucherReportCell { text: string; span?: number; bold?: boolean; align?: 'left' | 'center' | 'right' }
-export interface VoucherReportRow { cells: VoucherReportCell[]; header?: boolean }
 
 export interface VoucherCompanyProfile {
   companyName?: string
@@ -25,6 +24,13 @@ export interface VoucherReceiptData {
   currency: string
   admin: string
   printedOn: string
+}
+
+export interface VoucherReportRow {
+  cells: VoucherReportCell[]
+  header?: boolean
+  /** Marks the beginning of the proposed journal entry table. */
+  journalSection?: boolean
 }
 
 export interface VoucherReport extends EmbeddedReport {
@@ -93,6 +99,22 @@ export function voucherAmountInWords(value: string, currency: string): string {
 }
 const cell = (text: string, span = 1, bold = false, align: VoucherReportCell['align'] = 'left'): VoucherReportCell => ({ text, span, bold, align })
 const date = (v?: string) => v || '—'
+// Kept local so this module stays a dependency-free, immutable report builder.
+const LEDGER_UNITS = BigInt(1000000)
+const ledgerUnits = (value: string | undefined): bigint | null => {
+  const text = (value || '').trim()
+  if (!/^\d+(\.\d{1,6})?$/.test(text)) return null
+  const [whole = '0', fraction = ''] = text.split('.')
+  return BigInt(whole) * LEDGER_UNITS + BigInt(fraction.padEnd(6, '0'))
+}
+const ledgerUnitsText = (units: bigint) =>
+  `${units / LEDGER_UNITS}.${String(units % LEDGER_UNITS).padStart(6, '0')}`
+const absoluteLedgerAmount = (value: string | undefined) => {
+  const units = ledgerUnits(value) ?? BigInt(0)
+  return units < BigInt(0) ? -units : units
+}
+const isZeroAmount = (value: string | undefined) => absoluteLedgerAmount(value) === BigInt(0)
+const amountFromUnits = (units: bigint) => amount(ledgerUnitsText(units))
 
 function formatReceiptDate(value: Date | string | undefined, timeZone = 'UTC'): string {
   if (!value) return '—'
@@ -107,8 +129,77 @@ function formatReceiptDate(value: Date | string | undefined, timeZone = 'UTC'): 
   }
 }
 
-/** An immutable report made from the server's saved voucher and calculation snapshot. */
-export function voucherReport(voucher: LedgerVoucher, companyInfo: string | VoucherCompanyProfile = ''): VoucherReport {
+export interface VoucherReportAccount {
+  id: string
+  accountNumber: string
+  name: string
+}
+
+/**
+ * Saved proposed-journal lines only carry an `accountId`. Resolve each one to a
+ * readable `number — name` label, preferring the chart-of-accounts catalog and
+ * falling back to the voucher's own saved allocation, retention and bank labels
+ * so a preview never shows a raw UUID.
+ */
+function proposedJournalAccountLabels(
+  voucher: LedgerVoucher,
+  accounts: VoucherReportAccount[],
+): Map<string, string> {
+  const catalog = new Map<string, string>()
+  for (const account of accounts) {
+    const label = [account.accountNumber?.trim(), account.name?.trim()]
+      .filter(Boolean)
+      .join(' — ')
+    if (account.id && label) catalog.set(account.id, label)
+  }
+  const savedLabels = new Map<string, string>()
+  const remember = (id: unknown, label: string | undefined) => {
+    if (typeof id !== 'string' || !id || !label?.trim()) return
+    if (!savedLabels.has(id)) savedLabels.set(id, label.trim())
+  }
+  // The saved bank label already contains its own account number and name.
+  remember(voucher.bankGlAccountId, voucher.bankGlAccountName)
+  for (const line of voucher.lines ?? [])
+    remember(
+      line.accountId,
+      [line.accountNumber, line.accountName].filter(Boolean).join(' — '),
+    )
+  for (const retention of voucher.retentions ?? [])
+    remember(
+      retention.accountId,
+      [retention.accountNumber, retention.accountName].filter(Boolean).join(' — '),
+    )
+  // Withholding credit accounts are referenced only by the tax configuration.
+  const taxAccounts = Object.values(
+    (voucher.taxes ?? {}) as Record<
+      string,
+      { accountId?: string | null; accountNumber?: string; accountName?: string }
+    >,
+  )
+  for (const tax of taxAccounts)
+    remember(
+      tax?.accountId,
+      [tax?.accountNumber, tax?.accountName].filter(Boolean).join(' — '),
+    )
+  const labels = new Map<string, string>()
+  const ids = new Set<string>([
+    ...(voucher.proposedJournal?.lines ?? []).map((line) => line.accountId),
+    ...savedLabels.keys(),
+  ])
+  for (const id of ids) {
+    const label = catalog.get(id) || savedLabels.get(id)
+    if (label) labels.set(id, label)
+  }
+  return labels
+}
+
+/**
+ * An immutable report made from the server's saved voucher and calculation
+ * snapshot. `accounts` is the chart of accounts for the voucher's accounting
+ * unit; when supplied, proposed-journal accounts are shown by name rather than
+ * by their stored UUID.
+ */
+export function voucherReport(voucher: LedgerVoucher, companyInfo: string | VoucherCompanyProfile = '', accounts: VoucherReportAccount[] = []): VoucherReport {
   if (!voucher.taxSummary || !voucher.id || !Array.isArray(voucher.lines)) throw new Error('The saved voucher did not include its calculation snapshot.')
   const profile: VoucherCompanyProfile = typeof companyInfo === 'string' ? { companyName: companyInfo } : (companyInfo || {})
   const companyName = profile.companyName || ''
@@ -145,6 +236,25 @@ export function voucherReport(voucher: LedgerVoucher, companyInfo: string | Vouc
     rows.push({ cells: [cell('Retention details', 7, true)] })
     for (const retention of voucher.retentions) rows.push({ cells: [cell(retention.description || 'Retention', 3), cell(`${retention.isPercentage ? `${retention.value}%` : 'Fixed'} · ${[retention.accountNumber, retention.accountName].filter(Boolean).join(' — ') || '—'}`, 3), cell(amount(retention.amount), 1, false, 'right')] })
   }
+  // The saved proposed journal is the reviewed posting snapshot. Print it with
+  // resolved account names, never the stored account UUIDs. Customer receipts
+  // keep their dedicated official-receipt layout untouched.
+  const journalLines = !receipt && Array.isArray(voucher.proposedJournal?.lines)
+    ? voucher.proposedJournal.lines
+    : []
+  if (journalLines.length) {
+    const labels = proposedJournalAccountLabels(voucher, accounts)
+    rows.push({ journalSection: true, cells: [cell('Proposed journal entry', 7, true)] })
+    rows.push({ header: true, cells: [cell('Account', 2, true), cell('Description', 3, true), cell(`Debit · ${currency}`, 1, true, 'right'), cell(`Credit · ${currency}`, 1, true, 'right')] })
+    let debitUnits = BigInt(0), creditUnits = BigInt(0)
+    for (const line of journalLines) {
+      const label = labels.get(line.accountId) || 'Unavailable account'
+      debitUnits += absoluteLedgerAmount(line.debit)
+      creditUnits += absoluteLedgerAmount(line.credit)
+      rows.push({ cells: [cell(label, 2), cell(line.description || '—', 3), cell(isZeroAmount(line.debit) ? '—' : amount(line.debit), 1, false, 'right'), cell(isZeroAmount(line.credit) ? '—' : amount(line.credit), 1, false, 'right')] })
+    }
+    rows.push({ cells: [cell('Journal totals', 5, true, 'right'), cell(amountFromUnits(debitUnits), 1, true, 'right'), cell(amountFromUnits(creditUnits), 1, true, 'right')] })
+  }
 
   let receiptData: VoucherReceiptData | undefined
   if (receipt) {
@@ -153,7 +263,8 @@ export function voucherReport(voucher: LedgerVoucher, companyInfo: string | Vouc
     const printedOn = `${String(d.getUTCDate()).padStart(2, '0')}-${months[d.getUTCMonth()]}-${d.getUTCFullYear()}`
     const sumWords = voucherAmountInWords(summary.net, currency).replace(/ Only$/i, ' ONLY')
     receiptData = {
-      receiptNo: voucher.voucherNumber || '—',
+      // The saved receipt number can differ from the voucher/batch number.
+      receiptNo: voucher.receiptNo || voucher.receiptNumber || voucher.voucherNumber || '—',
       date: formatReceiptDate(voucher.receiptDate || voucher.entryDate),
       batchNo: voucher.batchNumber || '—',
       rv: voucher.lines[0]?.referenceNumber || voucher.voucherNumber || '—',

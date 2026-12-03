@@ -169,6 +169,12 @@ const std::string GlPaymentVouchers::Cols::_posting_period_id = "\"posting_perio
 
 const std::string GlPaymentVouchers::Cols::_request_hash = "\"request_hash\"";
 
+const std::string GlPaymentVouchers::Cols::_source_voucher_id = "\"source_voucher_id\"";
+
+const std::string GlPaymentVouchers::Cols::_is_withholding_paid = "\"is_withholding_paid\"";
+
+const std::string GlPaymentVouchers::Cols::_is_vat_withholding_paid = "\"is_vat_withholding_paid\"";
+
 
 const std::string GlPaymentVouchers::primaryKeyName = "id";
 
@@ -247,7 +253,10 @@ const std::vector<typename GlPaymentVouchers::MetaData> GlPaymentVouchers::metaD
 {"calculation","std::string","jsonb",0,0,0,0},
 {"proposed_journal","std::string","jsonb",0,0,0,0},
 {"posting_period_id","std::string","uuid",0,0,0,0},
-{"request_hash","std::string","text",0,0,0,0}
+{"request_hash","std::string","text",0,0,0,0},
+{"source_voucher_id","std::string","uuid",0,0,0,0},
+{"is_withholding_paid","bool","boolean",1,0,0,1},
+{"is_vat_withholding_paid","bool","boolean",1,0,0,1}
 
 };
 const std::string &GlPaymentVouchers::getColumnName(size_t index) noexcept(false)
@@ -809,11 +818,32 @@ GlPaymentVouchers::GlPaymentVouchers(const Row &r, const ssize_t indexOffset) no
 
         }
 
+        if(!r["source_voucher_id"].isNull())
+        {
+
+            sourceVoucherId_=std::make_shared<std::string>(r["source_voucher_id"].as<std::string>());
+
+        }
+
+        if(!r["is_withholding_paid"].isNull())
+        {
+
+            isWithholdingPaid_=std::make_shared<bool>(r["is_withholding_paid"].as<bool>());
+
+        }
+
+        if(!r["is_vat_withholding_paid"].isNull())
+        {
+
+            isVatWithholdingPaid_=std::make_shared<bool>(r["is_vat_withholding_paid"].as<bool>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 70 > r.size())
+        if(offset + 73 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -1439,13 +1469,37 @@ GlPaymentVouchers::GlPaymentVouchers(const Row &r, const ssize_t indexOffset) no
 
         }
 
+        index = offset + 70;
+        if(!r[index].isNull())
+        {
+
+            sourceVoucherId_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
+        index = offset + 71;
+        if(!r[index].isNull())
+        {
+
+            isWithholdingPaid_=std::make_shared<bool>(r[index].as<bool>());
+
+        }
+
+        index = offset + 72;
+        if(!r[index].isNull())
+        {
+
+            isVatWithholdingPaid_=std::make_shared<bool>(r[index].as<bool>());
+
+        }
+
     }
 
 }
 
 GlPaymentVouchers::GlPaymentVouchers(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 70)
+    if(pMasqueradingVector.size() != 73)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -2147,6 +2201,33 @@ GlPaymentVouchers::GlPaymentVouchers(const Json::Value &pJson, const std::vector
         if(!pJson[pMasqueradingVector[69]].isNull())
         {
             requestHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[69]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[70].empty() && pJson.isMember(pMasqueradingVector[70]))
+    {
+        dirtyFlag_[70] = true;
+        if(!pJson[pMasqueradingVector[70]].isNull())
+        {
+            sourceVoucherId_=std::make_shared<std::string>(pJson[pMasqueradingVector[70]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[71].empty() && pJson.isMember(pMasqueradingVector[71]))
+    {
+        dirtyFlag_[71] = true;
+        if(!pJson[pMasqueradingVector[71]].isNull())
+        {
+            isWithholdingPaid_=std::make_shared<bool>(pJson[pMasqueradingVector[71]].asBool());
+        }
+    }
+
+    if(!pMasqueradingVector[72].empty() && pJson.isMember(pMasqueradingVector[72]))
+    {
+        dirtyFlag_[72] = true;
+        if(!pJson[pMasqueradingVector[72]].isNull())
+        {
+            isVatWithholdingPaid_=std::make_shared<bool>(pJson[pMasqueradingVector[72]].asBool());
         }
     }
 
@@ -2854,12 +2935,39 @@ GlPaymentVouchers::GlPaymentVouchers(const Json::Value &pJson) noexcept(false)
         }
     }
 
+    if(pJson.isMember("source_voucher_id"))
+    {
+        dirtyFlag_[70]=true;
+        if(!pJson["source_voucher_id"].isNull())
+        {
+            sourceVoucherId_=std::make_shared<std::string>(pJson["source_voucher_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("is_withholding_paid"))
+    {
+        dirtyFlag_[71]=true;
+        if(!pJson["is_withholding_paid"].isNull())
+        {
+            isWithholdingPaid_=std::make_shared<bool>(pJson["is_withholding_paid"].asBool());
+        }
+    }
+
+    if(pJson.isMember("is_vat_withholding_paid"))
+    {
+        dirtyFlag_[72]=true;
+        if(!pJson["is_vat_withholding_paid"].isNull())
+        {
+            isVatWithholdingPaid_=std::make_shared<bool>(pJson["is_vat_withholding_paid"].asBool());
+        }
+    }
+
 }
 
 void GlPaymentVouchers::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 70)
+    if(pMasqueradingVector.size() != 73)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -3563,6 +3671,33 @@ void GlPaymentVouchers::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[70].empty() && pJson.isMember(pMasqueradingVector[70]))
+    {
+        dirtyFlag_[70] = true;
+        if(!pJson[pMasqueradingVector[70]].isNull())
+        {
+            sourceVoucherId_=std::make_shared<std::string>(pJson[pMasqueradingVector[70]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[71].empty() && pJson.isMember(pMasqueradingVector[71]))
+    {
+        dirtyFlag_[71] = true;
+        if(!pJson[pMasqueradingVector[71]].isNull())
+        {
+            isWithholdingPaid_=std::make_shared<bool>(pJson[pMasqueradingVector[71]].asBool());
+        }
+    }
+
+    if(!pMasqueradingVector[72].empty() && pJson.isMember(pMasqueradingVector[72]))
+    {
+        dirtyFlag_[72] = true;
+        if(!pJson[pMasqueradingVector[72]].isNull())
+        {
+            isVatWithholdingPaid_=std::make_shared<bool>(pJson[pMasqueradingVector[72]].asBool());
+        }
+    }
+
 }
 
 void GlPaymentVouchers::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -4263,6 +4398,33 @@ void GlPaymentVouchers::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["request_hash"].isNull())
         {
             requestHash_=std::make_shared<std::string>(pJson["request_hash"].asString());
+        }
+    }
+
+    if(pJson.isMember("source_voucher_id"))
+    {
+        dirtyFlag_[70] = true;
+        if(!pJson["source_voucher_id"].isNull())
+        {
+            sourceVoucherId_=std::make_shared<std::string>(pJson["source_voucher_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("is_withholding_paid"))
+    {
+        dirtyFlag_[71] = true;
+        if(!pJson["is_withholding_paid"].isNull())
+        {
+            isWithholdingPaid_=std::make_shared<bool>(pJson["is_withholding_paid"].asBool());
+        }
+    }
+
+    if(pJson.isMember("is_vat_withholding_paid"))
+    {
+        dirtyFlag_[72] = true;
+        if(!pJson["is_vat_withholding_paid"].isNull())
+        {
+            isVatWithholdingPaid_=std::make_shared<bool>(pJson["is_vat_withholding_paid"].asBool());
         }
     }
 
@@ -5888,6 +6050,67 @@ void GlPaymentVouchers::setRequestHashToNull() noexcept
     dirtyFlag_[69] = true;
 }
 
+const std::string &GlPaymentVouchers::getValueOfSourceVoucherId() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(sourceVoucherId_)
+        return *sourceVoucherId_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &GlPaymentVouchers::getSourceVoucherId() const noexcept
+{
+    return sourceVoucherId_;
+}
+void GlPaymentVouchers::setSourceVoucherId(const std::string &pSourceVoucherId) noexcept
+{
+    sourceVoucherId_ = std::make_shared<std::string>(pSourceVoucherId);
+    dirtyFlag_[70] = true;
+}
+void GlPaymentVouchers::setSourceVoucherId(std::string &&pSourceVoucherId) noexcept
+{
+    sourceVoucherId_ = std::make_shared<std::string>(std::move(pSourceVoucherId));
+    dirtyFlag_[70] = true;
+}
+void GlPaymentVouchers::setSourceVoucherIdToNull() noexcept
+{
+    sourceVoucherId_.reset();
+    dirtyFlag_[70] = true;
+}
+
+const bool &GlPaymentVouchers::getValueOfIsWithholdingPaid() const noexcept
+{
+    static const bool defaultValue = bool();
+    if(isWithholdingPaid_)
+        return *isWithholdingPaid_;
+    return defaultValue;
+}
+const std::shared_ptr<bool> &GlPaymentVouchers::getIsWithholdingPaid() const noexcept
+{
+    return isWithholdingPaid_;
+}
+void GlPaymentVouchers::setIsWithholdingPaid(const bool &pIsWithholdingPaid) noexcept
+{
+    isWithholdingPaid_ = std::make_shared<bool>(pIsWithholdingPaid);
+    dirtyFlag_[71] = true;
+}
+
+const bool &GlPaymentVouchers::getValueOfIsVatWithholdingPaid() const noexcept
+{
+    static const bool defaultValue = bool();
+    if(isVatWithholdingPaid_)
+        return *isVatWithholdingPaid_;
+    return defaultValue;
+}
+const std::shared_ptr<bool> &GlPaymentVouchers::getIsVatWithholdingPaid() const noexcept
+{
+    return isVatWithholdingPaid_;
+}
+void GlPaymentVouchers::setIsVatWithholdingPaid(const bool &pIsVatWithholdingPaid) noexcept
+{
+    isVatWithholdingPaid_ = std::make_shared<bool>(pIsVatWithholdingPaid);
+    dirtyFlag_[72] = true;
+}
+
 void GlPaymentVouchers::updateId(const uint64_t id)
 {
 }
@@ -5965,7 +6188,10 @@ const std::vector<std::string> &GlPaymentVouchers::insertColumns() noexcept
         "calculation",
         "proposed_journal",
         "posting_period_id",
-        "request_hash"
+        "request_hash",
+        "source_voucher_id",
+        "is_withholding_paid",
+        "is_vat_withholding_paid"
 
     };
     return inCols;
@@ -6814,6 +7040,42 @@ void GlPaymentVouchers::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
+    if(dirtyFlag_[70])
+    {
+        if(getSourceVoucherId())
+        {
+            binder << getValueOfSourceVoucherId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[71])
+    {
+        if(getIsWithholdingPaid())
+        {
+            binder << getValueOfIsWithholdingPaid();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[72])
+    {
+        if(getIsVatWithholdingPaid())
+        {
+            binder << getValueOfIsVatWithholdingPaid();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> GlPaymentVouchers::updateColumns() const
@@ -7168,6 +7430,21 @@ const std::vector<std::string> GlPaymentVouchers::updateColumns() const
     if(dirtyFlag_[69])
     {
         ret.push_back(getColumnName(69));
+    }
+
+    if(dirtyFlag_[70])
+    {
+        ret.push_back(getColumnName(70));
+    }
+
+    if(dirtyFlag_[71])
+    {
+        ret.push_back(getColumnName(71));
+    }
+
+    if(dirtyFlag_[72])
+    {
+        ret.push_back(getColumnName(72));
     }
 
     return ret;
@@ -8016,6 +8293,42 @@ void GlPaymentVouchers::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
+    if(dirtyFlag_[70])
+    {
+        if(getSourceVoucherId())
+        {
+            binder << getValueOfSourceVoucherId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[71])
+    {
+        if(getIsWithholdingPaid())
+        {
+            binder << getValueOfIsWithholdingPaid();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[72])
+    {
+        if(getIsVatWithholdingPaid())
+        {
+            binder << getValueOfIsVatWithholdingPaid();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value GlPaymentVouchers::toJson() const
 {
@@ -8791,6 +9104,39 @@ Json::Value GlPaymentVouchers::toJson() const
         ret["request_hash"]=Json::Value();
     }
 
+    if(getSourceVoucherId())
+    {
+
+        ret["source_voucher_id"]=getValueOfSourceVoucherId();
+
+    }
+    else
+    {
+        ret["source_voucher_id"]=Json::Value();
+    }
+
+    if(getIsWithholdingPaid())
+    {
+
+        ret["is_withholding_paid"]=getValueOfIsWithholdingPaid();
+
+    }
+    else
+    {
+        ret["is_withholding_paid"]=Json::Value();
+    }
+
+    if(getIsVatWithholdingPaid())
+    {
+
+        ret["is_vat_withholding_paid"]=getValueOfIsVatWithholdingPaid();
+
+    }
+    else
+    {
+        ret["is_vat_withholding_paid"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -8803,7 +9149,7 @@ Json::Value GlPaymentVouchers::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 70)
+    if(pMasqueradingVector.size() == 73)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -9786,6 +10132,48 @@ Json::Value GlPaymentVouchers::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[70].empty())
+        {
+            if(getSourceVoucherId())
+            {
+
+                ret[pMasqueradingVector[70]]=getValueOfSourceVoucherId();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[70]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[71].empty())
+        {
+            if(getIsWithholdingPaid())
+            {
+
+                ret[pMasqueradingVector[71]]=getValueOfIsWithholdingPaid();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[71]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[72].empty())
+        {
+            if(getIsVatWithholdingPaid())
+            {
+
+                ret[pMasqueradingVector[72]]=getValueOfIsVatWithholdingPaid();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[72]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -10560,6 +10948,39 @@ Json::Value GlPaymentVouchers::toMasqueradedJson(
         ret["request_hash"]=Json::Value();
     }
 
+    if(getSourceVoucherId())
+    {
+
+        ret["source_voucher_id"]=getValueOfSourceVoucherId();
+
+    }
+    else
+    {
+        ret["source_voucher_id"]=Json::Value();
+    }
+
+    if(getIsWithholdingPaid())
+    {
+
+        ret["is_withholding_paid"]=getValueOfIsWithholdingPaid();
+
+    }
+    else
+    {
+        ret["is_withholding_paid"]=Json::Value();
+    }
+
+    if(getIsVatWithholdingPaid())
+    {
+
+        ret["is_vat_withholding_paid"]=getValueOfIsVatWithholdingPaid();
+
+    }
+    else
+    {
+        ret["is_vat_withholding_paid"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -11022,13 +11443,31 @@ bool GlPaymentVouchers::validateJsonForCreation(const Json::Value &pJson, std::s
             return false;
     }
 
+    if(pJson.isMember("source_voucher_id"))
+    {
+        if(!validJsonOfField(70, "source_voucher_id", pJson["source_voucher_id"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("is_withholding_paid"))
+    {
+        if(!validJsonOfField(71, "is_withholding_paid", pJson["is_withholding_paid"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("is_vat_withholding_paid"))
+    {
+        if(!validJsonOfField(72, "is_vat_withholding_paid", pJson["is_vat_withholding_paid"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool GlPaymentVouchers::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                            const std::vector<std::string> &pMasqueradingVector,
                                                            std::string &err)
 {
-    if(pMasqueradingVector.size() != 70)
+    if(pMasqueradingVector.size() != 73)
     {
         err = "Bad masquerading vector";
         return false;
@@ -11771,6 +12210,36 @@ bool GlPaymentVouchers::validateMasqueradedJsonForCreation(const Json::Value &pJ
 
       }
 
+      if(!pMasqueradingVector[70].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[70]))
+          {
+              if(!validJsonOfField(70, pMasqueradingVector[70], pJson[pMasqueradingVector[70]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[71].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[71]))
+          {
+              if(!validJsonOfField(71, pMasqueradingVector[71], pJson[pMasqueradingVector[71]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[72].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[72]))
+          {
+              if(!validJsonOfField(72, pMasqueradingVector[72], pJson[pMasqueradingVector[72]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -12208,13 +12677,31 @@ bool GlPaymentVouchers::validateJsonForUpdate(const Json::Value &pJson, std::str
             return false;
     }
 
+    if(pJson.isMember("source_voucher_id"))
+    {
+        if(!validJsonOfField(70, "source_voucher_id", pJson["source_voucher_id"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("is_withholding_paid"))
+    {
+        if(!validJsonOfField(71, "is_withholding_paid", pJson["is_withholding_paid"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("is_vat_withholding_paid"))
+    {
+        if(!validJsonOfField(72, "is_vat_withholding_paid", pJson["is_vat_withholding_paid"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool GlPaymentVouchers::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                          const std::vector<std::string> &pMasqueradingVector,
                                                          std::string &err)
 {
-    if(pMasqueradingVector.size() != 70)
+    if(pMasqueradingVector.size() != 73)
     {
         err = "Bad masquerading vector";
         return false;
@@ -12644,6 +13131,24 @@ bool GlPaymentVouchers::validateMasqueradedJsonForUpdate(const Json::Value &pJso
       if(!pMasqueradingVector[69].empty() && pJson.isMember(pMasqueradingVector[69]))
       {
           if(!validJsonOfField(69, pMasqueradingVector[69], pJson[pMasqueradingVector[69]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[70].empty() && pJson.isMember(pMasqueradingVector[70]))
+      {
+          if(!validJsonOfField(70, pMasqueradingVector[70], pJson[pMasqueradingVector[70]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[71].empty() && pJson.isMember(pMasqueradingVector[71]))
+      {
+          if(!validJsonOfField(71, pMasqueradingVector[71], pJson[pMasqueradingVector[71]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[72].empty() && pJson.isMember(pMasqueradingVector[72]))
+      {
+          if(!validJsonOfField(72, pMasqueradingVector[72], pJson[pMasqueradingVector[72]], err, false))
               return false;
       }
 
@@ -13888,6 +14393,53 @@ bool GlPaymentVouchers::validJsonOfField(size_t index,
 
             break;
 
+        case 70:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 71:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isBool())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 72:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isBool())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
         default:
             err="Internal error in the server";
             return false;
@@ -14110,6 +14662,50 @@ void GlPaymentVouchers::getGlJournalBatches(const DbClientPtr &clientPtr,
                     else
                     {
                         rcb(GlJournalBatches(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+GlPaymentVouchers GlPaymentVouchers::getGlPaymentVouchers(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from gl_payment_vouchers where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *sourceVoucherId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return GlPaymentVouchers(r[0]);
+}
+
+void GlPaymentVouchers::getGlPaymentVouchers(const DbClientPtr &clientPtr,
+                                             const std::function<void(GlPaymentVouchers)> &rcb,
+                                             const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from gl_payment_vouchers where id = $1";
+    *clientPtr << sql
+               << *sourceVoucherId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(GlPaymentVouchers(r[0]));
                     }
                }
                >> ecb;

@@ -47,6 +47,8 @@ const std::string UserGroups::Cols::_deleted_at = "\"deleted_at\"";
 
 const std::string UserGroups::Cols::_deleted_by_user_id = "\"deleted_by_user_id\"";
 
+const std::string UserGroups::Cols::_tenant_id = "\"tenant_id\"";
+
 
 const std::string UserGroups::primaryKeyName = "id";
 
@@ -69,7 +71,8 @@ const std::vector<typename UserGroups::MetaData> UserGroups::metaData_={
 {"last_modified_by_user_id","std::string","uuid",0,0,0,0},
 {"is_deleted","bool","boolean",1,0,0,1},
 {"deleted_at","::trantor::Date","timestamp with time zone",0,0,0,0},
-{"deleted_by_user_id","std::string","uuid",0,0,0,0}
+{"deleted_by_user_id","std::string","uuid",0,0,0,0},
+{"tenant_id","std::string","uuid",0,0,0,0}
 
 };
 const std::string &UserGroups::getColumnName(size_t index) noexcept(false)
@@ -231,11 +234,18 @@ UserGroups::UserGroups(const Row &r, const ssize_t indexOffset) noexcept
 
         }
 
+        if(!r["tenant_id"].isNull())
+        {
+
+            tenantId_=std::make_shared<std::string>(r["tenant_id"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 14 > r.size())
+        if(offset + 15 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -405,13 +415,21 @@ UserGroups::UserGroups(const Row &r, const ssize_t indexOffset) noexcept
 
         }
 
+        index = offset + 14;
+        if(!r[index].isNull())
+        {
+
+            tenantId_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 UserGroups::UserGroups(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -597,6 +615,15 @@ UserGroups::UserGroups(const Json::Value &pJson, const std::vector<std::string> 
         if(!pJson[pMasqueradingVector[13]].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[13]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson[pMasqueradingVector[14]].isNull())
+        {
+            tenantId_=std::make_shared<std::string>(pJson[pMasqueradingVector[14]].asString());
         }
     }
 
@@ -788,12 +815,21 @@ UserGroups::UserGroups(const Json::Value &pJson) noexcept(false)
         }
     }
 
+    if(pJson.isMember("tenant_id"))
+    {
+        dirtyFlag_[14]=true;
+        if(!pJson["tenant_id"].isNull())
+        {
+            tenantId_=std::make_shared<std::string>(pJson["tenant_id"].asString());
+        }
+    }
+
 }
 
 void UserGroups::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -981,6 +1017,15 @@ void UserGroups::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson[pMasqueradingVector[14]].isNull())
+        {
+            tenantId_=std::make_shared<std::string>(pJson[pMasqueradingVector[14]].asString());
+        }
+    }
+
 }
 
 void UserGroups::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -1165,6 +1210,15 @@ void UserGroups::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["deleted_by_user_id"].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson["deleted_by_user_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("tenant_id"))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson["tenant_id"].isNull())
+        {
+            tenantId_=std::make_shared<std::string>(pJson["tenant_id"].asString());
         }
     }
 
@@ -1493,6 +1547,33 @@ void UserGroups::setDeletedByUserIdToNull() noexcept
     dirtyFlag_[13] = true;
 }
 
+const std::string &UserGroups::getValueOfTenantId() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(tenantId_)
+        return *tenantId_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &UserGroups::getTenantId() const noexcept
+{
+    return tenantId_;
+}
+void UserGroups::setTenantId(const std::string &pTenantId) noexcept
+{
+    tenantId_ = std::make_shared<std::string>(pTenantId);
+    dirtyFlag_[14] = true;
+}
+void UserGroups::setTenantId(std::string &&pTenantId) noexcept
+{
+    tenantId_ = std::make_shared<std::string>(std::move(pTenantId));
+    dirtyFlag_[14] = true;
+}
+void UserGroups::setTenantIdToNull() noexcept
+{
+    tenantId_.reset();
+    dirtyFlag_[14] = true;
+}
+
 void UserGroups::updateId(const uint64_t id)
 {
 }
@@ -1514,7 +1595,8 @@ const std::vector<std::string> &UserGroups::insertColumns() noexcept
         "last_modified_by_user_id",
         "is_deleted",
         "deleted_at",
-        "deleted_by_user_id"
+        "deleted_by_user_id",
+        "tenant_id"
 
     };
     return inCols;
@@ -1691,6 +1773,18 @@ void UserGroups::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
+    if(dirtyFlag_[14])
+    {
+        if(getTenantId())
+        {
+            binder << getValueOfTenantId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> UserGroups::updateColumns() const
@@ -1765,6 +1859,11 @@ const std::vector<std::string> UserGroups::updateColumns() const
     if(dirtyFlag_[13])
     {
         ret.push_back(getColumnName(13));
+    }
+
+    if(dirtyFlag_[14])
+    {
+        ret.push_back(getColumnName(14));
     }
 
     return ret;
@@ -1941,6 +2040,18 @@ void UserGroups::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
+    if(dirtyFlag_[14])
+    {
+        if(getTenantId())
+        {
+            binder << getValueOfTenantId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value UserGroups::toJson() const
 {
@@ -2100,6 +2211,17 @@ Json::Value UserGroups::toJson() const
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getTenantId())
+    {
+
+        ret["tenant_id"]=getValueOfTenantId();
+
+    }
+    else
+    {
+        ret["tenant_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2112,7 +2234,7 @@ Json::Value UserGroups::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 14)
+    if(pMasqueradingVector.size() == 15)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -2311,6 +2433,20 @@ Json::Value UserGroups::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[14].empty())
+        {
+            if(getTenantId())
+            {
+
+                ret[pMasqueradingVector[14]]=getValueOfTenantId();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[14]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -2469,6 +2605,17 @@ Json::Value UserGroups::toMasqueradedJson(
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getTenantId())
+    {
+
+        ret["tenant_id"]=getValueOfTenantId();
+
+    }
+    else
+    {
+        ret["tenant_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2565,13 +2712,19 @@ bool UserGroups::validateJsonForCreation(const Json::Value &pJson, std::string &
             return false;
     }
 
+    if(pJson.isMember("tenant_id"))
+    {
+        if(!validJsonOfField(14, "tenant_id", pJson["tenant_id"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool UserGroups::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                     const std::vector<std::string> &pMasqueradingVector,
                                                     std::string &err)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2724,6 +2877,16 @@ bool UserGroups::validateMasqueradedJsonForCreation(const Json::Value &pJson,
 
       }
 
+      if(!pMasqueradingVector[14].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[14]))
+          {
+              if(!validJsonOfField(14, pMasqueradingVector[14], pJson[pMasqueradingVector[14]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -2825,13 +2988,19 @@ bool UserGroups::validateJsonForUpdate(const Json::Value &pJson, std::string &er
             return false;
     }
 
+    if(pJson.isMember("tenant_id"))
+    {
+        if(!validJsonOfField(14, "tenant_id", pJson["tenant_id"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool UserGroups::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                   const std::vector<std::string> &pMasqueradingVector,
                                                   std::string &err)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2925,6 +3094,12 @@ bool UserGroups::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
       if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
       {
           if(!validJsonOfField(13, pMasqueradingVector[13], pJson[pMasqueradingVector[13]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+      {
+          if(!validJsonOfField(14, pMasqueradingVector[14], pJson[pMasqueradingVector[14]], err, false))
               return false;
       }
 
@@ -3163,6 +3338,21 @@ bool UserGroups::validJsonOfField(size_t index,
             break;
 
         case 13:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 14:
 
             if(pJson.isNull())
             {

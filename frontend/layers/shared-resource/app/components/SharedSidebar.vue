@@ -84,6 +84,12 @@ const ledgerGroups: NavigationGroup[] = [
         children: [
           { label: 'Voucher', to: '/ledger/vouchers', icon: 'credit-card' },
           { label: 'Voucher History', to: '/ledger/vouchers/history', icon: 'clock' },
+          { label: 'Unpaid Withholding', to: '/ledger/vouchers/unpaid-withholding', icon: 'banknotes' },
+          { label: 'Unpaid VAT Withholding', to: '/ledger/vouchers/unpaid-vat-withholding', icon: 'banknotes' },
+          { label: 'Paid Withholding', to: '/ledger/vouchers/paid-withholding', icon: 'check-circle' },
+          { label: 'Paid VAT Withholding', to: '/ledger/vouchers/paid-vat-withholding', icon: 'check-circle' },
+          { label: 'Withholding Payment Voucher', to: '/ledger/vouchers/withholding-payment/withholding', icon: 'banknotes' },
+          { label: 'VAT Withholding Payment Voucher', to: '/ledger/vouchers/withholding-payment/vat-withholding', icon: 'banknotes' },
         ],
       },
       {
@@ -109,6 +115,15 @@ const ledgerGroups: NavigationGroup[] = [
         icon: 'chart-bar-square',
         children: [
           { label: 'All Reports', to: '/ledger/reports', icon: 'chart-bar-square' },
+        ],
+      },
+      {
+        label: 'User Management',
+        icon: 'shield-check',
+        children: [
+          { label: 'Roles', to: '/ledger/user-management/roles', icon: 'shield-check' },
+          { label: 'User Groups', to: '/ledger/user-management/user-groups', icon: 'user-group' },
+          { label: 'Users', to: '/ledger/user-management/users', icon: 'users' },
         ],
       },
     ],

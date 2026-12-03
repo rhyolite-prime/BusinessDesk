@@ -159,6 +159,7 @@ template<class M> struct CoroMapper {
  Task<M> findByPrimaryKey(std::string id) { co_return co_await findOne(Criteria(M::Cols::_id,CompareOperator::EQ,id)); }
  Task<M> insert(M m) { if(failUniqueWrites) throw UniqueViolation("private-db-detail"); if constexpr (requires { M::Cols::_is_deleted; }) { if (m.data["is_deleted"].isNull()) m.data["is_deleted"]=false; } if(m.getValueOfId().empty()) m.setId("00000000-0000-4000-8000-"+std::string(12-std::to_string(rows.size()+1).size(),'0')+std::to_string(rows.size()+1)); rows.push_back(m); co_return m; }
  Task<size_t> update(M m) { if(failUniqueWrites) throw UniqueViolation("private-db-detail"); for(auto &r:rows) if(r.getValueOfId()==m.getValueOfId()) {r=m; co_return 1;} throw UnexpectedRows(); }
+ Task<size_t> deleteBy(Criteria c) { if(failQueries) throw DrogonDbException("private-db-detail"); size_t before=rows.size(); std::erase_if(rows,[&](const M &r){ return c.match(r.toJson()); }); co_return before-rows.size(); }
 };
 }
 ''')
@@ -253,12 +254,15 @@ write('drogon/HttpController.h', """#pragma once
 namespace drogon { template<class T> struct HttpController {}; }
 """)
 write('plugins/BusinessDeskServicePlugin.h', """#pragma once
+#include "domain_services/roles/RoleService.h"
 #include "domain_services/tenants/TenantService.h"
 #include "domain_services/users/UserService.h"
 namespace business_desk::plugins {
 struct BusinessDeskServicePlugin {
+ domain_services::RoleService roles;
  domain_services::TenantService tenants;
  domain_services::UserService users;
+ domain_services::RoleService &getRoleService() {return roles;}
  domain_services::UserService &getUserService() {return users;}
  domain_services::TenantService &getTenantService() {return tenants;}
 };
