@@ -23,6 +23,7 @@ const tabs = computed(() => [
   'Subscriptions',
   'Billing',
   'Security',
+  ...(!props.host ? ['API keys'] : []),
   'Requests',
   ...(props.host ? ['Audit history'] : []),
 ])
@@ -290,6 +291,7 @@ function dateValue(value: string | null) {
         </p>
       </div>
     </fieldset>
+    <AccountApiKeys v-if="!host" v-show="tab === 'API keys'" />
     <div v-show="tab === 'Requests'" class="space-y-4">
       <div v-if="!host" class="space-y-3">
         <label class="account-field"

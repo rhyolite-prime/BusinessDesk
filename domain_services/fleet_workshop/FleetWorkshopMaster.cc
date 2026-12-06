@@ -1215,7 +1215,7 @@ SELECT jsonb_build_object(
  'id', w.id, 'version', w.version, 'employeeId', w.employee_id,
  'employeeIdentifier', e.employee_identifier,
  'employeeName', concat_ws(' ',e.first_name,NULLIF(e.other_name,''),e.last_name),
- 'email', COALESCE(e.email,''), 'phone', COALESCE(e.phone_no,''),
+ 'email', COALESCE(e.personal_email,''), 'phone', COALESCE(e.primary_phone_number,''),
  'tradeRole', w.trade_role, 'skillLevel', w.skill_level,
  'hourlyCostRate', w.hourly_cost_rate::text, 'hourlyChargeRate', w.hourly_charge_rate::text,
  'currencyId', w.currency_id, 'bayAssignment', w.bay_assignment,
