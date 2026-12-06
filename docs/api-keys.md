@@ -34,3 +34,6 @@ require a live tenant session, and enforce origin checks on mutations. Run the
 controller regression seam using `test/api_keys/run.sh`; it uses the same external
 JsonCpp and OpenSSL setup as `test/users/run.sh` and does not replace a PostgreSQL
 integration test.
+
+The account UI component regression test can be run after installing frontend
+dependencies with `node test/api_keys/component_test.mjs` from the repository root.
