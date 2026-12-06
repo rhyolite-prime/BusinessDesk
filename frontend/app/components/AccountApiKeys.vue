@@ -13,6 +13,11 @@ const modalOpen = ref(false)
 const dialog = ref<HTMLDialogElement | null>(null)
 const createButton = ref<HTMLButtonElement | null>(null)
 const credentials = ref<HTMLElement | null>(null)
+const revokeDialog = ref<HTMLDialogElement | null>(null)
+const revokeTarget = ref<Key | null>(null)
+const revokeError = ref('')
+const keysHeading = ref<HTMLElement | null>(null)
+let revokeButton: HTMLButtonElement | null = null
 
 async function openModal() {
   if (busy.value || created.value) return
@@ -62,14 +67,40 @@ async function generate() {
   credentials.value?.focus({ preventScroll: true })
   credentials.value?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
 }
-async function revoke(key: Key) {
-  if (busy.value || !window.confirm(`Revoke "${key.label || key.clientId}"? This cannot be undone.`)) return
-  busy.value = true; error.value = ''
+async function promptRevoke(key: Key, event: MouseEvent) {
+  if (busy.value || revokeTarget.value) return
+  revokeButton = event.currentTarget as HTMLButtonElement
+  revokeError.value = ''
+  revokeTarget.value = key
+  await nextTick()
+  revokeDialog.value?.showModal()
+}
+function closeRevokeDialog(revoked = false) {
+  if (busy.value) return
+  revokeDialog.value?.close()
+  revokeTarget.value = null
+  revokeError.value = ''
+  nextTick(() => {
+    if (!revoked && revokeButton?.isConnected) revokeButton.focus()
+    else keysHeading.value?.focus()
+    revokeButton = null
+  })
+}
+function revokeBackdropClick(event: MouseEvent) {
+  if (event.target === revokeDialog.value) closeRevokeDialog()
+}
+async function confirmRevoke() {
+  const key = revokeTarget.value
+  if (busy.value || !key) return
+  busy.value = true; revokeError.value = ''; error.value = ''
   try {
     await $fetch(`/api/account/api-keys/${encodeURIComponent(key.id)}/revoke`, { method: 'POST' })
     key.isActive = false
-  } catch (e: any) { error.value = e?.data?.statusMessage || 'Could not revoke the key.' }
-  finally { busy.value = false }
+    busy.value = false
+    closeRevokeDialog(true)
+  } catch (e: any) {
+    revokeError.value = e?.data?.statusMessage || 'Could not revoke the key.'
+  } finally { busy.value = false }
 }
 async function copy(value: string, name: string) {
   try { await navigator.clipboard.writeText(value); copied.value = `${name} copied.` }
@@ -102,7 +133,7 @@ onMounted(load)
         <button type="button" class="text-xs font-semibold underline" @click="created = null">I have saved these credentials</button>
       </div>
       <div class="space-y-3">
-        <h4 class="font-semibold">Existing keys</h4>
+        <h4 ref="keysHeading" tabindex="-1" class="font-semibold">Existing keys</h4>
         <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
           <table class="w-full min-w-[800px] text-left text-sm">
             <caption class="sr-only">Existing API keys</caption>
@@ -117,7 +148,7 @@ onMounted(load)
                 <td class="max-w-xs break-words px-4 py-3 text-xs">{{ key.scopes.join(', ') || 'None' }}</td>
                 <td class="px-4 py-3 text-xs text-slate-500">{{ key.createdAt || 'Unknown' }}</td>
                 <td class="px-4 py-3 text-xs text-slate-500">{{ key.lastUsedAt || 'Never' }}</td>
-                <td class="px-4 py-3"><button v-if="key.isActive" type="button" :disabled="busy" :aria-label="`Revoke ${key.label || key.clientId}`" class="text-xs font-semibold text-rose-700 underline disabled:opacity-50" @click="revoke(key)">Revoke</button><span v-else class="text-xs text-slate-500">—</span></td>
+                <td class="px-4 py-3"><button v-if="key.isActive" type="button" :disabled="busy" :aria-label="`Revoke ${key.label || key.clientId}`" class="text-xs font-semibold text-rose-700 underline disabled:opacity-50" @click="promptRevoke(key, $event)">Revoke</button><span v-else class="text-xs text-slate-500">—</span></td>
               </tr>
             </tbody>
           </table>
@@ -140,6 +171,20 @@ onMounted(load)
         </fieldset>
         <div class="flex flex-wrap justify-end gap-3"><button type="button" :disabled="busy" class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold disabled:opacity-50 dark:border-slate-700" @click="closeModal()">Cancel</button><button type="submit" :disabled="busy || !groups.length" class="rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{{ busy ? 'Working…' : 'Generate API key' }}</button></div>
       </form>
+      </dialog>
+      <dialog v-if="revokeTarget" ref="revokeDialog" aria-labelledby="revoke-key-title" aria-describedby="revoke-key-description" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-[#15201e] dark:text-white" @cancel.prevent="closeRevokeDialog()" @click="revokeBackdropClick">
+        <div class="space-y-4 p-5 sm:p-6">
+          <div class="flex items-start justify-between gap-4">
+            <h4 id="revoke-key-title" class="text-lg font-semibold">Revoke API key?</h4>
+            <button type="button" :disabled="busy" aria-label="Close" class="rounded px-2 py-1 text-xl text-slate-500 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800" @click="closeRevokeDialog()">×</button>
+          </div>
+          <p id="revoke-key-description" class="break-words text-sm text-slate-600 dark:text-slate-300">Revoke <strong>{{ revokeTarget.label || revokeTarget.clientId }}</strong>? This action cannot be undone.</p>
+          <p v-if="revokeError" role="alert" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ revokeError }}</p>
+          <div class="flex flex-wrap justify-end gap-3">
+            <button type="button" autofocus :disabled="busy" class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold disabled:opacity-50 dark:border-slate-700" @click="closeRevokeDialog()">Cancel</button>
+            <button type="button" :disabled="busy" class="rounded-lg bg-rose-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-50" @click="confirmRevoke">{{ busy ? 'Revoking…' : 'Revoke key' }}</button>
+          </div>
+        </div>
       </dialog>
     </Teleport>
   </section>

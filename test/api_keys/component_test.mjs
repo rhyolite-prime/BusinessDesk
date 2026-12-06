@@ -10,14 +10,20 @@ const vue = require('vue')
 Object.assign(globalThis, { ref: vue.ref, nextTick: vue.nextTick, onMounted: vue.onMounted })
 let scrollOptions
 window.HTMLElement.prototype.scrollIntoView = function (options) { scrollOptions = options }
-let rejectCreate = false, pendingCreate
+let rejectCreate = false, pendingCreate, rejectRevoke = false, pendingRevoke
+const revokeCalls = []
 let counter = 0
 const group = { systemName: 'journals.manage', friendlyName: 'Journals', description: 'Manage journals', subPermissions: [{ systemName: 'journals.view', friendlyName: 'View journals', description: 'Read journals' }] }
 const existing = { id: 'old', label: 'Old key', clientId: 'old-client', scopes: ['journals.view'], isActive: true, createdAt: null, lastUsedAt: null }
 const key = { id: 'new', label: 'Integration', clientId: 'client', clientSecret: 'secret-once', scopes: ['journals.view'], isActive: true, createdAt: null, lastUsedAt: null }
 globalThis.$fetch = async (url, options) => {
   if (!options) return { keys: [existing], permissionGroups: [group] }
-  if (url.endsWith('/revoke')) return { revoked: true }
+  if (url.endsWith('/revoke')) {
+    revokeCalls.push(url)
+    if (pendingRevoke) await pendingRevoke
+    if (rejectRevoke) throw { data: { statusMessage: 'Revocation denied' } }
+    return { revoked: true }
+  }
   assert.deepEqual(options.body, { label: 'Integration', scopes: ['journals.view'] })
   if (rejectCreate) throw { data: { statusMessage: 'Creation denied' } }
   if (pendingCreate) await pendingCreate
@@ -85,9 +91,47 @@ assert.equal(button('Generate a key').disabled, true, 'one-time secret must be a
 click(button('I have saved these credentials')); await flush()
 assert.equal(button('Generate a key').disabled, false)
 assert.equal(document.querySelector('[aria-label="New API credentials"]'), null)
-window.confirm = () => true
-click(document.querySelector('button[aria-label="Revoke Old key"]')); await flush()
+window.confirm = () => { throw new Error('Native confirmation must not be used') }
+const revokeButton = document.querySelector('button[aria-label="Revoke Old key"]')
+click(revokeButton); await flush()
+dialog = document.querySelector('dialog')
+assert.ok(dialog?.open, 'revoke confirmation opens as a modal')
+assert.match(dialog.textContent, /Old key/)
+assert.match(dialog.textContent, /cannot be undone/)
+assert.equal(revokeCalls.length, 0, 'opening the dialog does not revoke')
+click(button('Cancel', dialog)); await flush()
+assert.equal(document.querySelector('dialog'), null)
+assert.equal(document.activeElement, revokeButton, 'cancel restores focus')
+assert.equal(revokeCalls.length, 0)
+click(revokeButton); await flush()
+dialog = document.querySelector('dialog')
+dialog.dispatchEvent(new window.Event('cancel', { cancelable: true })); await flush()
+assert.equal(document.querySelector('dialog'), null, 'Escape cancels revocation')
+click(revokeButton); await flush()
+dialog = document.querySelector('dialog'); click(dialog); await flush()
+assert.equal(document.querySelector('dialog'), null, 'backdrop cancels revocation')
+assert.equal(revokeCalls.length, 0)
+click(revokeButton); await flush()
+dialog = document.querySelector('dialog'); rejectRevoke = true
+click(button('Revoke key', dialog)); await flush()
+assert.equal(revokeCalls.length, 1)
+assert.match(dialog.querySelector('[role="alert"]').textContent, /Revocation denied/)
+assert.ok(dialog.open, 'failed revoke remains open for retry')
+assert.ok(document.querySelector('button[aria-label="Revoke Old key"]'), 'failure keeps key active')
+rejectRevoke = false
+let finishRevoke
+pendingRevoke = new Promise(resolve => { finishRevoke = resolve })
+click(button('Revoke key', dialog)); await flush()
+assert.equal(button('Cancel', dialog).disabled, true)
+assert.equal(button('Revoking…', dialog).disabled, true)
+dialog.dispatchEvent(new window.Event('cancel', { cancelable: true }))
+assert.ok(dialog.open, 'in-flight revoke cannot be dismissed')
+finishRevoke(); pendingRevoke = null; await flush()
+assert.equal(revokeCalls.length, 2)
+assert.equal(revokeCalls[1], '/api/account/api-keys/old/revoke')
+assert.equal(document.querySelector('dialog'), null)
 assert.match(document.querySelector('table').textContent, /Revoked/)
+assert.equal(document.activeElement.textContent.trim(), 'Existing keys', 'success moves focus to the list')
 window.matchMedia = () => ({ matches: true })
 click(button('Generate a key')); await flush()
 dialog = document.querySelector('dialog')
