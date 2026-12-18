@@ -17,7 +17,8 @@
     "pdfjs-dist": "^5.4.624",
     "pdfmake": "^0.2.20",
     "qrcode": "^1.5.4",
-    "vue": "^3.5.44"
+    "vue": "^3.5.44",
+    "ws": "^8.21.3"
   },
   "devDependencies": {
     "@nuxt/kit": "^4.6.1",
@@ -25,6 +26,7 @@
     "@types/node": "^26.6.5",
     "@types/pdfmake": "^0.2.12",
     "@types/qrcode": "^1.5.6",
+    "@types/ws": "^8.18.1",
     "happy-dom": "^20.14.6",
     "jszip": "^3.10.1",
     "tailwindcss": "^4.3.3",

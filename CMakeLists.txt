@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.12)
-project(BusinessDeskApi CXX)
+project(BusinessDeskApi LANGUAGES C CXX)
 
 # Custom file extension configuration
 if(NOT DEFINED DEFAULT_SOURCE_EXTENSION)
@@ -92,6 +92,13 @@ add_executable(${PROJECT_NAME} main.${DEFAULT_SOURCE_EXTENSION}
         domain_services/dm/DmWorkflows.cc
         domain_services/dm/DmEnterprise.cc
         domain_services/dm/DmService.cc
+        domain_services/reconciliation/XlsxReader.cc
+        domain_services/reconciliation/ReconciliationEngine.cc
+        domain_services/reconciliation/ReconciliationJobService.cc
+        external_deps/miniz/miniz.c
+        external_deps/miniz/miniz_tdef.c
+        external_deps/miniz/miniz_tinfl.c
+        external_deps/miniz/miniz_zip.c
 )
 
 # ##############################################################################
@@ -152,9 +159,19 @@ drogon_create_views(${PROJECT_NAME} ${CMAKE_CURRENT_SOURCE_DIR}/views
 # drogon_create_views(${PROJECT_NAME} ${CMAKE_CURRENT_SOURCE_DIR}/views
 #                     ${CMAKE_CURRENT_BINARY_DIR} TRUE CHANGE_ME)
 
+# miniz is vendored for XLSX zip decompression; keep third-party warnings out
+# of the application's warning-clean build.
+set_source_files_properties(
+        external_deps/miniz/miniz.c
+        external_deps/miniz/miniz_tdef.c
+        external_deps/miniz/miniz_tinfl.c
+        external_deps/miniz/miniz_zip.c
+        PROPERTIES COMPILE_OPTIONS "-w")
+
 target_include_directories(${PROJECT_NAME}
                            PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
-                                   ${CMAKE_CURRENT_SOURCE_DIR}/models)
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/models
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/external_deps/miniz)
 target_sources(${PROJECT_NAME}
                PRIVATE
                ${SRC_DIR}
