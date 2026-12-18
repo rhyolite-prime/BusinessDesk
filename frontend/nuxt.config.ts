@@ -36,7 +36,12 @@ export default defineNuxtConfig({
   future: { compatibilityVersion: 4 },
 
   // Server-only upstream URLs. Browser requests stay same-origin under /api.
+  nitro: {
+    experimental: { websocket: true },
+  },
+
   runtimeConfig: {
+    reconciliationApiBaseUrl: process.env.RECONCILIATION_API_BASE_URL || '',
     ledgerApiBaseUrl: process.env.LEDGER_API_BASE_URL || '',
     // Local development uses the C++ auth server; production must configure its origin.
     // NUXT_AUTH_API_BASE_URL remains the standard Nuxt runtime override.
