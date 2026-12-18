@@ -17,6 +17,10 @@ import {
   ShieldCheck,
   UploadCloud,
 } from '@lucide/vue'
+import DataPreview from '../../components/reconciliation/DataPreview.vue'
+import ExcelUpload from '../../components/reconciliation/ExcelUpload.vue'
+import FieldMapper from '../../components/reconciliation/FieldMapper.vue'
+import ReconciliationResults from '../../components/reconciliation/ReconciliationResults.vue'
 import { useJournals } from '../../features/ledger/useJournals'
 import { parseExcelFile } from '../../features/reconciliation/excel'
 import { matchRules, normalizedHeader } from '../../features/reconciliation/matching'
