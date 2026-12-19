@@ -52,9 +52,10 @@ Json::Value parseJson(const std::string &text) {
 }
 
 bool nonNegativeInteger(const Json::Value &value) {
-    if (!value.isNumeric() || value.isDouble()) return false;
+    // JsonCpp's isDouble() is true for intValue, uintValue and realValue.
+    // Check the actual type so integer counts are not rejected as doubles.
+    if (value.type() != Json::intValue && value.type() != Json::uintValue) return false;
     if (value.isInt64() && value.asInt64() < 0) return false;
-    if (value.isInt() && value.asInt() < 0) return false;
     return true;
 }
 
