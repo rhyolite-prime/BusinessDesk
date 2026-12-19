@@ -1,0 +1,27 @@
+#pragma once
+
+#include <drogon/drogon.h>
+#include <json/value.h>
+
+#include "dto/BaseApiResponse.h"
+#include "utils/AuditUtil.h"
+
+namespace business_desk::domain_services::reconciliation {
+
+/** Persistent, tenant- and owner-scoped reconciliation result snapshots. */
+class ReconciliationHistoryService {
+public:
+    static drogon::Task<dto::BaseApiResponse> save(
+        const utils::AuditIdentity &identity,
+        const std::string &activityName,
+        const Json::Value &result);
+    static drogon::Task<dto::BaseApiResponse> list(
+        const utils::AuditIdentity &identity,
+        int pageNo,
+        int pageSize);
+    static drogon::Task<dto::BaseApiResponse> get(
+        const utils::AuditIdentity &identity,
+        const std::string &historyId);
+};
+
+} // namespace business_desk::domain_services::reconciliation

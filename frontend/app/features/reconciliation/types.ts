@@ -104,6 +104,29 @@ export interface ReconciliationResult {
   truncated: boolean
 }
 
+export interface ReconciliationHistoryItem {
+  id: string
+  name: string
+  mode: ReconciliationMode
+  createdAt: string
+  summary: ReconciliationResult['summary']
+  /** Full snapshot is returned by the detail endpoint, not list endpoints. */
+  result?: ReconciliationResult
+}
+
+export interface ReconciliationHistoryPage {
+  items: ReconciliationHistoryItem[]
+  total: number
+  pageNo: number
+  pageSize: number
+  totalPages: number
+}
+
+export interface ReconciliationHistorySaveInput {
+  name: string
+  result: ReconciliationResult
+}
+
 export const journalFields = [
   'batchNumber',
   'batchDate',

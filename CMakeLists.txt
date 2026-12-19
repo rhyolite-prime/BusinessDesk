@@ -95,6 +95,7 @@ add_executable(${PROJECT_NAME} main.${DEFAULT_SOURCE_EXTENSION}
         domain_services/reconciliation/XlsxReader.cc
         domain_services/reconciliation/ReconciliationEngine.cc
         domain_services/reconciliation/ReconciliationJobService.cc
+        domain_services/reconciliation/ReconciliationHistoryService.cc
         external_deps/miniz/miniz.c
         external_deps/miniz/miniz_tdef.c
         external_deps/miniz/miniz_tinfl.c

@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Database,
   FileSpreadsheet,
+  History,
   Info,
   Link2,
   Loader2,
@@ -17,13 +18,13 @@ import {
   ShieldCheck,
   UploadCloud,
 } from '@lucide/vue'
-import DataPreview from '../../components/reconciliation/DataPreview.vue'
-import ExcelUpload from '../../components/reconciliation/ExcelUpload.vue'
-import FieldMapper from '../../components/reconciliation/FieldMapper.vue'
-import ReconciliationResults from '../../components/reconciliation/ReconciliationResults.vue'
-import { useJournals } from '../../features/ledger/useJournals'
-import { parseExcelFile } from '../../features/reconciliation/excel'
-import { matchRules, normalizedHeader } from '../../features/reconciliation/matching'
+import DataPreview from '../../../components/reconciliation/DataPreview.vue'
+import ExcelUpload from '../../../components/reconciliation/ExcelUpload.vue'
+import FieldMapper from '../../../components/reconciliation/FieldMapper.vue'
+import ReconciliationResults from '../../../components/reconciliation/ReconciliationResults.vue'
+import { useJournals } from '../../../features/ledger/useJournals'
+import { parseExcelFile } from '../../../features/reconciliation/excel'
+import { matchRules, normalizedHeader } from '../../../features/reconciliation/matching'
 import {
   emptyDataset,
   journalFields,
@@ -35,7 +36,7 @@ import {
   type ReconciliationJob,
   type ReconciliationMode,
   type ReconciliationResult,
-} from '../../features/reconciliation/types'
+} from '../../../features/reconciliation/types'
 
 definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'Reconciliation' })
@@ -377,7 +378,7 @@ function connectProgress(id: string) {
       if (message.type !== 'progress' || !message.job) return
       const update = message.job as ReconciliationJob
       if (update.status === 'completed' || update.status === 'failed') {
-        // Fetch the authoritative JSON payload over authenticated HTTP.
+        // Fetch the authoritative result over authenticated HTTP.
         jobId.value = update.jobId
         void fetchJob(update.jobId)
         return
@@ -469,9 +470,14 @@ onBeforeUnmount(closeProgress)
         <h1 class="mt-2 text-2xl font-semibold tracking-[-0.035em] text-slate-900 sm:text-[30px] dark:text-white">Reconciliation</h1>
         <p class="mt-2 max-w-2xl text-xs leading-5 text-slate-500 dark:text-slate-400">Compare two datasets, map the fields that matter, and review exactly which records match or need attention.</p>
       </div>
-      <button v-if="step > 0" type="button" class="inline-flex h-10 w-fit items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300" @click="resetWizard">
-        <RotateCcw :size="14" /> Start over
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <NuxtLink to="/ledger/reconciliation/history" class="inline-flex h-10 w-fit items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+          <History :size="14" /> History
+        </NuxtLink>
+        <button v-if="step > 0" type="button" class="inline-flex h-10 w-fit items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300" @click="resetWizard">
+          <RotateCcw :size="14" /> Start over
+        </button>
+      </div>
     </header>
 
     <div v-if="step > 0" class="flex items-center gap-0 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900/50" aria-label="Reconciliation progress">
@@ -669,7 +675,7 @@ onBeforeUnmount(closeProgress)
         </div>
       </section>
 
-      <!-- Step 4: structured differences and JSON payload. -->
+      <!-- Step 4: saved or new structured differences and matched records. -->
       <section v-else-if="step === 4 && result">
         <ReconciliationResults :result="result" />
         <div class="flex justify-end"><button type="button" class="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300" @click="resetWizard"><RotateCcw :size="14" /> New reconciliation</button></div>
