@@ -463,10 +463,7 @@ onBeforeUnmount(closeProgress)
         <NuxtLink to="/ledger" class="mb-4 inline-flex items-center gap-2 text-[11px] font-semibold text-slate-400 transition hover:text-brand-700 dark:hover:text-brand-300">
           <ArrowLeft :size="14" /> General Ledger
         </NuxtLink>
-        <div class="flex items-center gap-2">
-          <p class="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-700 dark:text-brand-300">Finance tools</p>
-          <span class="rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-[9px] font-semibold text-brand-700 dark:border-brand-900 dark:bg-brand-950/40 dark:text-brand-300">Guided workflow</span>
-        </div>
+         
         <h1 class="mt-2 text-2xl font-semibold tracking-[-0.035em] text-slate-900 sm:text-[30px] dark:text-white">Reconciliation</h1>
         <p class="mt-2 max-w-2xl text-xs leading-5 text-slate-500 dark:text-slate-400">Compare two datasets, map the fields that matter, and review exactly which records match or need attention.</p>
       </div>
@@ -535,9 +532,7 @@ onBeforeUnmount(closeProgress)
           </ul>
         </button>
       </div>
-      <div class="mx-auto mt-7 flex max-w-2xl items-start gap-2.5 rounded-xl border border-slate-200 bg-white/70 px-4 py-3 text-[10px] leading-5 text-slate-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
-        <ShieldCheck :size="15" class="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" /> Files are sent only when you start the job. Progress is streamed securely and the final differences are returned as JSON.
-      </div>
+       
     </section>
 
     <template v-else>
