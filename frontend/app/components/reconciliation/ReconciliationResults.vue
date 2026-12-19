@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import { CheckCircle2, Copy, Download, FileJson, GitCompareArrows, Inbox, Link2 } from '@lucide/vue'
+import { CheckCircle2, GitCompareArrows, Inbox, Link2, Save } from '@lucide/vue'
+import ReconciliationHistorySaveModal from './ReconciliationHistorySaveModal.vue'
 import type { ReconciliationRecordPayload, ReconciliationResult } from '../../features/reconciliation/types'
 
-const props = defineProps<{ result: ReconciliationResult }>()
-const tab = ref<'differences' | 'matches' | 'json'>('differences')
-const copied = ref(false)
+const props = withDefaults(defineProps<{
+  result: ReconciliationResult
+  activityName?: string
+  allowSave?: boolean
+}>(), { activityName: '', allowSave: true })
+const emit = defineEmits<{ saved: [] }>()
+const tab = ref<'differences' | 'matches'>('differences')
+const showSaveModal = ref(false)
+const saveComplete = ref(false)
 
 const summaryCards = computed(() => [
   { label: 'Matched records', value: props.result.summary.matched, tone: 'emerald', icon: Link2 },
@@ -26,20 +33,10 @@ function differenceValues(record: ReconciliationRecordPayload | undefined) {
   return Object.entries(values).filter(([, value]) => value !== '').slice(0, 5)
 }
 
-async function copyJson() {
-  await navigator.clipboard.writeText(JSON.stringify(props.result, null, 2))
-  copied.value = true
-  window.setTimeout(() => { copied.value = false }, 1800)
-}
-
-function downloadJson() {
-  const blob = new Blob([JSON.stringify(props.result, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `reconciliation-${props.result.jobId}.json`
-  anchor.click()
-  URL.revokeObjectURL(url)
+function onSaved() {
+  showSaveModal.value = false
+  saveComplete.value = true
+  emit('saved')
 }
 </script>
 
@@ -52,20 +49,18 @@ function downloadJson() {
             <CheckCircle2 :size="23" />
           </span>
           <div>
-            <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-400">Reconciliation complete</p>
-            <h2 class="mt-1 text-lg font-semibold tracking-tight text-slate-900 dark:text-white">Your differences are ready</h2>
+            <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-400">{{ activityName ? 'Saved reconciliation activity' : 'Reconciliation complete' }}</p>
+            <h2 class="mt-1 text-lg font-semibold tracking-tight text-slate-900 dark:text-white">{{ activityName || 'Your differences are ready' }}</h2>
             <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
               {{ result.summary.leftRecords.toLocaleString() }} records in A · {{ result.summary.rightRecords.toLocaleString() }} records in B · {{ result.pairs.length }} comparison {{ result.pairs.length === 1 ? 'rule' : 'rules' }}
             </p>
           </div>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" class="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[10px] font-semibold text-slate-600 shadow-sm transition hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" @click="copyJson">
-            <Copy :size="13" /> {{ copied ? 'Copied' : 'Copy JSON' }}
+        <div class="flex flex-wrap items-center gap-2">
+          <button v-if="allowSave" type="button" class="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-700 px-3.5 text-[10px] font-semibold text-white shadow-sm transition hover:bg-brand-800" @click="showSaveModal = true">
+            <Save :size="13" /> Save
           </button>
-          <button type="button" class="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-700 px-3.5 text-[10px] font-semibold text-white shadow-sm transition hover:bg-brand-800" @click="downloadJson">
-            <Download :size="13" /> Download JSON
-          </button>
+          <NuxtLink v-if="saveComplete" to="/ledger/reconciliation/history" class="text-[10px] font-semibold text-brand-700 hover:underline dark:text-brand-300">View reconciliation history</NuxtLink>
         </div>
       </div>
     </section>
@@ -83,11 +78,11 @@ function downloadJson() {
     <section class="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/50">
       <div class="flex flex-col justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:flex-row sm:items-center dark:border-slate-800">
         <div class="flex gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800" role="tablist" aria-label="Reconciliation result views">
-          <button v-for="item in ([{ id: 'differences', label: 'Differences' }, { id: 'matches', label: 'Matched' }, { id: 'json', label: 'JSON payload' }] as const)" :key="item.id" type="button" role="tab" :aria-selected="tab === item.id" class="rounded-md px-3 py-1.5 text-[10px] font-semibold transition" :class="tab === item.id ? 'bg-white text-brand-700 shadow-sm dark:bg-slate-700 dark:text-brand-300' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'" @click="tab = item.id">
+          <button v-for="item in ([{ id: 'differences', label: 'Differences' }, { id: 'matches', label: 'Matched' }] as const)" :key="item.id" type="button" role="tab" :aria-selected="tab === item.id" class="rounded-md px-3 py-1.5 text-[10px] font-semibold transition" :class="tab === item.id ? 'bg-white text-brand-700 shadow-sm dark:bg-slate-700 dark:text-brand-300' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'" @click="tab = item.id">
             {{ item.label }}
           </button>
         </div>
-        <p class="text-[10px] text-slate-400">{{ tab === 'differences' ? `${result.differences.length} difference rows` : tab === 'matches' ? `${result.matches.length} one-to-one matches` : 'Structured API response' }}</p>
+        <p class="text-[10px] text-slate-400">{{ tab === 'differences' ? `${result.differences.length} difference rows` : `${result.matches.length} one-to-one matches` }}</p>
       </div>
 
       <div v-if="tab === 'differences'" class="overflow-x-auto">
@@ -105,7 +100,7 @@ function downloadJson() {
         <div v-else class="flex flex-col items-center px-5 py-12 text-center"><CheckCircle2 :size="25" class="text-emerald-500" /><p class="mt-3 text-xs font-semibold text-slate-700 dark:text-slate-200">No unmatched records</p><p class="mt-1 text-[10px] text-slate-400">Every record found a one-to-one match.</p></div>
       </div>
 
-      <div v-else-if="tab === 'matches'" class="overflow-x-auto">
+      <div v-else class="overflow-x-auto">
         <table v-if="result.matches.length" class="w-full min-w-[560px] text-left">
           <thead class="bg-slate-50 dark:bg-slate-800/70"><tr><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Dataset A row</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Dataset B row</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Match score</th></tr></thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800"><tr v-for="match in result.matches" :key="`${match.leftRow}-${match.rightRow}`"><td class="px-4 py-3 text-[10px] font-medium text-slate-700 dark:text-slate-200">Row {{ match.leftRow }}</td><td class="px-4 py-3 text-[10px] font-medium text-slate-700 dark:text-slate-200">Row {{ match.rightRow }}</td><td class="px-4 py-3"><span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"><Link2 :size="11" />{{ match.score }}%</span></td></tr></tbody>
@@ -113,10 +108,14 @@ function downloadJson() {
         <div v-else class="px-5 py-10 text-center text-[11px] text-slate-400">No one-to-one matches were found.</div>
       </div>
 
-      <div v-else class="relative bg-slate-950 p-4 dark:bg-black/30">
-        <pre class="max-h-[480px] overflow-auto text-[10px] leading-5 text-emerald-100">{{ JSON.stringify(result, null, 2) }}</pre>
-      </div>
-      <p v-if="result.truncated" class="border-t border-amber-100 bg-amber-50 px-4 py-2 text-[10px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">The payload was capped at 5,000 difference rows. Summary counts include every record.</p>
+      <p v-if="result.truncated" class="border-t border-amber-100 bg-amber-50 px-4 py-2 text-[10px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">Difference and match rows were capped at 5,000. Summary counts include every record.</p>
     </section>
+
+    <ReconciliationHistorySaveModal
+      v-if="showSaveModal"
+      :result="result"
+      @cancel="showSaveModal = false"
+      @saved="onSaved"
+    />
   </div>
 </template>

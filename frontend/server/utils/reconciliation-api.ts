@@ -16,7 +16,7 @@ interface Envelope<T> {
 interface RequestOptions {
   method?: 'GET' | 'POST'
   query?: Record<string, unknown>
-  body?: FormData
+  body?: FormData | Record<string, unknown>
   timeout?: number
 }
 

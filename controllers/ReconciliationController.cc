@@ -5,12 +5,14 @@
 #include <set>
 
 #include "domain_services/reconciliation/ReconciliationJobService.h"
+#include "domain_services/reconciliation/ReconciliationHistoryService.h"
 #include "domain_services/reconciliation/XlsxReader.h"
 #include "utils/AuditUtil.h"
 
 namespace {
 
 using business_desk::domain_services::reconciliation::ReconciliationJobService;
+using business_desk::domain_services::reconciliation::ReconciliationHistoryService;
 using business_desk::utils::AuditIdentity;
 
 drogon::HttpResponsePtr jsonResponse(const Json::Value &body, drogon::HttpStatusCode status = drogon::k200OK) {
@@ -33,6 +35,29 @@ drogon::HttpResponsePtr successResponse(const Json::Value &result, drogon::HttpS
     body["success"] = true;
     body["result"] = result;
     return jsonResponse(body, status);
+}
+
+drogon::HttpResponsePtr historyResponse(const business_desk::dto::BaseApiResponse &result,
+    drogon::HttpStatusCode successStatus = drogon::k200OK) {
+    if (result.success) return successResponse(result.result, successStatus);
+    const auto code = result.error["code"].asString();
+    const auto status = code == "validation_error" ? drogon::k400BadRequest
+        : code == "unauthorized" ? drogon::k401Unauthorized
+        : code == "not_found" ? drogon::k404NotFound
+        : code == "conflict" ? drogon::k409Conflict : drogon::k503ServiceUnavailable;
+    return errorResponse(status, code, result.error["message"].asString());
+}
+
+bool pageParameter(const drogon::HttpRequestPtr &req, const std::string &name, int fallback, int &value) {
+    const auto raw = req->getParameter(name);
+    if (raw.empty()) { value = fallback; return true; }
+    try {
+        size_t end = 0;
+        const auto parsed = std::stoi(raw, &end);
+        if (end != raw.size() || parsed < 1) return false;
+        value = parsed;
+        return true;
+    } catch (...) { return false; }
 }
 
 bool validUuid(const std::string &value) {
@@ -178,4 +203,28 @@ drogon::Task<drogon::HttpResponsePtr> ReconciliationController::journalPreview(d
     const auto code = response.error["code"].asString();
     co_return errorResponse(code == "validation_error" ? drogon::k400BadRequest : drogon::k503ServiceUnavailable,
         code, response.error["message"].asString());
+}
+
+drogon::Task<drogon::HttpResponsePtr> ReconciliationController::saveHistory(drogon::HttpRequestPtr req) {
+    const auto identity = business_desk::utils::extractAuditIdentity(req);
+    const auto body = req->getJsonObject();
+    if (!body || !body->isObject() || !(*body)["name"].isString())
+        co_return errorResponse(drogon::k400BadRequest, "validation_error", "A reconciliation activity name and result are required.");
+    auto response = co_await ReconciliationHistoryService::save(identity, (*body)["name"].asString(), (*body)["result"]);
+    co_return historyResponse(response, drogon::k201Created);
+}
+
+drogon::Task<drogon::HttpResponsePtr> ReconciliationController::listHistory(drogon::HttpRequestPtr req) {
+    int pageNo = 1, pageSize = 20;
+    if (!pageParameter(req, "pageNo", 1, pageNo) || !pageParameter(req, "pageSize", 20, pageSize))
+        co_return errorResponse(drogon::k400BadRequest, "validation_error", "pageNo and pageSize must be positive integers.");
+    const auto identity = business_desk::utils::extractAuditIdentity(req);
+    auto response = co_await ReconciliationHistoryService::list(identity, pageNo, pageSize);
+    co_return historyResponse(response);
+}
+
+drogon::Task<drogon::HttpResponsePtr> ReconciliationController::getHistory(drogon::HttpRequestPtr req, std::string id) {
+    const auto identity = business_desk::utils::extractAuditIdentity(req);
+    auto response = co_await ReconciliationHistoryService::get(identity, id);
+    co_return historyResponse(response);
 }
