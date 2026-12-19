@@ -69,8 +69,14 @@ const ledgerGroups: NavigationGroup[] = [
         ],
       },
       { label: 'Budget', to: '/ledger/budgets', icon: 'scale' },
-      { label: 'Reconciliation', to: '/ledger/reconciliation', icon: 'arrow-path' },
-      { label: 'Reconciliation History', to: '/ledger/reconciliation/history', icon: 'clock' },
+      {
+        label: 'Reconciliation',
+        icon: 'arrow-path',
+        children: [
+          { label: 'Reconciliation', to: '/ledger/reconciliation', icon: 'arrow-path' },
+          { label: 'Reconciliation History', to: '/ledger/reconciliation/history', icon: 'clock' },
+        ],
+      },
       {
         label: 'Journal',
         icon: 'document-text',

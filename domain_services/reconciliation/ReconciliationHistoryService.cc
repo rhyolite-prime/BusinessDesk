@@ -202,12 +202,15 @@ drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::list(
             "WHERE tenant_id=$1::uuid AND created_by_user_id=$2::uuid",
             identity.tenantId, identity.userId);
         const auto total = countRows.empty() ? Json::UInt64(0) : countRows.front()["count"].as<Json::UInt64>();
-        const auto offset = static_cast<int64_t>(pageNo - 1) * pageSize;
+        // PostgreSQL infers LIMIT/OFFSET parameters as int8. Drogon binds
+        // integers at their C++ width, so both values must be int64_t here.
+        const int64_t limit = pageSize;
+        const int64_t offset = static_cast<int64_t>(pageNo - 1) * limit;
         const auto rows = co_await db->execSqlCoro(
             std::string("SELECT id,activity_name,mode,summary::text AS summary,") + timestampProjection() +
             " FROM gl_reconciliation_history WHERE tenant_id=$1::uuid AND created_by_user_id=$2::uuid "
-            "ORDER BY created_at DESC,id DESC LIMIT $3 OFFSET $4",
-            identity.tenantId, identity.userId, pageSize, offset);
+            "ORDER BY created_at DESC,id DESC LIMIT $3::bigint OFFSET $4::bigint",
+            identity.tenantId, identity.userId, limit, offset);
 
         Json::Value items = Json::arrayValue;
         for (const auto &row : rows) items.append(historyJson(row));
