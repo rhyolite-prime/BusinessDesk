@@ -471,11 +471,8 @@ onUnmounted(() => {
       >
         Refresh
       </button>
-      <p class="max-w-xl text-xs text-slate-400">
-        Amounts retain up to six decimals. Draft budgets can be submitted for
-        approval; tenant administrators review submitted budgets. Approved
-        schedules can be closed.
-      </p>
+       
+      
     </section>
     <p
       v-if="workflowError"
@@ -856,29 +853,7 @@ onUnmounted(() => {
                     Apply prior year
                   </button>
                 </div>
-                <p class="text-[11px] leading-5 text-slate-500">
-                  Applies the percentage to the selected Budget or Revised amount
-                  from the same month in the prior calendar year. The source must
-                  be approved or closed, match the GL account, cost center and
-                  organizational-unit scope, and have exactly one detail per
-                  target month. New budgets have no organizational-unit
-                  assignment, so their source must also be unassigned. This fills
-                  the selected amount column; save the budget separately.
-                </p>
-                <p
-                  v-if="copyError"
-                  role="alert"
-                  class="rounded-lg bg-rose-50 p-3 text-xs text-rose-700"
-                >
-                  {{ copyError }}
-                </p>
-                <p
-                  v-else-if="copyNotice"
-                  role="status"
-                  class="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800"
-                >
-                  {{ copyNotice }}
-                </p>
+                 
               </section>
               <p v-if="!periodRows.length" class="text-xs text-rose-600">
                 Choose a valid range of 1–60 months.
