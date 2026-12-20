@@ -80,8 +80,30 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
   std::string reason=input.get("reason","").asString();
   if(op=="reject"&&(reason.size()>1000||reason.find_first_not_of(" \t\r\n")==std::string::npos))co_return fail("validation_error","A rejection reason between 1 and 1000 characters is required.");
   if(op=="approve"||op=="reject"||op=="close"){
-   auto actor=co_await db->execSqlCoro("SELECT u.is_tenant_admin_user FROM tenants t JOIN users u ON u.tenant_id=t.id WHERE t.id=$1 AND t.is_deleted=false AND t.is_active=true AND u.id=$2 AND u.is_deleted=false AND u.is_active=true AND u.is_locked_out=false AND u.is_host_admin_user=false FOR SHARE OF t,u",who.tenantId,who.userId);
-   if(actor.empty()||!actor[0]["is_tenant_admin_user"].as<bool>())co_return fail("forbidden","A live tenant administrator must process budget approvals.");
+   // Tenant administrators may be provisioned either through the legacy user
+   // flag or by assigning the full Tenant administrator role. A budget-only
+   // role is intentionally insufficient for this workflow.
+   auto actor=co_await db->execSqlCoro(R"SQL(
+    SELECT (u.is_tenant_admin_user OR EXISTS (
+      SELECT 1 FROM roles r
+      WHERE r.tenant_id=u.tenant_id
+        AND r.permissions @> '["user_management.manage"]'::jsonb
+        AND r.id::text IN (
+          SELECT jsonb_array_elements_text(COALESCE(u.roles::jsonb, '[]'::jsonb))
+          UNION
+          SELECT jsonb_array_elements_text(COALESCE(g.roles::jsonb, '[]'::jsonb))
+          FROM user_groups g
+          WHERE g.tenant_id=u.tenant_id
+            AND g.id::text IN (SELECT jsonb_array_elements_text(COALESCE(u.user_groups::jsonb, '[]'::jsonb)))
+        )
+    )) AS is_tenant_admin
+    FROM tenants t JOIN users u ON u.tenant_id=t.id
+    WHERE t.id=$1 AND t.is_deleted=false AND t.is_active=true
+      AND u.id=$2 AND u.is_deleted=false AND u.is_active=true
+      AND u.is_locked_out=false AND u.is_host_admin_user=false
+    FOR SHARE OF t,u
+   )SQL",who.tenantId,who.userId);
+   if(actor.empty()||!actor[0]["is_tenant_admin"].as<bool>())co_return fail("forbidden","A live tenant administrator must process budget approvals.");
    if(op=="approve"&&current["createdByUserId"].asString()==who.userId)co_return fail("forbidden","The budget preparer cannot approve their own budget.");
   }
   co_await db->execSqlCoro("UPDATE gl_budgets SET status=$4,last_modified_at=now(),last_modified_by_user_id=$5 WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND is_deleted=false",who.tenantId,unit,id,next,who.userId);
