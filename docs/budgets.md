@@ -4,13 +4,17 @@
 
 The `/ledger/budgets` page uses persisted `gl_budgets` and `gl_budget_details`,
 not local/demo state. Apply **`database/migrations/011_budgets.sql` after the prior
-migrations**, including `007_cost_centers.sql`, and `database/migrations/048_budget_approval.sql`, then rebuild/restart both apps.
+migrations**, including `007_cost_centers.sql`, plus
+`database/migrations/048_budget_approval.sql` and
+`database/migrations/049_budgets_cost_center.sql`, then rebuild/restart both apps.
 Use the existing ledger/auth upstream configuration; browser calls are relative.
 
 Migration 011 adds soft-delete/modification/deletion audit columns to monthly
 details, a live period unique index, a live header unique index and a tenant-scoped
-cost-center foreign key. The header key is account + organizational unit + cost
-center + exact begin/end dates within the tenant/accounting unit. Null dimensions
+cost-center foreign key. Migration 049 renames the header's
+`organization_unit_name` to `cost_center_name` and drops `organization_unit_id`:
+budgets are cost-center scoped only. The header key is account + cost center +
+exact begin/end dates within the tenant/accounting unit. Null dimensions
 compare equal. Legacy live duplicates fail migration transactionally: resolve
 explicitly; no history is silently deleted or merged. Overlapping, nonidentical
 ranges remain allowed; prior-year source selection rejects ambiguity.
@@ -35,12 +39,13 @@ with your database connection configured locally (do not commit credentials):
 ```sh
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
   -f database/migrations/011_budgets.sql \
-  -f database/migrations/048_budget_approval.sql
+  -f database/migrations/048_budget_approval.sql \
+  -f database/migrations/049_budgets_cost_center.sql
 ```
 
 Prior migrations, including the cost-center catalog, must already exist. Do not
 rerun migration 001 on an existing database. If migration 011 was already applied,
-do not rerun it; apply only 048. If either migration fails, its transaction rolls
+do not rerun it; apply only 048 and 049. If a migration fails, its transaction rolls
 back all changes; resolve the reported issue and apply the missing migration.
 Do not add only `is_deleted`, remove the soft-delete predicate, or reset tables:
 those workarounds omit required auditing/uniqueness or lose data.
@@ -55,9 +60,9 @@ migration works without restarting. A backend/frontend rebuild is needed only
 to deploy this diagnostic patch itself.
 
 Verification covers CRUD operations before migration 011, workflow readiness before
-migration 048, successful CRUD and approval transitions after upgrade in the same
-process, missing audit columns/indexes and BFF/browser rendering of the upgrade
-instruction. No deployment against your remote/local
+migrations 048 and 049, successful CRUD and approval transitions after upgrade in
+the same process, missing audit columns/indexes and header columns, and
+BFF/browser rendering of the upgrade instruction. No deployment against your remote/local
 backend database is performed by the repository tests.
 
 ## Authenticated API
@@ -95,7 +100,6 @@ database/commit failure=503. Query/body scope mismatches are rejected.
   "accountingUnitId": "30000000-0000-4000-8000-000000000001",
   "accountId": "50000000-0000-4000-8000-000000000001",
   "costCenterId": null,
-  "organizationUnitId": null,
   "beginDate": "2026-01-01",
   "endDate": "2026-02-01",
   "details": [
@@ -116,14 +120,13 @@ history before attempting that rollback.
   verified server-derived snapshot; account number comes from the live GL.
 - Optional `costCenterId` must be live and in this tenant. Cost centers are
   tenant-wide, not unit-owned. Null, empty string or Guid.Empty clears it.
-  Existing cost-center CRUD already protects live budget references.
-- There is **no organizational-unit catalog in the database**. New assignments
-  are rejected rather than storing demo UUIDs. Create accepts omitted/null/empty
-  organizational unit. Update preserves existing legacy ID/name when omitted,
-  or explicitly clears both on null/empty/Guid.Empty. Even supplying an existing
-  nonnull ID is rejected: this endpoint cannot validate organizational catalog
-  membership. Names are never client-editable. Copying creates an unassigned
-  draft, not a new fake/legacy organizational assignment.
+  Existing cost-center CRUD already protects live budget references. The header
+  stores a server-derived `cost_center_name` snapshot written from the live
+  catalog on every create/update (cleared with the cost center); reads prefer the
+  live catalog name and fall back to the stored snapshot if the catalog entry is
+  unavailable. `costCenterName` is never client-editable. There is no
+  organizational-unit dimension: `organizationUnitId` was dropped by migration
+  049 and any such request field is rejected as unexpected.
 - Dates are monthly bounds `YYYY-MM-01`, not arbitrary daily bounds. Both bound
   months are included; years 1900–2999; 1–60 periods. A supplied `details` array
   must contain exactly one entry for every month, no duplicates/extras/gaps.
@@ -165,11 +168,10 @@ individual period entry and approved/closed prior-year copying with a percentage
 To apply prior-year amounts, choose the target GL account, cost center, begin/end
 months, percentage and Budget/Revised allocation target, then click **Apply prior
 year**. It copies the same month from the previous calendar year. A source must be
-approved or closed and match the account, cost center and organizational-unit
-scope in the selected accounting unit; each target month must have exactly one
-source detail. New budgets have no organizational-unit assignment, so the source
-must also be unassigned. Draft/submitted budgets are ineligible; use the approval
-workflow above to approve a source schedule. Missing and overlapping source months
+approved or closed and match the account and cost center in the selected
+accounting unit; each target month must have exactly one source detail.
+Draft/submitted budgets are ineligible; use the approval workflow above to
+approve a source schedule. Missing and overlapping source months
 are reported explicitly; reduce overlapping schedules or adjust the target
 months/dimensions. Loading, mutation errors, cancellation, mobile scrolling and
 readonly states are handled; no fake records or lookup fallbacks remain.

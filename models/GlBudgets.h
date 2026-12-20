@@ -57,10 +57,9 @@ class GlBudgets
         static const std::string _tenant_id;
         static const std::string _accounting_unit_id;
         static const std::string _account_id;
-        static const std::string _organization_unit_id;
         static const std::string _cost_center_id;
         static const std::string _account_name;
-        static const std::string _organization_unit_name;
+        static const std::string _cost_center_name;
         static const std::string _begin_date;
         static const std::string _end_date;
         static const std::string _status;
@@ -163,16 +162,6 @@ class GlBudgets
     void setAccountId(const std::string &pAccountId) noexcept;
     void setAccountId(std::string &&pAccountId) noexcept;
 
-    /**  For column organization_unit_id  */
-    ///Get the value of the column organization_unit_id, returns the default value if the column is null
-    const std::string &getValueOfOrganizationUnitId() const noexcept;
-    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<std::string> &getOrganizationUnitId() const noexcept;
-    ///Set the value of the column organization_unit_id
-    void setOrganizationUnitId(const std::string &pOrganizationUnitId) noexcept;
-    void setOrganizationUnitId(std::string &&pOrganizationUnitId) noexcept;
-    void setOrganizationUnitIdToNull() noexcept;
-
     /**  For column cost_center_id  */
     ///Get the value of the column cost_center_id, returns the default value if the column is null
     const std::string &getValueOfCostCenterId() const noexcept;
@@ -193,15 +182,15 @@ class GlBudgets
     void setAccountName(std::string &&pAccountName) noexcept;
     void setAccountNameToNull() noexcept;
 
-    /**  For column organization_unit_name  */
-    ///Get the value of the column organization_unit_name, returns the default value if the column is null
-    const std::string &getValueOfOrganizationUnitName() const noexcept;
+    /**  For column cost_center_name  */
+    ///Get the value of the column cost_center_name, returns the default value if the column is null
+    const std::string &getValueOfCostCenterName() const noexcept;
     ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<std::string> &getOrganizationUnitName() const noexcept;
-    ///Set the value of the column organization_unit_name
-    void setOrganizationUnitName(const std::string &pOrganizationUnitName) noexcept;
-    void setOrganizationUnitName(std::string &&pOrganizationUnitName) noexcept;
-    void setOrganizationUnitNameToNull() noexcept;
+    const std::shared_ptr<std::string> &getCostCenterName() const noexcept;
+    ///Set the value of the column cost_center_name
+    void setCostCenterName(const std::string &pCostCenterName) noexcept;
+    void setCostCenterName(std::string &&pCostCenterName) noexcept;
+    void setCostCenterNameToNull() noexcept;
 
     /**  For column begin_date  */
     ///Get the value of the column begin_date, returns the default value if the column is null
@@ -294,7 +283,7 @@ class GlBudgets
 
 
 
-    static size_t getColumnNumber() noexcept {  return 18;  }
+    static size_t getColumnNumber() noexcept {  return 17;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -341,10 +330,9 @@ class GlBudgets
     std::shared_ptr<std::string> tenantId_;
     std::shared_ptr<std::string> accountingUnitId_;
     std::shared_ptr<std::string> accountId_;
-    std::shared_ptr<std::string> organizationUnitId_;
     std::shared_ptr<std::string> costCenterId_;
     std::shared_ptr<std::string> accountName_;
-    std::shared_ptr<std::string> organizationUnitName_;
+    std::shared_ptr<std::string> costCenterName_;
     std::shared_ptr<::trantor::Date> beginDate_;
     std::shared_ptr<::trantor::Date> endDate_;
     std::shared_ptr<std::string> status_;
@@ -367,7 +355,7 @@ class GlBudgets
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[18]={ false };
+    bool dirtyFlag_[17]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -419,35 +407,29 @@ class GlBudgets
 
         if(dirtyFlag_[4])
         {
-            sql += "organization_unit_id,";
+            sql += "cost_center_id,";
             ++parametersCount;
         }
 
         if(dirtyFlag_[5])
         {
-            sql += "cost_center_id,";
+            sql += "account_name,";
             ++parametersCount;
         }
 
         if(dirtyFlag_[6])
         {
-            sql += "account_name,";
+            sql += "cost_center_name,";
             ++parametersCount;
         }
 
         if(dirtyFlag_[7])
         {
-            sql += "organization_unit_name,";
-            ++parametersCount;
-        }
-
-        if(dirtyFlag_[8])
-        {
             sql += "begin_date,";
             ++parametersCount;
         }
 
-        if(dirtyFlag_[9])
+        if(dirtyFlag_[8])
         {
             sql += "end_date,";
             ++parametersCount;
@@ -455,31 +437,31 @@ class GlBudgets
         sql += "status,";
         ++parametersCount;
 
-        if(!dirtyFlag_[10])
+        if(!dirtyFlag_[9])
         {
             needSelection=true;
         }
         sql += "created_at,";
         ++parametersCount;
 
-        if(!dirtyFlag_[11])
+        if(!dirtyFlag_[10])
         {
             needSelection=true;
         }
 
-        if(dirtyFlag_[12])
+        if(dirtyFlag_[11])
         {
             sql += "created_by_user_id,";
             ++parametersCount;
         }
 
-        if(dirtyFlag_[13])
+        if(dirtyFlag_[12])
         {
             sql += "last_modified_at,";
             ++parametersCount;
         }
 
-        if(dirtyFlag_[14])
+        if(dirtyFlag_[13])
         {
             sql += "last_modified_by_user_id,";
             ++parametersCount;
@@ -487,18 +469,18 @@ class GlBudgets
         sql += "is_deleted,";
         ++parametersCount;
 
-        if(!dirtyFlag_[15])
+        if(!dirtyFlag_[14])
         {
             needSelection=true;
         }
 
-        if(dirtyFlag_[16])
+        if(dirtyFlag_[15])
         {
             sql += "deleted_at,";
             ++parametersCount;
         }
 
-        if(dirtyFlag_[17])
+        if(dirtyFlag_[16])
         {
             sql += "deleted_by_user_id,";
             ++parametersCount;
@@ -602,6 +584,11 @@ class GlBudgets
 
         }
 
+        else
+        {
+            sql +="default,";
+        }
+
         if(dirtyFlag_[10])
         {
 
@@ -621,11 +608,6 @@ class GlBudgets
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
             sql.append(placeholderStr, n);
 
-        }
-
-        else
-        {
-            sql +="default,";
         }
 
         if(dirtyFlag_[12])
@@ -652,6 +634,11 @@ class GlBudgets
 
         }
 
+        else
+        {
+            sql +="default,";
+        }
+
         if(dirtyFlag_[15])
         {
 
@@ -660,20 +647,7 @@ class GlBudgets
 
         }
 
-        else
-        {
-            sql +="default,";
-        }
-
         if(dirtyFlag_[16])
-        {
-
-            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
-            sql.append(placeholderStr, n);
-
-        }
-
-        if(dirtyFlag_[17])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);

@@ -35,11 +35,11 @@ const upstream=http.createServer(async(req,res)=>{
  }
  if(req.method==='GET')return id?(row?send(200,row):send(404,null)):send(200,{data:rows.filter(r=>r.accountingUnitId===u),totalCount:rows.filter(r=>r.accountingUnitId===u).length})
  if(req.method==='DELETE'){if(!row)return send(404,null);if(used||row.status!=='draft')return send(409,null,{code:'conflict'});rows=rows.filter(r=>r!==row);return send(200,{id,isDeleted:true})}
- if(!body||body.accountingUnitId!==u||Object.keys(body).some(k=>!['accountingUnitId','accountId','costCenterId','organizationUnitId','beginDate','endDate','details','status'].includes(k)))return send(400,null,{code:'validation_error',message:'PRIVATE field error'})
+ if(!body||body.accountingUnitId!==u||Object.keys(body).some(k=>!['accountingUnitId','accountId','costCenterId','beginDate','endDate','details','status'].includes(k)))return send(400,null,{code:'validation_error',message:'PRIVATE field error'})
  if(req.method==='PUT'&&!row)return send(404,null)
  if(row&&(used||row.status!=='draft'))return send(409,null,{code:'conflict'})
  if(body.details?.some(d=>typeof d.budgetAmount!=='string'||typeof d.revisedAmount!=='string'||d.id))return send(400,null,{code:'validation_error'})
- const saved={costCenterId:null,organizationUnitId:null,organizationUnitName:'',status:'draft',createdByUserId:account,approvalEvents:[],...row,...body,accountNumber:'100',accountName:'Cash',id:row?.id||`a0000000-0000-4000-8000-${String(++next).padStart(12,'0')}`}
+ const saved={costCenterId:null,costCenterName:'',status:'draft',createdByUserId:account,approvalEvents:[],...row,...body,accountNumber:'100',accountName:'Cash',id:row?.id||`a0000000-0000-4000-8000-${String(++next).padStart(12,'0')}`}
  saved.costCenterName=saved.costCenterId?'Live center':''
  saved.details=saved.details.map((d,i)=>({...d,id:d.id||`b0000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,budgetAmount:decimal(d.budgetAmount),revisedAmount:decimal(d.revisedAmount)}))
  if(rows.some(r=>r!==row&&r.accountingUnitId===u&&r.accountId===saved.accountId&&r.costCenterId===saved.costCenterId&&r.beginDate===saved.beginDate&&r.endDate===saved.endDate))return send(409,null,{code:'conflict'})
@@ -60,8 +60,8 @@ async function call(path,method='GET',body,cookie='',origin=base){
  const login=await call('/api/auth/login','POST',{accountId:'acme',usernameOrEmail:'tenant',password:'test-only'}),cookie=login.response.headers.getSetCookie().find(c=>c.startsWith('bd_access=')).split(';')[0],query=`?accountingUnitId=${unit}`
  r=await call('/api/ledger/budgets','GET',undefined,cookie);check(r.response.status===400,'unit required')
  r=await call('/api/ledger/budgets/options'+query,'GET',undefined,cookie);check(r.body.accounts[0].id===account&&r.body.costCenters[0].id===center,'real scoped lookups forwarded')
- schemaMissing=true;r=await call('/api/ledger/budgets'+query,'GET',undefined,cookie);check(r.response.status===503&&r.body.statusMessage.includes('011_budgets.sql')&&r.body.statusMessage.includes('048_budget_approval.sql')&&!JSON.stringify(r.body).includes('PRIVATE'),'missing migration yields actionable sanitized error');schemaMissing=false
- envelopeSchemaMissing=true;r=await call('/api/ledger/budgets/options'+query,'GET',undefined,cookie);check(r.response.status===503&&r.body.statusMessage.includes('011_budgets.sql')&&r.body.statusMessage.includes('048_budget_approval.sql'),'success-false schema envelope handled');envelopeSchemaMissing=false
+ schemaMissing=true;r=await call('/api/ledger/budgets'+query,'GET',undefined,cookie);check(r.response.status===503&&r.body.statusMessage.includes('011_budgets.sql')&&r.body.statusMessage.includes('048_budget_approval.sql')&&r.body.statusMessage.includes('049_budgets_cost_center.sql')&&!JSON.stringify(r.body).includes('PRIVATE'),'missing migration yields actionable sanitized error');schemaMissing=false
+ envelopeSchemaMissing=true;r=await call('/api/ledger/budgets/options'+query,'GET',undefined,cookie);check(r.response.status===503&&r.body.statusMessage.includes('011_budgets.sql')&&r.body.statusMessage.includes('048_budget_approval.sql')&&r.body.statusMessage.includes('049_budgets_cost_center.sql'),'success-false schema envelope handled');envelopeSchemaMissing=false
  const input={accountingUnitId:unit,accountId:account,beginDate:'2026-01-01',endDate:'2026-01-01',details:[{year:2026,month:1,budgetAmount:'99999999999999.999999',revisedAmount:'0.000001'}]}
  r=await call('/api/ledger/budgets','POST',input,cookie);check(r.response.status===200&&r.body.accountName==='Cash'&&r.body.details[0].budgetAmount==='99999999999999.999999','persist header/details with exact string transport');const id=r.body.id
  check(r.response.headers.get('cache-control')==='no-store','no caching')

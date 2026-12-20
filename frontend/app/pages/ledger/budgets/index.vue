@@ -58,7 +58,6 @@ const form = reactive({
   costCenterId: "",
   begin: "",
   end: "",
-  clearOrganizationUnit: false,
 });
 const lines = ref<LedgerBudgetDetail[]>([]),
   allocationAmount = ref("0"),
@@ -81,7 +80,7 @@ const visible = computed(() =>
   budgets.value.filter(
     (b) =>
       (!search.value ||
-        `${b.accountNumber} ${b.accountName} ${b.costCenterName} ${b.organizationUnitName}`
+        `${b.accountNumber} ${b.accountName} ${b.costCenterName}`
           .toLowerCase()
           .includes(search.value.trim().toLowerCase())) &&
       (!statusFilter.value || b.status === statusFilter.value) &&
@@ -204,7 +203,6 @@ function openEditor(row: LedgerBudget | null = null, copy = false) {
     costCenterId: row?.costCenterId || "",
     begin: row?.beginDate.slice(0, 7) || `${year}-01`,
     end: row?.endDate.slice(0, 7) || `${year}-12`,
-    clearOrganizationUnit: false,
   });
   if (row)
     for (const line of row.details)
@@ -251,16 +249,11 @@ function copyPriorYear() {
       "Enter a nonnegative percentage with up to 14 integer and 6 decimal digits.";
     return;
   }
-  const organizationUnitId =
-    editingId.value && !form.clearOrganizationUnit
-      ? original.value?.organizationUnitId || ""
-      : "";
   const sources = budgets.value.filter(
     (b) =>
       b.id !== editingId.value &&
       b.accountId === form.accountId &&
       (b.costCenterId || "") === form.costCenterId &&
-      (b.organizationUnitId || "") === organizationUnitId &&
       ["approved", "closed"].includes(b.status),
   );
   const matches = lines.value.map((line) =>
@@ -275,8 +268,8 @@ function copyPriorYear() {
   );
   if (unmatched.length) {
     copyError.value = sources.length
-      ? `Could not apply prior year: ${unmatched.join(", ")}. Each target month needs exactly one approved or closed prior-year detail with the same GL account, cost center, and organizational-unit scope. Check the source schedules for overlapping months, or adjust the account, cost center, and month range.`
-      : "No approved or closed prior-year budget matches this GL account, cost center, and organizational-unit scope. Choose the same dimensions as a source schedule. Draft/submitted schedules are not eligible; submit the source and have a tenant administrator approve it first.";
+      ? `Could not apply prior year: ${unmatched.join(", ")}. Each target month needs exactly one approved or closed prior-year detail with the same GL account and cost center. Check the source schedules for overlapping months, or adjust the account, cost center, and month range.`
+      : "No approved or closed prior-year budget matches this GL account and cost center. Choose the same dimensions as a source schedule. Draft/submitted schedules are not eligible; submit the source and have a tenant administrator approve it first.";
     return;
   }
   const amounts = matches.map((candidates) =>
@@ -331,9 +324,6 @@ async function save() {
         revisedAmount,
       }),
     ),
-    ...(!editingId.value || form.clearOrganizationUnit
-      ? { organizationUnitId: null }
-      : {}),
   };
   const scope = version;
   saving.value = true;
@@ -570,14 +560,7 @@ onUnmounted(() => {
                     · {{ budget.accountName }}
                   </button>
                   <p class="ml-6 mt-1 text-[10px] text-slate-400">
-                    {{ budget.costCenterName || "No cost center"
-                    }}<span v-if="budget.organizationUnitId">
-                      ·
-                      {{
-                        budget.organizationUnitName ||
-                        "Legacy organizational unit"
-                      }}</span
-                    >
+                    {{ budget.costCenterName || "No cost center" }}
                   </p>
                 </td>
                 <td class="text-slate-500">
@@ -792,22 +775,6 @@ onUnmounted(() => {
                     class="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-transparent px-3 dark:border-slate-700"
                 /></label>
               </section>
-              <p class="text-xs text-slate-400">
-                The organizational-unit catalog is not connected; no demo
-                assignments are used. Existing assignments are preserved when
-                editing.
-              </p>
-              <label
-                v-if="editingId && original?.organizationUnitId"
-                class="flex gap-2 text-xs"
-                ><input
-                  v-model="form.clearOrganizationUnit"
-                  type="checkbox"
-                />Clear legacy organizational-unit assignment:
-                {{
-                  original.organizationUnitName || original.organizationUnitId
-                }}</label
-              >
               <section
                 class="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-700"
               >

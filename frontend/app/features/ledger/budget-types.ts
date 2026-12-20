@@ -12,8 +12,6 @@ export interface LedgerBudget {
   accountId: string;
   accountNumber: string;
   accountName: string;
-  organizationUnitId: string | null;
-  organizationUnitName: string;
   costCenterId: string | null;
   costCenterName: string;
   beginDate: string;
