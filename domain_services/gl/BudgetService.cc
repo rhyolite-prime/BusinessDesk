@@ -23,7 +23,7 @@ bool valid(Json::Value& body){
 }
 // Do not issue Budget queries against the original 001 detail schema. Besides
 // is_deleted, writes require the audit columns and partial unique indexes from
-// migration 011. Check the resolved relations (respecting the app search_path),
+// migration 011, and lifecycle audit requires migration 048. Check the resolved relations (respecting the app search_path),
 // not a hard-coded public schema. No cache: applying the migration repairs the
 // next request without restarting. Never run DDL with the request's DB role.
 drogon::Task<bool> schemaReady(DbClientPtr db){
@@ -36,26 +36,29 @@ drogon::Task<bool> schemaReady(DbClientPtr db){
   AND EXISTS(SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('uq_gl_budgets_live_schedule')
    AND indrelid=to_regclass('gl_budgets') AND indisunique AND indisvalid AND indisready AND indpred IS NOT NULL)
   AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('gl_budgets')
-   AND conname='fk_gl_budgets_cost_center' AND contype='f') AS ready)");
+   AND conname='fk_gl_budgets_cost_center' AND contype='f')
+  AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('gl_approval_events')
+   AND conname='gl_approval_events_action_check' AND position('closed' in pg_get_constraintdef(oid))>0) AS ready)");
  co_return !rows.empty()&&rows[0]["ready"].as<bool>();
 }
 std::string projection(){return R"(jsonb_build_object('id',b.id,'accountingUnitId',b.accounting_unit_id,'accountId',b.account_id,'accountName',COALESCE(b.account_name,''),
 'accountNumber',COALESCE((SELECT account_number FROM gl_accounts WHERE id=b.account_id AND tenant_id=b.tenant_id AND accounting_unit_id=b.accounting_unit_id AND is_deleted=false),''),
 'organizationUnitId',b.organization_unit_id,'organizationUnitName',COALESCE(b.organization_unit_name,''),'costCenterId',b.cost_center_id,
 'costCenterName',COALESCE((SELECT name FROM core_cost_centers WHERE id=b.cost_center_id AND tenant_id=b.tenant_id AND is_deleted=false),''),
-'beginDate',b.begin_date,'endDate',b.end_date,'status',b.status,'details',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',d.id,'year',d.year,'month',d.month,'budgetAmount',d.budget_amount::text,'revisedAmount',d.revised_amount::text) ORDER BY d.year,d.month) FROM gl_budget_details d WHERE d.budget_id=b.id AND d.tenant_id=b.tenant_id AND d.accounting_unit_id=b.accounting_unit_id AND d.is_deleted=false),'[]'::jsonb)) AS record)";}
+'beginDate',b.begin_date,'endDate',b.end_date,'status',b.status,'createdByUserId',b.created_by_user_id,'approvalEvents',COALESCE((SELECT jsonb_agg(jsonb_build_object('action',e.action,'fromStatus',e.from_status,'toStatus',e.to_status,'actorUserId',e.actor_user_id,'reason',e.reason,'occurredAt',e.occurred_at) ORDER BY e.occurred_at,e.id) FROM gl_approval_events e WHERE e.tenant_id=b.tenant_id AND e.accounting_unit_id=b.accounting_unit_id AND e.entity_type='budget' AND e.entity_id=b.id),'[]'::jsonb),'details',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',d.id,'year',d.year,'month',d.month,'budgetAmount',d.budget_amount::text,'revisedAmount',d.revised_amount::text) ORDER BY d.year,d.month) FROM gl_budget_details d WHERE d.budget_id=b.id AND d.tenant_id=b.tenant_id AND d.accounting_unit_id=b.accounting_unit_id AND d.is_deleted=false),'[]'::jsonb)) AS record)";}
 Json::Value decode(const Row& row){Json::Value b;Json::Reader reader;if(!reader.parse(row["record"].as<std::string>(),b))throw std::runtime_error("Invalid budget");return b;}
 drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string id,std::string unit,Json::Value input,utils::AuditIdentity who){
- const bool write=op=="create"||op=="update"||op=="delete";
+ const bool workflow=op=="submit"||op=="approve"||op=="reject"||op=="close";
+ const bool write=op=="create"||op=="update"||op=="delete"||workflow;
  const std::string unitSql="SELECT id FROM core_accounting_units WHERE tenant_id=$1 AND id=$2 AND is_deleted=false AND is_active=true"+std::string(write?" FOR UPDATE":"");
  auto units=co_await db->execSqlCoro(unitSql,who.tenantId,unit);if(units.empty())co_return fail("not_found","Active accounting unit not found.");
  dto::BaseApiResponse r;
  if(op=="options"){
   auto accounts=co_await db->execSqlCoro("SELECT id,account_name,account_number FROM gl_accounts WHERE tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false AND status='active' ORDER BY account_number,id",who.tenantId,unit);
-  auto centers=co_await db->execSqlCoro("SELECT id,name FROM core_cost_centers WHERE tenant_id=$1 AND is_deleted=false ORDER BY lower(name),id",who.tenantId);
+  auto centers=co_await db->execSqlCoro("SELECT id,name,parent_id FROM core_cost_centers WHERE tenant_id=$1 AND is_deleted=false ORDER BY lower(name),id",who.tenantId);
   r.result["accounts"]=Json::arrayValue;r.result["costCenters"]=Json::arrayValue;
   for(auto& row:accounts){Json::Value v;v["id"]=row["id"].as<std::string>();v["name"]=row["account_name"].as<std::string>();v["accountNumber"]=row["account_number"].as<std::string>();r.result["accounts"].append(v);}
-  for(auto& row:centers){Json::Value v;v["id"]=row["id"].as<std::string>();v["name"]=row["name"].as<std::string>();r.result["costCenters"].append(v);}r.success=true;co_return r;
+  for(auto& row:centers){Json::Value v;v["id"]=row["id"].as<std::string>();v["name"]=row["name"].as<std::string>();const auto parent=row["parent_id"].as<std::string>();v["parentId"]=parent.empty()?Json::Value():Json::Value(parent);r.result["costCenters"].append(v);}r.success=true;co_return r;
  }
  const std::string select="SELECT "+projection()+" FROM gl_budgets b WHERE b.tenant_id=$1 AND b.accounting_unit_id=$2 AND b.is_deleted=false";
  if(op=="list"){auto rows=co_await db->execSqlCoro(select+" ORDER BY b.begin_date DESC,b.id",who.tenantId,unit);r.result["data"]=Json::arrayValue;for(auto& row:rows)r.result["data"].append(decode(row));r.result["totalCount"]=Json::UInt64(rows.size());r.success=true;co_return r;}
@@ -63,9 +66,50 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
  if(op!="create"){
   const std::string sql=select+" AND b.id=$3"+std::string(write?" FOR UPDATE OF b":"");auto rows=co_await db->execSqlCoro(sql,who.tenantId,unit,id);if(rows.empty())co_return fail("not_found","Budget not found.");current=decode(rows[0]);
   if(op=="get"){r.success=true;r.result=current;co_return r;}
-  if(current["status"]!="draft")co_return fail("conflict","Only draft budgets can be edited or deleted.");
-  auto links=co_await db->execSqlCoro("SELECT l.id FROM gl_budget_composite_lines l JOIN gl_budget_composites c ON c.id=l.composite_id AND c.tenant_id=l.tenant_id AND c.accounting_unit_id=l.accounting_unit_id WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.budget_id=$3 AND c.is_deleted=false LIMIT 1",who.tenantId,unit,id);
-  if(!links.empty())co_return fail("conflict","A live budget composite references this schedule.");
+  if((op=="update"||op=="delete")&&current["status"]!="draft")co_return fail("conflict","Only draft budgets can be edited or deleted.");
+  if(op=="update"||op=="delete"){
+   auto links=co_await db->execSqlCoro("SELECT l.id FROM gl_budget_composite_lines l JOIN gl_budget_composites c ON c.id=l.composite_id AND c.tenant_id=l.tenant_id AND c.accounting_unit_id=l.accounting_unit_id WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.budget_id=$3 AND c.is_deleted=false LIMIT 1",who.tenantId,unit,id);
+   if(!links.empty())co_return fail("conflict","A live budget composite references this schedule.");
+  }
+ }
+ if(workflow){
+  const std::string status=current["status"].asString();
+  const std::string expected=op=="submit"?"draft":op=="approve"||op=="reject"?"submitted":"approved";
+  if(status!=expected)co_return fail("conflict","Invalid budget workflow transition.");
+  std::string next=op=="submit"?"submitted":op=="approve"?"approved":op=="close"?"closed":"draft";
+  std::string reason=input.get("reason","").asString();
+  if(op=="reject"&&(reason.size()>1000||reason.find_first_not_of(" \t\r\n")==std::string::npos))co_return fail("validation_error","A rejection reason between 1 and 1000 characters is required.");
+  if(op=="approve"||op=="reject"||op=="close"){
+   // Tenant administrators may be provisioned either through the legacy user
+   // flag or by assigning the full Tenant administrator role. A budget-only
+   // role is intentionally insufficient for this workflow.
+   auto actor=co_await db->execSqlCoro(R"SQL(
+    SELECT (u.is_tenant_admin_user OR EXISTS (
+      SELECT 1 FROM roles r
+      WHERE r.tenant_id=u.tenant_id
+        AND r.permissions @> '["user_management.manage"]'::jsonb
+        AND r.id::text IN (
+          SELECT jsonb_array_elements_text(COALESCE(u.roles::jsonb, '[]'::jsonb))
+          UNION
+          SELECT jsonb_array_elements_text(COALESCE(g.roles::jsonb, '[]'::jsonb))
+          FROM user_groups g
+          WHERE g.tenant_id=u.tenant_id
+            AND g.id::text IN (SELECT jsonb_array_elements_text(COALESCE(u.user_groups::jsonb, '[]'::jsonb)))
+        )
+    )) AS is_tenant_admin
+    FROM tenants t JOIN users u ON u.tenant_id=t.id
+    WHERE t.id=$1 AND t.is_deleted=false AND t.is_active=true
+      AND u.id=$2 AND u.is_deleted=false AND u.is_active=true
+      AND u.is_locked_out=false AND u.is_host_admin_user=false
+    FOR SHARE OF t,u
+   )SQL",who.tenantId,who.userId);
+   if(actor.empty()||!actor[0]["is_tenant_admin"].as<bool>())co_return fail("forbidden","A live tenant administrator must process budget approvals.");
+   if(op=="approve"&&current["createdByUserId"].asString()==who.userId)co_return fail("forbidden","The budget preparer cannot approve their own budget.");
+  }
+  co_await db->execSqlCoro("UPDATE gl_budgets SET status=$4,last_modified_at=now(),last_modified_by_user_id=$5 WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND is_deleted=false",who.tenantId,unit,id,next,who.userId);
+  const std::string action=op=="submit"?"submitted":op=="approve"?"approved":op=="reject"?"rejected":"closed";
+  co_await db->execSqlCoro("INSERT INTO gl_approval_events(tenant_id,accounting_unit_id,entity_type,entity_id,action,from_status,to_status,actor_user_id,reason) VALUES($1,$2,'budget',$3,$4,$5,$6,$7,NULLIF($8,''))",who.tenantId,unit,id,action,status,next,who.userId,reason);
+  auto rows=co_await db->execSqlCoro(select+" AND b.id=$3",who.tenantId,unit,id);r.result=decode(rows[0]);r.success=true;co_return r;
  }
  if(op=="delete"){
   co_await db->execSqlCoro("UPDATE gl_budget_details SET is_deleted=true,deleted_at=now(),deleted_by_user_id=$4,last_modified_at=now(),last_modified_by_user_id=$4 WHERE tenant_id=$1 AND accounting_unit_id=$2 AND budget_id=$3 AND is_deleted=false",who.tenantId,unit,id,who.userId);
@@ -102,17 +146,23 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
 }
 drogon::Task<dto::BaseApiResponse> BudgetService::execute(std::string op,std::string id,std::string unit,Json::Value body,utils::AuditIdentity who){
  if(!uuid(who.tenantId)||!uuid(who.userId))co_return fail("unauthorized","Tenant authentication required.");
- if(op!="list"&&op!="get"&&op!="options"&&op!="create"&&op!="update"&&op!="delete")co_return fail("validation_error","Invalid operation.");
- if(!uuid(unit)||((op=="get"||op=="update"||op=="delete")&&!uuid(id)))co_return fail("validation_error","Valid unit and record UUIDs required.");
+ if(op!="list"&&op!="get"&&op!="options"&&op!="create"&&op!="update"&&op!="delete"&&op!="submit"&&op!="approve"&&op!="reject"&&op!="close")co_return fail("validation_error","Invalid operation.");
+ const bool workflow=op=="submit"||op=="approve"||op=="reject"||op=="close";
+ if(!uuid(unit)||((op=="get"||op=="update"||op=="delete"||workflow)&&!uuid(id)))co_return fail("validation_error","Valid unit and record UUIDs required.");
  if(op=="create"||op=="update"){
   if(!body.isObject())co_return fail("validation_error","Budget object required.");
   for(auto& k:body.getMemberNames())if(k!="accountingUnitId"&&k!="accountId"&&k!="costCenterId"&&k!="organizationUnitId"&&k!="beginDate"&&k!="endDate"&&k!="details"&&k!="status")co_return fail("validation_error","Unexpected budget field.");
   if(!body["accountingUnitId"].isString()||lower(body["accountingUnitId"].asString())!=lower(unit))co_return fail("validation_error","Accounting unit scope mismatch.");
-  if(body.isMember("status")&&body["status"]!="draft")co_return fail("validation_error","This CRUD API does not perform budget approval/status transitions.");
+  if(body.isMember("status"))co_return fail("validation_error","Use the budget workflow actions to change status.");
+ }
+ if(workflow){
+  if(!body.isObject())co_return fail("validation_error","Workflow action object required.");
+  for(auto& k:body.getMemberNames())if(k!="reason")co_return fail("validation_error","Unexpected workflow field.");
+  if(op=="reject"&&(!body["reason"].isString()||body["reason"].asString().size()>1000))co_return fail("validation_error","A rejection reason between 1 and 1000 characters is required.");
  }
  try{
   auto db=drogon::app().getDbClient();
-  if(!(co_await schemaReady(db)))co_return fail("schema_not_ready","Budget database upgrade required. Apply database/migrations/011_budgets.sql to the backend database.");
+  if(!(co_await schemaReady(db)))co_return fail("schema_not_ready","Budget database upgrade required. Apply database/migrations/011_budgets.sql and database/migrations/048_budget_approval.sql to the backend database.");
   if(op=="list"||op=="get"||op=="options")co_return co_await run(db,op,id,unit,body,who);
   auto tx=co_await db->newTransactionCoro();dto::BaseApiResponse r;
   // Drogon commits when the last transaction owner is released. Explicitly

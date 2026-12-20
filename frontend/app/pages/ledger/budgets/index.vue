@@ -14,6 +14,7 @@ import type {
   LedgerBudget,
   LedgerBudgetDetail,
 } from "../../../features/ledger/budget-types";
+import { costCenterOptions } from "../../../features/ledger/cost-center-options";
 import {
   allocateBudgetTotal,
   budgetDecimal,
@@ -33,7 +34,7 @@ const units = ref<
 const budgets = ref<LedgerBudget[]>([]),
   choices = ref<{
     accounts: { id: string; name: string; accountNumber: string }[];
-    costCenters: { id: string; name: string }[];
+    costCenters: { id: string; name: string; parentId?: string | null }[];
   }>({ accounts: [], costCenters: [] });
 const loading = ref(true),
   loaded = ref(false),
@@ -48,7 +49,10 @@ const search = ref(""),
 const showForm = ref(false),
   editingId = ref<string | null>(null),
   original = ref<LedgerBudget | null>(null),
-  deleteTarget = ref<LedgerBudget | null>(null);
+  deleteTarget = ref<LedgerBudget | null>(null),
+  rejectionTarget = ref<LedgerBudget | null>(null),
+  rejectionReason = ref(""),
+  workflowError = ref("");
 const form = reactive({
   accountId: "",
   costCenterId: "",
@@ -60,7 +64,9 @@ const lines = ref<LedgerBudgetDetail[]>([]),
   allocationAmount = ref("0"),
   allocationMode = ref("each"),
   allocationTarget = ref<"budgetAmount" | "revisedAmount">("budgetAmount");
-const priorPercentage = ref("100");
+const priorPercentage = ref("100"),
+  copyError = ref(""),
+  copyNotice = ref("");
 const cache = new Map<string, LedgerBudgetDetail>();
 let version = 0;
 const key = (line: { year: number; month: number }) =>
@@ -69,6 +75,8 @@ const message = (e: any) =>
   e?.data?.statusMessage || "Request failed. Please retry.";
 const total = (b: LedgerBudget, type: "budgetAmount" | "revisedAmount") =>
   displayBudgetAmount(budgetTotal(b.details.map((d) => d[type])));
+const approvalTimestamp = (value: string) =>
+  value.replace("T", " ").replace(/\.\d+/, "");
 const visible = computed(() =>
   budgets.value.filter(
     (b) =>
@@ -87,6 +95,16 @@ const years = computed(() =>
   ),
 );
 const periodRows = computed(() => budgetPeriods(form.begin, form.end));
+const accountPickerOptions = computed(() =>
+  choices.value.accounts.map((account) => ({
+    id: account.id,
+    label: `${account.accountNumber} · ${account.name}`,
+    type: "GL accounts",
+  })),
+);
+const costCenterPickerOptions = computed(() =>
+  costCenterOptions(choices.value.costCenters),
+);
 const formTotals = computed(() => ({
   budget: displayBudgetAmount(
     budgetTotal(lines.value.map((d) => d.budgetAmount)),
@@ -176,6 +194,8 @@ function openEditor(row: LedgerBudget | null = null, copy = false) {
   editingId.value = copy ? null : row?.id || null;
   original.value = row;
   saveError.value = "";
+  copyError.value = "";
+  copyNotice.value = "";
   cache.clear();
   lines.value = [];
   const year = new Date().getFullYear();
@@ -198,6 +218,8 @@ function closeForm() {
 }
 function allocate() {
   saveError.value = "";
+  copyError.value = "";
+  copyNotice.value = "";
   const amount = budgetMicros(allocationAmount.value);
   if (amount === null || !periodRows.value.length) {
     saveError.value =
@@ -214,41 +236,74 @@ function allocate() {
   });
 }
 function copyPriorYear() {
-  saveError.value = "";
+  copyError.value = "";
+  copyNotice.value = "";
+  if (!form.accountId) {
+    copyError.value = "Select a GL account before applying prior-year amounts.";
+    return;
+  }
+  if (!lines.value.length) {
+    copyError.value = "Choose a valid begin and end month first.";
+    return;
+  }
+  if (budgetMicros(priorPercentage.value) === null) {
+    copyError.value =
+      "Enter a nonnegative percentage with up to 14 integer and 6 decimal digits.";
+    return;
+  }
+  const organizationUnitId =
+    editingId.value && !form.clearOrganizationUnit
+      ? original.value?.organizationUnitId || ""
+      : "";
   const sources = budgets.value.filter(
     (b) =>
       b.id !== editingId.value &&
       b.accountId === form.accountId &&
       (b.costCenterId || "") === form.costCenterId &&
-      (b.organizationUnitId || "") ===
-        (editingId.value && !form.clearOrganizationUnit
-          ? original.value?.organizationUnitId || ""
-          : "") &&
+      (b.organizationUnitId || "") === organizationUnitId &&
       ["approved", "closed"].includes(b.status),
   );
-  const amounts = lines.value.map((line) => {
-    const candidates = sources
+  const matches = lines.value.map((line) =>
+    sources
       .flatMap((b) => b.details)
-      .filter((d) => d.year === line.year - 1 && d.month === line.month);
-    return candidates.length === 1
-      ? percentBudgetAmount(
-          candidates[0][allocationTarget.value],
-          priorPercentage.value,
-        )
-      : null;
-  });
-  if (amounts.some((v) => v === null)) {
-    saveError.value =
-      "Each period needs exactly one approved/closed prior-year source. Check the percentage and resulting amount limits.";
+      .filter((d) => d.year === line.year - 1 && d.month === line.month),
+  );
+  const unmatched = matches.flatMap((candidates, index) =>
+    candidates.length === 1
+      ? []
+      : [`${key(lines.value[index])} (${candidates.length ? "multiple sources" : "no source"})`],
+  );
+  if (unmatched.length) {
+    copyError.value = sources.length
+      ? `Could not apply prior year: ${unmatched.join(", ")}. Each target month needs exactly one approved or closed prior-year detail with the same GL account, cost center, and organizational-unit scope. Check the source schedules for overlapping months, or adjust the account, cost center, and month range.`
+      : "No approved or closed prior-year budget matches this GL account, cost center, and organizational-unit scope. Choose the same dimensions as a source schedule. Draft/submitted schedules are not eligible; submit the source and have a tenant administrator approve it first.";
     return;
   }
-  lines.value.forEach((line, i) => {
-    line[allocationTarget.value] = amounts[i]!;
+  const amounts = matches.map((candidates) =>
+    percentBudgetAmount(
+      candidates[0][allocationTarget.value],
+      priorPercentage.value,
+    ),
+  );
+  if (amounts.some((amount) => amount === null)) {
+    copyError.value =
+      "The percentage result for one or more periods exceeds the supported amount limit. Reduce the percentage or use a smaller source amount.";
+    return;
+  }
+  lines.value.forEach((line, index) => {
+    line[allocationTarget.value] = amounts[index]!;
   });
+  copyNotice.value = `Applied ${priorPercentage.value}% of prior-year ${allocationTarget.value === "budgetAmount" ? "budget" : "revised"} amounts to ${lines.value.length} period${lines.value.length === 1 ? "" : "s"}.`;
 }
 async function save() {
   if (saving.value || !loaded.value) return;
   saveError.value = "";
+  copyError.value = "";
+  copyNotice.value = "";
+  if (!form.accountId) {
+    saveError.value = "Select a GL account before saving the budget.";
+    return;
+  }
   if (
     !periodRows.value.length ||
     lines.value.length !== periodRows.value.length ||
@@ -301,6 +356,47 @@ async function save() {
   } finally {
     saving.value = false;
   }
+}
+async function transitionBudget(
+  budget: LedgerBudget,
+  action: "submit" | "approve" | "reject" | "close",
+  reason = "",
+) {
+  if (saving.value || !loaded.value) return;
+  workflowError.value = "";
+  const scope = version;
+  saving.value = true;
+  try {
+    const url = `/api/ledger/budgets/${budget.id}/${action}?accountingUnitId=${encodeURIComponent(unitId.value)}`;
+    const updated = await request<LedgerBudget>(url, {
+      method: "POST",
+      body: action === "reject" ? { reason } : {},
+    });
+    if (scope !== version) return;
+    budgets.value = budgets.value.map((item) =>
+      item.id === updated.id ? updated : item,
+    );
+    rejectionTarget.value = null;
+    rejectionReason.value = "";
+  } catch (e) {
+    if (scope === version)
+      workflowError.value = message(e) || "Unable to update budget approval status.";
+  } finally {
+    saving.value = false;
+  }
+}
+function beginRejection(budget: LedgerBudget) {
+  workflowError.value = "";
+  rejectionReason.value = "";
+  rejectionTarget.value = budget;
+}
+async function rejectBudget() {
+  if (!rejectionTarget.value || !rejectionReason.value.trim()) return;
+  await transitionBudget(
+    rejectionTarget.value,
+    "reject",
+    rejectionReason.value.trim(),
+  );
 }
 async function remove() {
   if (!deleteTarget.value || saving.value) return;
@@ -375,11 +471,16 @@ onUnmounted(() => {
       >
         Refresh
       </button>
-      <p class="max-w-xl text-xs text-slate-400">
-        Amounts retain up to six decimals. Only drafts can be edited/deleted;
-        approval transitions are outside this CRUD screen.
-      </p>
+       
+      
     </section>
+    <p
+      v-if="workflowError"
+      role="alert"
+      class="rounded-lg bg-rose-50 p-3 text-xs text-rose-700"
+    >
+      {{ workflowError }}
+    </p>
     <p v-if="loading" role="status" class="text-sm text-slate-400">
       Loading budgets…
     </p>
@@ -521,6 +622,34 @@ onUnmounted(() => {
                   >
                     <Trash2 :size="14" />
                   </button>
+                  <button
+                    v-if="budget.status === 'draft'"
+                    :disabled="saving"
+                    class="rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-semibold text-brand-700 disabled:opacity-40 dark:border-slate-700 dark:text-brand-300"
+                    :aria-label="`Submit budget ${budget.accountNumber} for approval`"
+                    @click="transitionBudget(budget, 'submit')"
+                  >Submit</button>
+                  <template v-else-if="budget.status === 'submitted'">
+                    <button
+                      :disabled="saving"
+                      class="rounded-lg border border-emerald-200 px-2 py-1 text-[10px] font-semibold text-emerald-700 disabled:opacity-40 dark:border-emerald-900 dark:text-emerald-300"
+                      :aria-label="`Approve budget ${budget.accountNumber}`"
+                      @click="transitionBudget(budget, 'approve')"
+                    >Approve</button>
+                    <button
+                      :disabled="saving"
+                      class="rounded-lg border border-rose-200 px-2 py-1 text-[10px] font-semibold text-rose-700 disabled:opacity-40 dark:border-rose-900 dark:text-rose-300"
+                      :aria-label="`Reject budget ${budget.accountNumber}`"
+                      @click="beginRejection(budget)"
+                    >Reject</button>
+                  </template>
+                  <button
+                    v-else-if="budget.status === 'approved'"
+                    :disabled="saving"
+                    class="rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-semibold text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
+                    :aria-label="`Close budget ${budget.accountNumber}`"
+                    @click="transitionBudget(budget, 'close')"
+                  >Close</button>
                 </td>
               </tr>
               <tr v-if="expanded.has(budget.id)">
@@ -548,6 +677,36 @@ onUnmounted(() => {
                       </tr>
                     </tbody>
                   </table>
+                  <div
+                    v-if="budget.approvalEvents?.length"
+                    class="mt-4 border-t border-slate-200 pt-3 dark:border-slate-700"
+                  >
+                    <h3
+                      class="text-[10px] font-semibold uppercase tracking-wide text-slate-500"
+                    >
+                      Approval history
+                    </h3>
+                    <ol class="mt-2 space-y-2">
+                      <li
+                        v-for="(event, index) in budget.approvalEvents"
+                        :key="`${event.occurredAt}-${index}`"
+                        class="text-[11px] text-slate-600 dark:text-slate-300"
+                      >
+                        <span class="font-semibold capitalize">{{ event.action }}</span>
+                        <span>
+                          · {{ event.fromStatus }} → {{ event.toStatus }} · by
+                          {{ event.actorUserId }} ·
+                          {{ approvalTimestamp(event.occurredAt) }}
+                        </span>
+                        <span
+                          v-if="event.reason"
+                          class="mt-0.5 block text-slate-500"
+                        >
+                          Reason: {{ event.reason }}
+                        </span>
+                      </li>
+                    </ol>
+                  </div>
                 </td>
               </tr></template
             >
@@ -596,56 +755,26 @@ onUnmounted(() => {
           >
             <fieldset :disabled="saving" class="min-w-0 space-y-5 p-5">
               <section class="grid gap-4 sm:grid-cols-2">
+                <AccountControlPicker
+                  v-model="form.accountId"
+                  kind="accounts"
+                  label="GL account"
+                  show-label
+                  portal
+                  :options="accountPickerOptions"
+                  :disabled="saving || !choices.accounts.length"
+                /><AccountControlPicker
+                  v-model="form.costCenterId"
+                  kind="cost-centers"
+                  label="Cost center"
+                  empty-label="Not configured"
+                  show-label
+                  portal
+                  :options="costCenterPickerOptions"
+                  :disabled="saving"
+                  unavailable-text="Unavailable cost center (replace)"
+                />
                 <label class="text-xs font-semibold"
-                  >GL account<select
-                    v-model="form.accountId"
-                    required
-                    class="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-transparent px-3 dark:border-slate-700"
-                  >
-                    <option value="">Select an active GL account</option>
-                    <option
-                      v-if="
-                        form.accountId &&
-                        !choices.accounts.some((a) => a.id === form.accountId)
-                      "
-                      :value="form.accountId"
-                    >
-                      Unavailable account (replace)
-                    </option>
-                    <option
-                      v-for="a in choices.accounts"
-                      :key="a.id"
-                      :value="a.id"
-                    >
-                      {{ a.accountNumber }} · {{ a.name }}
-                    </option>
-                  </select></label
-                ><label class="text-xs font-semibold"
-                  >Cost center<select
-                    v-model="form.costCenterId"
-                    class="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-transparent px-3 dark:border-slate-700"
-                  >
-                    <option value="">Not configured</option>
-                    <option
-                      v-if="
-                        form.costCenterId &&
-                        !choices.costCenters.some(
-                          (c) => c.id === form.costCenterId,
-                        )
-                      "
-                      :value="form.costCenterId"
-                    >
-                      Unavailable cost center (replace)
-                    </option>
-                    <option
-                      v-for="c in choices.costCenters"
-                      :key="c.id"
-                      :value="c.id"
-                    >
-                      {{ c.name }}
-                    </option>
-                  </select></label
-                ><label class="text-xs font-semibold"
                   >Begin month<input
                     v-model="form.begin"
                     required
@@ -724,6 +853,7 @@ onUnmounted(() => {
                     Apply prior year
                   </button>
                 </div>
+                 
               </section>
               <p v-if="!periodRows.length" class="text-xs text-rose-600">
                 Choose a valid range of 1–60 months.
@@ -808,6 +938,53 @@ onUnmounted(() => {
             </div>
           </footer>
         </form>
+      </section>
+    </div>
+    <div
+      v-if="rejectionTarget"
+      class="fixed inset-0 z-[90] grid place-items-center bg-slate-950/50 p-4"
+      @click.self="!saving && (rejectionTarget = null)"
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-label="Reject budget"
+        class="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl dark:bg-[#15201e]"
+      >
+        <h2 class="text-base font-semibold">Return budget to draft?</h2>
+        <p class="mt-2 text-sm text-slate-500">
+          The preparer can edit and resubmit this schedule. A reason is required
+          and saved in the approval history.
+        </p>
+        <label class="mt-4 block text-xs font-semibold"
+          >Reason
+          <textarea
+            v-model="rejectionReason"
+            required
+            maxlength="1000"
+            rows="4"
+            class="mt-1.5 w-full rounded-lg border border-slate-200 bg-transparent p-3 text-sm dark:border-slate-700"
+            placeholder="Explain what needs to be changed…"
+          />
+        </label>
+        <div class="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            :disabled="saving"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700"
+            @click="rejectionTarget = null"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            :disabled="saving || !rejectionReason.trim()"
+            class="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"
+            @click="rejectBudget"
+          >
+            {{ saving ? "Returning…" : "Return to draft" }}
+          </button>
+        </div>
       </section>
     </div>
     <div

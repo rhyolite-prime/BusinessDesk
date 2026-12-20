@@ -44,7 +44,7 @@ int main(){
   for(int row=0;row<PQntuples(result);++row){Json::Value value;for(int col=0;col<PQnfields(result);++col){const char* k=PQfname(result,col);if(PQgetisnull(result,row,col))value[k]=Json::nullValue;else if((PQftype(result,col)==20||PQftype(result,col)==23||PQftype(result,col)==21))value[k]=Json::Int64(std::stoll(PQgetvalue(result,row,col)));else if(PQftype(result,col)==16)value[k]=std::string(PQgetvalue(result,row,col))=="t";else value[k]=PQgetvalue(result,row,col);}rows.push_back({value});}PQclear(result);return rows;
  };
  sql("DROP SCHEMA IF EXISTS budget_test CASCADE");sql("CREATE SCHEMA budget_test");sql("SET search_path TO budget_test");
- sql("CREATE TABLE tenants(id uuid PRIMARY KEY,is_deleted boolean NOT NULL DEFAULT false)");sql("CREATE TABLE users(id uuid PRIMARY KEY)");
+ sql("CREATE TABLE tenants(id uuid PRIMARY KEY,is_deleted boolean NOT NULL DEFAULT false,is_active boolean NOT NULL DEFAULT true)");sql("CREATE TABLE users(id uuid PRIMARY KEY,tenant_id uuid,is_deleted boolean NOT NULL DEFAULT false,is_active boolean NOT NULL DEFAULT true,is_locked_out boolean NOT NULL DEFAULT false,is_host_admin_user boolean NOT NULL DEFAULT false,is_tenant_admin_user boolean NOT NULL DEFAULT false)");
  auto migrate=[&](const char* path){std::ifstream file(path);std::string line,clean;while(std::getline(file,line))if(line.find_first_not_of(" \t")!=std::string::npos&&!line.substr(line.find_first_not_of(" \t")).starts_with("--"))clean+=line+"\n";std::stringstream statements(clean);std::string statement;while(std::getline(statements,statement,';'))if(statement.find_first_not_of(" \n\r\t")!=std::string::npos)sql(statement);};
  migrate("database/migrations/001_create_ledger_schema.sql");migrate("database/migrations/007_cost_centers.sql");
  // Reproduce the reported deployment: original detail table, no migration 011.
@@ -55,9 +55,15 @@ int main(){
   auto pending=BudgetService::execute(op,tenant,pendingUnit,pendingBody,{tenant,actor}).get();
   check(!pending.success&&pending.error["code"]=="schema_not_ready"&&pending.error["message"].asString().find("011_budgets.sql")!=std::string::npos,"unmigrated API reports required upgrade without executing missing-column SQL");
  }
+ for(auto op:{"submit","approve","reject","close"}){auto pending=BudgetService::execute(op,tenant,pendingUnit,Json::Value(Json::objectValue),{tenant,actor}).get();check(!pending.success&&pending.error["code"]=="schema_not_ready","workflow API also requires budget schema readiness");}
  migrate("database/migrations/011_budgets.sql");
- migrate("database/migrations/011_budgets.down.sql");migrate("database/migrations/011_budgets.sql");check(true,"clean migration up/down/up");
- sql("INSERT INTO tenants(id) VALUES($1),($2)",{tenant,other});sql("INSERT INTO users VALUES($1),($2)",{actor,actor2});
+ migrate("database/migrations/011_budgets.down.sql");migrate("database/migrations/011_budgets.sql");
+ auto pendingApproval=BudgetService::execute("list",tenant,pendingUnit,Json::Value{}, {tenant,actor}).get();check(!pendingApproval.success&&pendingApproval.error["code"]=="schema_not_ready"&&pendingApproval.error["message"].asString().find("048_budget_approval.sql")!=std::string::npos,"approval endpoints block until migration 048");
+ migrate("database/migrations/048_budget_approval.sql");migrate("database/migrations/048_budget_approval.down.sql");migrate("database/migrations/048_budget_approval.sql");check(true,"budget schema and approval-event migrations apply clean up/down/up");
+ sql("ALTER TABLE users ADD COLUMN roles text NOT NULL DEFAULT '[]', ADD COLUMN user_groups text NOT NULL DEFAULT '[]'");
+ sql("CREATE TABLE IF NOT EXISTS roles(id uuid PRIMARY KEY,tenant_id uuid NOT NULL,permissions jsonb NOT NULL DEFAULT '[]'::jsonb)");
+ sql("CREATE TABLE IF NOT EXISTS user_groups(id uuid PRIMARY KEY,tenant_id uuid NOT NULL,roles text NOT NULL DEFAULT '[]')");
+ sql("INSERT INTO tenants(id) VALUES($1),($2)",{tenant,other});sql("INSERT INTO users(id,tenant_id) VALUES($1,$3),($2,$3)",{actor,actor2,tenant});
  const std::string unit="30000000-0000-4000-8000-000000000001",unit2="30000000-0000-4000-8000-000000000002",foreign="30000000-0000-4000-8000-000000000003",currency="40000000-0000-4000-8000-000000000001";
  sql("INSERT INTO core_currencies(id,code,name) VALUES($1,'GHS','Cedi')",{currency});
  for(auto [id,t]:std::vector<std::pair<std::string,std::string>>{{unit,tenant},{unit2,tenant},{foreign,other}})sql("INSERT INTO core_accounting_units(id,tenant_id,code,name,base_currency_id) VALUES($1,$2,$4,'Unit',$3)",{id,t,currency,id});
@@ -66,8 +72,9 @@ int main(){
   auto group=sql("INSERT INTO gl_account_groups(tenant_id,accounting_unit_id,name,standard_account_type) VALUES($1,$2,'Assets',0) RETURNING id",{t,u})[0].value["id"];
   sql("INSERT INTO gl_accounts(id,tenant_id,accounting_unit_id,account_group_id,account_number,account_name,standard_account_type) VALUES($1,$2,$3,$4,'100','Cash',0)",{a,t,u,group});
  }
- const std::string center="a0000000-0000-4000-8000-000000000001",otherCenter="a0000000-0000-4000-8000-000000000002";
- sql("INSERT INTO core_cost_centers(id,tenant_id,name,created_by_user_id) VALUES($1,$2,'Live center',$3),($4,$5,'Foreign center',$3)",{center,tenant,actor,otherCenter,other});
+ const std::string center="a0000000-0000-4000-8000-000000000001",otherCenter="a0000000-0000-4000-8000-000000000002",parentCenter="a0000000-0000-4000-8000-000000000003";
+ sql("INSERT INTO core_cost_centers(id,tenant_id,name,created_by_user_id) VALUES($1,$2,'Operations',$3),($4,$5,'Foreign center',$3)",{parentCenter,tenant,actor,otherCenter,other});
+ sql("INSERT INTO core_cost_centers(id,tenant_id,parent_id,name,created_by_user_id) VALUES($1,$2,$3,'Live center',$4)",{center,tenant,parentCenter,actor});
  bool lockVerified=false,breakFinalRead=false;int failAtDetail=0;
  drogon::app().getDbClient()->execute=[&](const std::string& q,const std::vector<Json::Value>& params){
   if(failAtDetail&&q.find("INSERT INTO gl_budget_details")!=std::string::npos&&--failAtDetail==0)sql("SELECT 1/0");
@@ -79,7 +86,7 @@ int main(){
  auto call=[&](std::string op,std::string id="",Json::Value body=Json::Value{},std::string u="30000000-0000-4000-8000-000000000001",AuditIdentity who={tenant,actor}){return BudgetService::execute(op,id,u,body,who).get();};
  auto denied=[&](const Json::Value& b,const char* label){auto r=call("create","",b);check(!r.success&&r.error["code"]=="validation_error",label);};
  check(!call("list","",{},unit,{}).success,"anonymous denied");check(!call("list","",{},unit,{"",actor}).success,"host denied");check(!call("list","",{},foreign).success,"foreign unit denied");check(!call("list","",{},"bad").success,"invalid unit rejected");check(!call("unknown").success,"unknown op denied");
- auto opts=call("options");check(opts.success&&opts.result["accounts"].size()==1&&opts.result["accounts"][0]["id"]==account&&opts.result["costCenters"].size()==1&&opts.result["costCenters"][0]["id"]==center,"real GL/unit and cost-center/tenant lookups");check(call("list").result["data"].empty(),"initial empty list");
+ auto opts=call("options");check(opts.success&&opts.result["accounts"].size()==1&&opts.result["accounts"][0]["id"]==account&&opts.result["costCenters"].size()==2&&opts.result["costCenters"][0]["id"]==center&&opts.result["costCenters"][0]["parentId"]==parentCenter&&opts.result["costCenters"][1]["id"]==parentCenter&&opts.result["costCenters"][1]["parentId"].isNull(),"budget options preserve nested cost-center hierarchy for searchable picker");check(call("list").result["data"].empty(),"initial empty list");
  Json::Value input;input["accountingUnitId"]=unit;input["accountId"]=account;input["costCenterId"]=center;input["beginDate"]="2026-01-01";input["endDate"]="2026-03-01";input["details"]=Json::arrayValue;
  for(int m=1;m<=3;m++){Json::Value d;d["month"]=m;d["year"]=2026;d["budgetAmount"]=m==1?"99999999999999.999999":"0.000001";d["revisedAmount"]="1.234567";input["details"].append(d);}
  auto r=call("create","",input);if(!r.success)std::cerr<<r.toJson()<<std::endl;check(r.success,"persist header with complete details");const std::string id=r.result["id"].asString(),detailId=r.result["details"][0]["id"].asString();
@@ -106,12 +113,25 @@ int main(){
  sql("UPDATE gl_budget_composites SET is_deleted=true WHERE id=$1 AND is_deleted=false",{composite});check(call("update",id,patch).success,"deleted composite no longer blocks");
  sql("UPDATE gl_budgets SET organization_unit_id=$2,organization_unit_name='Legacy department' WHERE id=$1 AND is_deleted=false",{id,center});r=call("update",id,patch);check(r.success&&r.result["organizationUnitId"]==center&&r.result["organizationUnitName"]=="Legacy department","legacy org scope preserved on omitted update");patch["organizationUnitId"]=Json::nullValue;r=call("update",id,patch);check(r.success&&r.result["organizationUnitId"].isNull()&&r.result["organizationUnitName"]=="","legacy org explicitly clearable");
  sql("UPDATE gl_accounts SET status='inactive' WHERE id=$1 AND is_deleted=false",{account});check(call("options").result["accounts"].empty()&&!call("update",id,patch).success,"inactive GL unavailable and rejected");sql("UPDATE gl_accounts SET status='active',is_deleted=true WHERE id=$1 AND is_deleted=false",{account});check(call("options").result["accounts"].empty()&&!call("create","",input).success,"deleted GL unavailable and rejected");sql("UPDATE gl_accounts SET is_deleted=false WHERE id=$1",{account});
- sql("UPDATE core_cost_centers SET is_deleted=true WHERE id=$1 AND is_deleted=false",{center});check(call("options").result["costCenters"].empty()&&!call("create","",input).success,"deleted cost center unavailable and rejected");sql("UPDATE core_cost_centers SET is_deleted=false WHERE id=$1",{center});
+ sql("UPDATE core_cost_centers SET is_deleted=true WHERE id=$1 AND is_deleted=false",{center});auto remainingCenters=call("options").result["costCenters"];check(remainingCenters.size()==1&&remainingCenters[0]["id"]==parentCenter&&!call("create","",input).success,"deleted cost center unavailable and rejected");sql("UPDATE core_cost_centers SET is_deleted=false WHERE id=$1",{center});
  // Existing cost-center CRUD must see persisted budget references.
  check(call("update",id,input).success,"restore cost-center reference");auto centerDelete=business_desk::domain_services::CostCenterService::execute("delete",center,{}, {tenant,actor}).get();check(!centerDelete.success&&centerDelete.error["code"]=="conflict","persisted budget protects referenced cost center");
  r=call("delete",id,{},unit,{tenant,actor2});check(r.success&&r.result["isDeleted"].asBool(),"soft delete persisted budget");check(!call("get",id).success&&!call("delete",id).success&&!call("update",id,patch).success&&call("list").result["data"].empty(),"deleted parent excluded from every operation");
  check(sql("SELECT deleted_by_user_id FROM gl_budgets WHERE id=$1",{id})[0].value["deleted_by_user_id"]==actor2&&sql("SELECT count(*)::int AS count FROM gl_budget_details WHERE budget_id=$1 AND is_deleted=false",{id})[0].value["count"].asInt()==0,"header delete actor and no live details");
- r=call("create","",input);check(r.success&&r.result["id"]!=id,"soft-deleted schedule can be recreated");
+ r=call("create","",input);check(r.success&&r.result["id"]!=id,"soft-deleted schedule can be recreated");const std::string workflowId=r.result["id"].asString();
+ r=call("submit",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor});check(r.success&&r.result["status"]=="submitted"&&r.result["approvalEvents"].size()==1&&r.result["approvalEvents"][0]["action"]=="submitted","preparer submits budget with immutable audit event");
+ check(!call("update",workflowId,patch).success&&!call("delete",workflowId).success,"submitted budget is immutable");
+ const std::string budgetManagerRole="80000000-0000-4000-8000-000000000001",tenantAdminRole="80000000-0000-4000-8000-000000000002";
+ sql(R"SQL(INSERT INTO roles(id,tenant_id,permissions) VALUES($1,$3,'["budgets.manage"]'::jsonb),($2,$3,'["user_management.manage"]'::jsonb))SQL",{budgetManagerRole,tenantAdminRole,tenant});
+ Json::Value assignedRoles(Json::arrayValue);assignedRoles.append(tenantAdminRole);sql("UPDATE users SET roles=$2 WHERE id=$1",{actor,Json::FastWriter().write(assignedRoles)});
+ check(!call("approve",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor}).success,"tenant administrator cannot self-approve");
+ assignedRoles[0]=budgetManagerRole;sql("UPDATE users SET roles=$2 WHERE id=$1",{actor2,Json::FastWriter().write(assignedRoles)});
+ check(!call("approve",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor2}).success,"budget permission alone does not make a non-admin eligible to approve");
+ assignedRoles[0]=tenantAdminRole;sql("UPDATE users SET roles=$2 WHERE id=$1",{actor2,Json::FastWriter().write(assignedRoles)});
+ r=call("reject",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor2});check(!r.success,"rejection requires a reason");
+ Json::Value rejection;rejection["reason"]="Please update the monthly estimates.";r=call("reject",workflowId,rejection,unit,{tenant,actor2});check(r.success&&r.result["status"]=="draft"&&r.result["approvalEvents"].size()==2&&r.result["approvalEvents"][1]["reason"]==rejection["reason"],"admin rejection returns budget to editable draft and records reason");
+ check(call("submit",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor}).success,"rejected budget can be revised and resubmitted");r=call("approve",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor2});check(r.success&&r.result["status"]=="approved"&&r.result["approvalEvents"].size()==4,"tenant admin approves resubmitted budget");
+ r=call("close",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor2});check(r.success&&r.result["status"]=="closed"&&r.result["approvalEvents"].size()==5,"approved budget closes with audit history");check(!call("update",workflowId,patch).success&&!call("delete",workflowId).success,"closed budget remains immutable");
  // Maximum schedule length, broad SQL year bounds and shared tenant cost centers.
  auto wide=input;wide["accountingUnitId"]=unit2;wide["accountId"]=otherAccount;wide["beginDate"]="2027-01-01";wide["endDate"]="2031-12-01";wide["details"]=Json::arrayValue;
  for(int i=0;i<60;i++){Json::Value d;d["year"]=2027+i/12;d["month"]=i%12+1;d["budgetAmount"]="0.000001";d["revisedAmount"]="0";wide["details"].append(d);}
