@@ -52,10 +52,10 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
  dto::BaseApiResponse r;
  if(op=="options"){
   auto accounts=co_await db->execSqlCoro("SELECT id,account_name,account_number FROM gl_accounts WHERE tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false AND status='active' ORDER BY account_number,id",who.tenantId,unit);
-  auto centers=co_await db->execSqlCoro("SELECT id,name FROM core_cost_centers WHERE tenant_id=$1 AND is_deleted=false ORDER BY lower(name),id",who.tenantId);
+  auto centers=co_await db->execSqlCoro("SELECT id,name,parent_id FROM core_cost_centers WHERE tenant_id=$1 AND is_deleted=false ORDER BY lower(name),id",who.tenantId);
   r.result["accounts"]=Json::arrayValue;r.result["costCenters"]=Json::arrayValue;
   for(auto& row:accounts){Json::Value v;v["id"]=row["id"].as<std::string>();v["name"]=row["account_name"].as<std::string>();v["accountNumber"]=row["account_number"].as<std::string>();r.result["accounts"].append(v);}
-  for(auto& row:centers){Json::Value v;v["id"]=row["id"].as<std::string>();v["name"]=row["name"].as<std::string>();r.result["costCenters"].append(v);}r.success=true;co_return r;
+  for(auto& row:centers){Json::Value v;v["id"]=row["id"].as<std::string>();v["name"]=row["name"].as<std::string>();const auto parent=row["parent_id"].as<std::string>();v["parentId"]=parent.empty()?Json::Value():Json::Value(parent);r.result["costCenters"].append(v);}r.success=true;co_return r;
  }
  const std::string select="SELECT "+projection()+" FROM gl_budgets b WHERE b.tenant_id=$1 AND b.accounting_unit_id=$2 AND b.is_deleted=false";
  if(op=="list"){auto rows=co_await db->execSqlCoro(select+" ORDER BY b.begin_date DESC,b.id",who.tenantId,unit);r.result["data"]=Json::arrayValue;for(auto& row:rows)r.result["data"].append(decode(row));r.result["totalCount"]=Json::UInt64(rows.size());r.success=true;co_return r;}
