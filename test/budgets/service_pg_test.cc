@@ -60,7 +60,10 @@ int main(){
  migrate("database/migrations/011_budgets.down.sql");migrate("database/migrations/011_budgets.sql");
  auto pendingApproval=BudgetService::execute("list",tenant,pendingUnit,Json::Value{}, {tenant,actor}).get();check(!pendingApproval.success&&pendingApproval.error["code"]=="schema_not_ready"&&pendingApproval.error["message"].asString().find("048_budget_approval.sql")!=std::string::npos,"approval endpoints block until migration 048");
  migrate("database/migrations/048_budget_approval.sql");migrate("database/migrations/048_budget_approval.down.sql");migrate("database/migrations/048_budget_approval.sql");check(true,"budget schema and approval-event migrations apply clean up/down/up");
- sql("INSERT INTO tenants(id) VALUES($1),($2)",{tenant,other});sql("INSERT INTO users(id,tenant_id) VALUES($1,$3),($2,$3)",{actor,actor2,tenant});sql("UPDATE users SET is_tenant_admin_user=true WHERE id=$1",{actor2});
+ sql("ALTER TABLE users ADD COLUMN roles text NOT NULL DEFAULT '[]', ADD COLUMN user_groups text NOT NULL DEFAULT '[]'");
+ sql("CREATE TABLE IF NOT EXISTS roles(id uuid PRIMARY KEY,tenant_id uuid NOT NULL,permissions jsonb NOT NULL DEFAULT '[]'::jsonb)");
+ sql("CREATE TABLE IF NOT EXISTS user_groups(id uuid PRIMARY KEY,tenant_id uuid NOT NULL,roles text NOT NULL DEFAULT '[]')");
+ sql("INSERT INTO tenants(id) VALUES($1),($2)",{tenant,other});sql("INSERT INTO users(id,tenant_id) VALUES($1,$3),($2,$3)",{actor,actor2,tenant});
  const std::string unit="30000000-0000-4000-8000-000000000001",unit2="30000000-0000-4000-8000-000000000002",foreign="30000000-0000-4000-8000-000000000003",currency="40000000-0000-4000-8000-000000000001";
  sql("INSERT INTO core_currencies(id,code,name) VALUES($1,'GHS','Cedi')",{currency});
  for(auto [id,t]:std::vector<std::pair<std::string,std::string>>{{unit,tenant},{unit2,tenant},{foreign,other}})sql("INSERT INTO core_accounting_units(id,tenant_id,code,name,base_currency_id) VALUES($1,$2,$4,'Unit',$3)",{id,t,currency,id});
@@ -118,8 +121,13 @@ int main(){
  r=call("create","",input);check(r.success&&r.result["id"]!=id,"soft-deleted schedule can be recreated");const std::string workflowId=r.result["id"].asString();
  r=call("submit",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor});check(r.success&&r.result["status"]=="submitted"&&r.result["approvalEvents"].size()==1&&r.result["approvalEvents"][0]["action"]=="submitted","preparer submits budget with immutable audit event");
  check(!call("update",workflowId,patch).success&&!call("delete",workflowId).success,"submitted budget is immutable");
- check(!call("approve",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor}).success,"preparer cannot self-approve");
- check(!call("approve",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor2}).success,"non-admin cannot approve budget");
+ const std::string budgetManagerRole="80000000-0000-4000-8000-000000000001",tenantAdminRole="80000000-0000-4000-8000-000000000002";
+ sql(R"SQL(INSERT INTO roles(id,tenant_id,permissions) VALUES($1,$3,'["budgets.manage"]'::jsonb),($2,$3,'["user_management.manage"]'::jsonb))SQL",{budgetManagerRole,tenantAdminRole,tenant});
+ Json::Value assignedRoles(Json::arrayValue);assignedRoles.append(tenantAdminRole);sql("UPDATE users SET roles=$2 WHERE id=$1",{actor,Json::FastWriter().write(assignedRoles)});
+ check(!call("approve",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor}).success,"tenant administrator cannot self-approve");
+ assignedRoles[0]=budgetManagerRole;sql("UPDATE users SET roles=$2 WHERE id=$1",{actor2,Json::FastWriter().write(assignedRoles)});
+ check(!call("approve",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor2}).success,"budget permission alone does not make a non-admin eligible to approve");
+ assignedRoles[0]=tenantAdminRole;sql("UPDATE users SET roles=$2 WHERE id=$1",{actor2,Json::FastWriter().write(assignedRoles)});
  r=call("reject",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor2});check(!r.success,"rejection requires a reason");
  Json::Value rejection;rejection["reason"]="Please update the monthly estimates.";r=call("reject",workflowId,rejection,unit,{tenant,actor2});check(r.success&&r.result["status"]=="draft"&&r.result["approvalEvents"].size()==2&&r.result["approvalEvents"][1]["reason"]==rejection["reason"],"admin rejection returns budget to editable draft and records reason");
  check(call("submit",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor}).success,"rejected budget can be revised and resubmitted");r=call("approve",workflowId,Json::Value(Json::objectValue),unit,{tenant,actor2});check(r.success&&r.result["status"]=="approved"&&r.result["approvalEvents"].size()==4,"tenant admin approves resubmitted budget");
