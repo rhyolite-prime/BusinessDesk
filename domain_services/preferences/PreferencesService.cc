@@ -81,7 +81,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr tx, std::string op,
       "OR password_hash=$3) FOR SHARE",
       who.userId, who.tenantId, verifiedHash);
   if (tenant.empty() || actor.empty())
-    co_return fail("forbidden", "A live tenant administrator is required.");
+    co_return fail("forbidden", "An administrator is required.");
   dto::BaseApiResponse result;
   if (op == "save") {
     // Serialize first creation as well as edits; no client-controlled audit
