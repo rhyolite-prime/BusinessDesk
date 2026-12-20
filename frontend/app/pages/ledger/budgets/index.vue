@@ -461,11 +461,7 @@ onUnmounted(() => {
       >
         Refresh
       </button>
-      <p class="max-w-xl text-xs text-slate-400">
-        Amounts retain up to six decimals. Draft budgets can be submitted for
-        approval; tenant administrators review submitted budgets. Approved
-        schedules can be closed.
-      </p>
+       
       
     </section>
     <p
