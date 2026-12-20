@@ -62,6 +62,7 @@ g++ -std=c++20 -O0 -Wall -Wextra -Wpedantic -Werror=return-type \
   domain_services/dm/DmWorkflows.cc \
   domain_services/dm/DmEnterprise.cc \
   domain_services/dm/DmService.cc \
+  domain_services/shared/AccountingUnitGuard.cc \
   "$JSONCPP_SOURCE_DIR/dist/jsoncpp.cpp" \
   -o "$work/dm_test"
 "$work/dm_test"

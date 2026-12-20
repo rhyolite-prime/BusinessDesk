@@ -1,5 +1,6 @@
 #include "ReconciliationJobService.h"
 #include "XlsxReader.h"
+#include "domain_services/shared/AccountingUnitGuard.h"
 
 #include <algorithm>
 #include <cctype>
@@ -361,6 +362,10 @@ drogon::Task<dto::BaseApiResponse> ReconciliationJobService::journalPreview(
     try {
         const auto db = drogon::app().getDbClient();
         if (!db) co_return failure("database_error", "Journal transactions are temporarily unavailable.");
+        // Multi-business scope: the preview must reference this tenant's own live unit.
+        if (!(co_await business_desk::domain_services::unit_guard::activeUnitOwned(
+                db, identity.tenantId, accountingUnitId, identity.userId)))
+            co_return failure("not_found", "Active accounting unit not found.");
         const auto countRows = co_await db->execSqlCoro(
             "SELECT count(*)::bigint AS count FROM gl_journal_lines l JOIN gl_journal_batches b ON b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id AND b.id=l.journal_batch_id WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND l.account_id=$3::uuid AND l.transaction_date>=$4::date AND l.transaction_date<=$5::date",
             identity.tenantId, accountingUnitId, accountId, dateFrom, dateTo);

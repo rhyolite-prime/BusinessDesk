@@ -10,6 +10,8 @@ export interface LedgerAccountHead {
   standardAccountType: StandardAccountType
   sortOrder: number
   isActive: boolean
+  /** Users permitted to post transactions through this center (cost-center permissions). */
+  allowedUserIds?: string[]
 }
 
 export interface LedgerAccountControl {

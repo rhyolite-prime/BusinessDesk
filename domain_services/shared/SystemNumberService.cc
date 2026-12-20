@@ -3,6 +3,7 @@
 #include <regex>
 #include <cstdint>
 #include <set>
+#include <stdexcept>
 namespace business_desk::domain_services {
 namespace {
 using namespace drogon::orm;
@@ -137,5 +138,40 @@ drogon::Task<dto::BaseApiResponse> SystemNumberService::execute(std::string op,s
   if(!(co_await utils::CommitTransaction{std::move(tx)}))co_return fail("database_error","Unable to commit numbering changes.");co_return result;
  }catch(const UniqueViolation&){co_return fail("conflict","Module and key already exist in this scope.");}
  catch(const std::exception&){co_return fail("database_error","System number service unavailable.");}
+}
+drogon::Task<void> SystemNumberService::seedUnitCounter(drogon::orm::DbClient* db,const std::string& tenantId,const std::string& unitId,const std::string& systemNumberId,const std::string& userId){
+ // Idempotent: copies the tenant definition's high-water mark the first time
+ // a business touches a key, so pre-migration numbers are never reissued.
+ co_await db->execSqlCoro(
+  "INSERT INTO core_unit_system_counters "
+  "(tenant_id,accounting_unit_id,system_number_id,last_no,created_by,updated_by) "
+  "SELECT $1::uuid,$2::uuid,$3::uuid,s.last_no,$4::uuid,$4::uuid "
+  "FROM core_system_numbers s WHERE s.id=$3::uuid "
+  "ON CONFLICT (tenant_id,accounting_unit_id,system_number_id) DO NOTHING",
+  tenantId,unitId,systemNumberId,userId);
+ co_return;
+}
+drogon::Task<int64_t> SystemNumberService::reserveUnitNumber(drogon::orm::DbClient* db,const std::string& tenantId,const std::string& unitId,const std::string& systemNumberId,const std::string& userId){
+ co_await seedUnitCounter(db,tenantId,unitId,systemNumberId,userId);
+ // Atomic per-business increment; the row lock serializes concurrent writers.
+ auto rows=co_await db->execSqlCoro(
+  "UPDATE core_unit_system_counters SET last_no=last_no+1,updated_at=now(),updated_by=$4::uuid "
+  "WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid AND system_number_id=$3::uuid AND last_no<2147483647 "
+  "RETURNING last_no",tenantId,unitId,systemNumberId,userId);
+ if(rows.empty())throw std::runtime_error("System number sequence is exhausted.");
+ const int next=rows.front()["last_no"].as<int>();
+ // Refresh the tenant definition's high-water mark so the administration
+ // screen keeps showing how far numbering has progressed overall.
+ co_await db->execSqlCoro(
+  "UPDATE core_system_numbers SET last_no=GREATEST(last_no,$2::int),last_modified_at=now(),"
+  "last_modified_by_user_id=$3::uuid WHERE id=$1::uuid",systemNumberId,next,userId);
+ co_return static_cast<int64_t>(next);
+}
+drogon::Task<int64_t> SystemNumberService::peekUnitNumber(drogon::orm::DbClient* db,const std::string& tenantId,const std::string& unitId,const std::string& systemNumberId,int64_t fallback){
+ auto rows=co_await db->execSqlCoro(
+  "SELECT last_no FROM core_unit_system_counters WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid AND system_number_id=$3::uuid",
+  tenantId,unitId,systemNumberId);
+ if(rows.empty())co_return fallback;
+ co_return static_cast<int64_t>(rows.front()["last_no"].as<int>());
 }
 }

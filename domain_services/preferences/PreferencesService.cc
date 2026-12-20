@@ -1,8 +1,10 @@
 #include "PreferencesService.h"
 #include "utils/TransactionUtil.h"
 #include <bcrypt.h>
+#include <map>
 #include <regex>
 #include <set>
+#include <stdexcept>
 namespace business_desk::domain_services {
 namespace {
 using namespace drogon::orm;
@@ -161,13 +163,17 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr tx, std::string op,
   co_return result;
 }
 } // namespace
+drogon::Task<dto::BaseApiResponse> runUnitReset(
+    drogon::orm::DbClientPtr tx, const std::string &op, Json::Value body,
+    utils::AuditIdentity who);
+
 drogon::Task<dto::BaseApiResponse>
 PreferencesService::execute(std::string op, Json::Value body,
                             utils::AuditIdentity who) {
   if (!uuid(who.tenantId) || !uuid(who.userId))
     co_return fail("unauthorized", "Tenant authentication required.");
   if (op != "get" && op != "save" && op != "preview" && op != "reset" &&
-      op != "history")
+      op != "history" && op != "unit-preview" && op != "unit-reset")
     co_return fail("validation_error", "Invalid preferences operation.");
   if (op == "save" &&
       (!fields(body, {"settings", "version"}) || !body["version"].isInt() ||
@@ -202,6 +208,28 @@ PreferencesService::execute(std::string op, Json::Value body,
     co_return fail("validation_error",
                    "Provide an owned preview plan, password, exact "
                    "confirmation and a reason (1–500 bytes).");
+  if (op == "unit-preview" &&
+      (!fields(body, {"accountingUnitId"}) ||
+       !body["accountingUnitId"].isString() ||
+       !uuid(body["accountingUnitId"].asString())))
+    co_return fail("validation_error", "Choose the business to preview.");
+  if (op == "unit-reset" &&
+      (!fields(body, {"accountingUnitId", "password", "confirmation",
+                      "reason"}) ||
+       !body["accountingUnitId"].isString() ||
+       !uuid(body["accountingUnitId"].asString()) ||
+       !body["password"].isString() || body["password"].asString().empty() ||
+       body["password"].asString().size() > 1024 ||
+       body["password"].asString().find('\0') != std::string::npos ||
+       !body["confirmation"].isString() ||
+       body["confirmation"].asString().size() > 200 ||
+       !body["reason"].isString() || body["reason"].asString().size() > 500 ||
+       body["reason"].asString().find_first_not_of(" \t\r\n") ==
+           std::string::npos ||
+       body["reason"].asString().find('\0') != std::string::npos))
+    co_return fail("validation_error",
+                   "Provide the business, password, its exact code and a "
+                   "reason (1–500 bytes).");
   try {
     auto db = drogon::app().getDbClient();
     auto ready = co_await db->execSqlCoro(
@@ -310,6 +338,69 @@ PreferencesService::execute(std::string op, Json::Value body,
       }
       body.removeMember("password");
     }
+    if (op == "unit-preview" || op == "unit-reset") {
+      if (op == "unit-reset") {
+        auto limit = co_await db->execSqlCoro(
+            "INSERT INTO core_tenant_reset_auth_limits(tenant_id,user_id) "
+            "VALUES($1,$2) ON CONFLICT(tenant_id,user_id) DO UPDATE SET "
+            "attempts=CASE WHEN "
+            "core_tenant_reset_auth_limits.window_start<now()-interval '15 "
+            "minutes' THEN 1 ELSE core_tenant_reset_auth_limits.attempts+1 "
+            "END,window_start=CASE WHEN "
+            "core_tenant_reset_auth_limits.window_start<now()-interval '15 "
+            "minutes' THEN now() ELSE core_tenant_reset_auth_limits.window_start "
+            "END RETURNING attempts",
+            who.tenantId, who.userId);
+        if (limit[0]["attempts"].as<int>() > 5)
+          co_return fail(
+              "rate_limited",
+              "Too many reset authentication attempts. Try again in 15 minutes.");
+        const std::string hash = actor[0]["password_hash"].as<std::string>();
+        if (!bcrypt::validatePassword(body["password"].asString(), hash)) {
+          co_await db->execSqlCoro(
+              "INSERT INTO "
+              "core_tenant_reset_events(tenant_id,created_by_user_id,status,"
+              "reason,details) VALUES($1,$2,'failed','Unit reauthentication "
+              "failed','{\"scope\":\"unit\"}')",
+              who.tenantId, who.userId);
+          co_return fail("reauthentication_failed",
+                         "Current password is incorrect. No data was changed.");
+        }
+        body.removeMember("password");
+      }
+      auto utx = co_await db->newTransactionCoro();
+      dto::BaseApiResponse unitResult;
+      try {
+        unitResult = co_await runUnitReset(utx, op, body, who);
+      } catch (...) {
+        utx->rollback();
+        throw;
+      }
+      if (!unitResult.success) {
+        utx->rollback();
+        utx.reset();
+        if (op == "unit-reset") {
+          Json::Value details;
+          details["scope"] = "unit";
+          details["unitId"] = body["accountingUnitId"].asString();
+          details["error"] = unitResult.error["message"].asString();
+          co_await db->execSqlCoro(
+              "INSERT INTO "
+              "core_tenant_reset_events(tenant_id,created_by_user_id,status,"
+              "reason,details) VALUES($1,$2,'failed',$3,$4::jsonb)",
+              who.tenantId, who.userId,
+              std::string("Unit reset rejected: ") +
+                  unitResult.error["message"].asString(),
+              Json::FastWriter().write(details));
+        }
+        co_return unitResult;
+      }
+      if (!(co_await utils::CommitTransaction{std::move(utx)}))
+        co_return fail("database_error",
+                       "Commit could not be confirmed. Review reset history "
+                       "before retrying.");
+      co_return unitResult;
+    }
     auto tx = co_await db->newTransactionCoro();
     try {
       result = co_await run(tx, op, body, who, hash);
@@ -339,5 +430,184 @@ PreferencesService::execute(std::string op, Json::Value body,
                    "Preferences/reset service unavailable. No partial reset is "
                    "committed; review history before retrying.");
   }
+}
+
+// Unit-scoped reset (Phase 3): registry tables that carry the unit column,
+// deleted children-first through the FK graph, plus the per-business counter
+// tables. The company profile and tenant-shared master data never qualify.
+drogon::Task<dto::BaseApiResponse> runUnitReset(
+    drogon::orm::DbClientPtr tx, const std::string &op, Json::Value body,
+    utils::AuditIdentity who) {
+  const std::string unitId = body["accountingUnitId"].asString();
+  const auto unitRows = co_await tx->execSqlCoro(
+      "SELECT code,name,is_deleted FROM core_accounting_units WHERE "
+      "tenant_id=$1 AND id=$2",
+      who.tenantId, unitId);
+  if (unitRows.empty() || unitRows[0]["is_deleted"].as<bool>())
+    co_return fail("not_found", "Business not found.");
+  const std::string code = unitRows[0]["code"].as<std::string>();
+  const std::string name = unitRows[0]["name"].as<std::string>();
+
+  const std::string cte =
+      "WITH scoped AS ("
+      " SELECT r.table_name FROM core_tenant_reset_registry r"
+      " WHERE to_regclass(format('%I.%I',current_schema(),r.table_name)) IS "
+      "NOT NULL AND EXISTS (SELECT 1 FROM pg_attribute a WHERE "
+      "a.attrelid=to_regclass(format('%I.%I',current_schema(),r.table_name)) "
+      "AND a.attname='accounting_unit_id' AND NOT a.attisdropped)"
+      "), edges AS ("
+      " SELECT c.conrelid::regclass::text AS child,"
+      " c.confrelid::regclass::text AS parent FROM pg_constraint c"
+      " WHERE c.contype='f' AND c.conrelid<>c.confrelid"
+      " AND c.conrelid::regclass::text IN (SELECT table_name FROM scoped)"
+      " AND c.confrelid::regclass::text IN (SELECT table_name FROM scoped)"
+      "), depth(t,d) AS ("
+      " SELECT table_name,0 FROM scoped"
+      " UNION ALL"
+      " SELECT e.child,d.d+1 FROM edges e JOIN depth d ON e.parent=d.t"
+      " WHERE d.d<64"
+      ")";
+
+  // Unregistered unit-scoped tables block the reset, matching the
+  // tenant-level discipline; boundary and counter tables are exempt because
+  // they are handled explicitly.
+  const auto unknown = co_await tx->execSqlCoro(
+      "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid="
+      "c.relnamespace WHERE n.nspname=current_schema() AND c.relkind='r'"
+      " AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND "
+      "a.attname='accounting_unit_id' AND NOT a.attisdropped)"
+      " AND c.relname NOT IN (SELECT table_name FROM core_tenant_reset_registry)"
+      " AND c.relname NOT IN ('core_accounting_units',"
+      "'core_unit_system_counters','gl_supplier_voucher_sequences') ORDER BY 1");
+  Json::Value blocked = Json::arrayValue;
+  for (const auto &row : unknown) blocked.append(row["relname"].as<std::string>());
+
+  auto modules = co_await tx->execSqlCoro(
+      "SELECT table_name,module FROM core_tenant_reset_registry");
+  std::map<std::string, std::string> moduleFor;
+  for (const auto &row : modules)
+    moduleFor[row["table_name"].as<std::string>()] =
+        row["module"].as<std::string>();
+
+  auto ordered = co_await tx->execSqlCoro(
+      cte + " SELECT t AS table_name FROM (SELECT t,max(d) AS d FROM depth "
+            "GROUP BY t) x ORDER BY x.d DESC, x.t");
+  static const std::regex tableName("^[a-z_][a-z0-9_]*$");
+
+  if (op == "unit-preview") {
+    dto::BaseApiResponse r;
+    r.success = true;
+    r.result["unit"]["id"] = unitId;
+    r.result["unit"]["code"] = code;
+    r.result["unit"]["name"] = name;
+    r.result["blocked"] = blocked;
+    Json::Value items = Json::arrayValue;
+    int64_t total = 0;
+    for (const auto &row : ordered) {
+      const auto table = row["table_name"].as<std::string>();
+      if (!std::regex_match(table, tableName))
+        throw std::runtime_error("Unexpected table name in reset surface.");
+      const auto count = co_await tx->execSqlCoro(
+          "SELECT count(*)::bigint AS n FROM ONLY " + table +
+              " WHERE tenant_id=$1 AND accounting_unit_id=$2",
+          who.tenantId, unitId);
+      Json::Value item;
+      item["table"] = table;
+      const auto module = moduleFor.find(table);
+      item["module"] = module == moduleFor.end() ? "" : module->second;
+      const auto n =
+          count.empty() ? int64_t(0) : count.front()["n"].as<int64_t>();
+      item["rows"] = static_cast<Json::Int64>(n);
+      total += n;
+      items.append(item);
+    }
+    r.result["tables"] = items;
+    const auto counters = co_await tx->execSqlCoro(
+        "SELECT (SELECT count(*)::bigint FROM core_unit_system_counters WHERE "
+        "tenant_id=$1 AND accounting_unit_id=$2) AS counters,"
+        "(SELECT count(*)::bigint FROM gl_supplier_voucher_sequences WHERE "
+        "tenant_id=$1 AND accounting_unit_id=$2) AS sequences",
+        who.tenantId, unitId);
+    if (!counters.empty()) {
+      r.result["counters"] =
+          static_cast<Json::Int64>(counters.front()["counters"].as<int64_t>());
+      r.result["sequences"] =
+          static_cast<Json::Int64>(counters.front()["sequences"].as<int64_t>());
+    }
+    r.result["totalRows"] = static_cast<Json::Int64>(total);
+    co_return r;
+  }
+
+  if (!blocked.empty()) {
+    std::string list;
+    for (const auto &entry : blocked) {
+      if (!list.empty()) list += ", ";
+      list += entry.asString();
+    }
+    co_return fail(
+        "conflict",
+        (std::string("Unregistered unit-scoped tables block this reset: ") +
+         list + ". Register them in core_tenant_reset_registry first.")
+            .c_str());
+  }
+  auto trimmed = [](std::string text) {
+    const auto a = text.find_first_not_of(" \t\r\n");
+    const auto b = text.find_last_not_of(" \t\r\n");
+    return a == std::string::npos ? std::string{} : text.substr(a, b - a + 1);
+  };
+  if (trimmed(body["confirmation"].asString()) != code)
+    co_return fail("validation_error",
+                   "Type the business code exactly to confirm the reset.");
+
+  Json::Value items = Json::arrayValue;
+  int64_t total = 0;
+  for (const auto &row : ordered) {
+    const auto table = row["table_name"].as<std::string>();
+    if (!std::regex_match(table, tableName))
+      throw std::runtime_error("Unexpected table name in reset surface.");
+    const auto removed = co_await tx->execSqlCoro(
+        "DELETE FROM ONLY " + table +
+            " WHERE tenant_id=$1 AND accounting_unit_id=$2",
+        who.tenantId, unitId);
+    const auto n = static_cast<int64_t>(removed.affectedRows());
+    Json::Value item;
+    item["table"] = table;
+    const auto module = moduleFor.find(table);
+    item["module"] = module == moduleFor.end() ? "" : module->second;
+    item["rows"] = static_cast<Json::Int64>(n);
+    items.append(item);
+    total += n;
+  }
+  const auto counters = co_await tx->execSqlCoro(
+      "DELETE FROM core_unit_system_counters WHERE tenant_id=$1 AND "
+      "accounting_unit_id=$2",
+      who.tenantId, unitId);
+  const auto sequences = co_await tx->execSqlCoro(
+      "DELETE FROM gl_supplier_voucher_sequences WHERE tenant_id=$1 AND "
+      "accounting_unit_id=$2",
+      who.tenantId, unitId);
+  const int64_t counterRows = static_cast<int64_t>(counters.affectedRows());
+  const int64_t sequenceRows = static_cast<int64_t>(sequences.affectedRows());
+
+  Json::Value details;
+  details["scope"] = "unit";
+  details["unitId"] = unitId;
+  details["unitCode"] = code;
+  details["unitName"] = name;
+  details["items"] = items;
+  details["counters"] = static_cast<Json::Int64>(counterRows);
+  details["sequences"] = static_cast<Json::Int64>(sequenceRows);
+  details["deletedRows"] =
+      static_cast<Json::Int64>(total + counterRows + sequenceRows);
+  co_await tx->execSqlCoro(
+      "INSERT INTO core_tenant_reset_events(tenant_id,created_by_user_id,"
+      "status,reason,details) VALUES($1,$2,'completed',$3,$4::jsonb)",
+      who.tenantId, who.userId, body["reason"].asString(),
+      Json::FastWriter().write(details));
+
+  dto::BaseApiResponse r;
+  r.success = true;
+  r.result = details;
+  co_return r;
 }
 } // namespace business_desk::domain_services

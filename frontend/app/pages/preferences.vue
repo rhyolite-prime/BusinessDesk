@@ -43,6 +43,84 @@ const error = ref(''),
   blocked = ref<string[]>([]),
   history = ref<ResetEvent[]>([]),
   historyError = ref('')
+const { businesses, loadBusinesses } = useActiveBusiness()
+const unitResetUnitId = ref('')
+type UnitPreview = {
+  unit: { id: string; code: string; name: string }
+  tables: Item[]
+  counters: number
+  sequences: number
+  totalRows: number
+  blocked: string[]
+}
+const unitPreview = ref<UnitPreview | null>(null),
+  unitConfirmation = ref(''),
+  unitPassword = ref(''),
+  unitReason = ref(''),
+  unitBusy = ref(false),
+  unitError = ref(''),
+  unitSuccess = ref('')
+watch(
+  () => canManage.value,
+  (manage) => {
+    if (manage && !businesses.value.length) void loadBusinesses()
+  },
+  { immediate: true },
+)
+watch(unitResetUnitId, () => {
+  unitPreview.value = null
+  unitError.value = ''
+  unitSuccess.value = ''
+  unitConfirmation.value = ''
+})
+async function previewUnitReset() {
+  if (!unitResetUnitId.value || unitBusy.value) return
+  unitBusy.value = true
+  unitError.value = ''
+  unitSuccess.value = ''
+  try {
+    unitPreview.value = await $fetch<UnitPreview>(
+      '/api/preferences/unit-reset/preview',
+      {
+        method: 'POST',
+        body: { accountingUnitId: unitResetUnitId.value },
+      },
+    )
+  } catch (e: any) {
+    unitPreview.value = null
+    unitError.value = message(e)
+  } finally {
+    unitBusy.value = false
+  }
+}
+async function executeUnitReset() {
+  if (!unitPreview.value || unitBusy.value) return
+  unitBusy.value = true
+  unitError.value = ''
+  try {
+    const result = await $fetch<{ deletedRows: number; unitCode: string }>(
+      '/api/preferences/unit-reset/execute',
+      {
+        method: 'POST',
+        body: {
+          accountingUnitId: unitResetUnitId.value,
+          password: unitPassword.value,
+          confirmation: unitConfirmation.value,
+          reason: unitReason.value,
+        },
+      },
+    )
+    unitSuccess.value = `Reset ${result.unitCode}: ${result.deletedRows} records removed. Shared firm data was not touched.`
+    unitPreview.value = null
+    unitPassword.value = ''
+    unitReason.value = ''
+    unitConfirmation.value = ''
+  } catch (e: any) {
+    unitError.value = message(e)
+  } finally {
+    unitBusy.value = false
+  }
+}
 const scope = ref<'selected' | 'all'>('selected'),
   selected = ref<string[]>([]),
   plan = ref<Plan | null>(null),
@@ -652,6 +730,125 @@ const sample = computed(() => {
             >
           </div>
         </form>
+      </BaseCard>
+      <BaseCard
+        v-if="canManage"
+        title="Reset one business"
+        subtitle="Wipe a single business's books — journals, vouchers, inventory movements and periods — while the firm's shared profile, users and master data stay intact. Preview first, then confirm with your password and the business code."
+        icon="trash"
+      >
+        <div class="space-y-4">
+          <label class="block text-sm font-semibold"
+            >Business
+            <select
+              v-model="unitResetUnitId"
+              class="preference-input mt-2"
+              :disabled="unitBusy"
+            >
+              <option value="" disabled>Select a business</option>
+              <option
+                v-for="business in businesses"
+                :key="business.id"
+                :value="business.id"
+              >
+                {{ business.code }} · {{ business.name }}
+              </option>
+            </select>
+          </label>
+          <BaseButton
+            variant="secondary"
+            icon="eye"
+            :disabled="!unitResetUnitId || unitBusy"
+            @click="previewUnitReset"
+            >Preview business reset</BaseButton
+          >
+          <p v-if="unitError" role="alert" class="text-sm text-red-700">
+            {{ unitError }}
+          </p>
+          <p
+            v-if="unitSuccess"
+            role="status"
+            class="text-sm text-green-700 dark:text-green-400"
+          >
+            {{ unitSuccess }}
+          </p>
+          <div
+            v-if="unitPreview"
+            class="rounded-lg border border-line p-4 text-sm"
+          >
+            <p class="font-semibold">
+              {{ unitPreview.unit.code }} · {{ unitPreview.unit.name }} —
+              {{ unitPreview.totalRows }} records across
+              {{ unitPreview.tables.length }} tables
+            </p>
+            <p class="mt-1 text-xs text-ink-faint">
+              {{ unitPreview.counters }} number counters ·
+              {{ unitPreview.sequences }} voucher sequences
+            </p>
+            <p
+              v-if="unitPreview.blocked.length"
+              role="alert"
+              class="mt-2 text-xs text-red-700"
+            >
+              Blocked by unregistered tables:
+              {{ unitPreview.blocked.join(', ') }}
+            </p>
+            <ul class="mt-3 max-h-44 space-y-1 overflow-y-auto text-xs text-ink-soft">
+              <li
+                v-for="table in unitPreview.tables"
+                :key="table.table"
+                class="flex justify-between gap-3"
+              >
+                <span class="break-all">{{ table.table }}</span
+                ><span class="shrink-0 tabular-nums">{{ table.rows }}</span>
+              </li>
+            </ul>
+            <div class="mt-4 grid gap-3 sm:grid-cols-2">
+              <label class="block text-xs font-semibold"
+                >Type {{ unitPreview.unit.code }} to confirm
+                <input
+                  v-model="unitConfirmation"
+                  class="preference-input mt-1"
+                  :placeholder="unitPreview.unit.code"
+                  autocomplete="off"
+                />
+              </label>
+              <label class="block text-xs font-semibold"
+                >Your password
+                <input
+                  v-model="unitPassword"
+                  type="password"
+                  class="preference-input mt-1"
+                  autocomplete="current-password"
+                />
+              </label>
+              <label class="block text-xs font-semibold sm:col-span-2"
+                >Reason
+                <input
+                  v-model="unitReason"
+                  maxlength="500"
+                  class="preference-input mt-1"
+                  placeholder="Why this business is being reset"
+                />
+              </label>
+            </div>
+            <BaseButton
+              variant="danger"
+              class="mt-4"
+              :disabled="
+                unitBusy ||
+                unitPreview.blocked.length > 0 ||
+                unitConfirmation !== unitPreview.unit.code ||
+                !unitPassword ||
+                !unitReason.trim()
+              "
+              @click="executeUnitReset"
+              >{{
+                unitBusy ? 'Resetting…' : 'Permanently reset this business'
+              }}</BaseButton
+            >
+          </div>
+        </div>
       </BaseCard>
       <BaseCard
         v-if="canManage"

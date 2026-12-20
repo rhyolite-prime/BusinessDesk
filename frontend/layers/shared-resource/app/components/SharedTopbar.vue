@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, Bell, ChevronDown, LayoutGrid, LogOut, Menu, Moon, Search, Sun, X } from '@lucide/vue'
+import { ArrowRight, Bell, Building2, Check, ChevronDown, LayoutGrid, LogOut, Menu, Moon, Search, Sun, X } from '@lucide/vue'
 import { dashboardDateRange } from '../../../../app/features/ledger/dashboard-filters'
 
 interface SearchNavigationItem {
@@ -47,6 +47,37 @@ watch([notificationUnit, () => `${user.value?.accountId}:${user.value?.username}
   notificationsLoading.value = false
   notificationsError.value = false
   notificationsOpen.value = false
+})
+
+// Global active-business switcher: one shared selection drives every module.
+const { businessId, businesses, loading: businessesLoading, error: businessesError, ensureBusiness, loadBusinesses, selectBusiness, resetBusinesses } = useActiveBusiness()
+const businessMenuOpen = ref(false)
+const currentBusiness = computed(() => businesses.value.find(business => business.id === businessId.value))
+const businessLabel = computed(() =>
+  currentBusiness.value ? `${currentBusiness.value.code} · ${currentBusiness.value.name}` : 'Select business')
+
+function toggleBusinessMenu() {
+  businessMenuOpen.value = !businessMenuOpen.value
+  notificationsOpen.value = false
+  userMenuOpen.value = false
+  searchFocused.value = false
+  if (businessMenuOpen.value) {
+    // Always re-read the catalog when opening so deactivations and new
+    // businesses appear without a full page reload.
+    void loadBusinesses()
+  }
+}
+
+function chooseBusiness(id: string) {
+  selectBusiness(id)
+  businessMenuOpen.value = false
+}
+
+// A changed identity (login/logout) invalidates the previous tenant's catalog.
+watch(() => `${user.value?.accountId}:${user.value?.username}`, () => {
+  businessMenuOpen.value = false
+  resetBusinesses()
+  if (user.value) void ensureBusiness()
 })
 
 const currentName = computed(() => user.value?.displayName || user.value?.username || 'BusinessDesk user')
@@ -108,12 +139,14 @@ function go(to: string) {
   searchFocused.value = false
   notificationsOpen.value = false
   userMenuOpen.value = false
+  businessMenuOpen.value = false
   router.push(to)
 }
 
 async function toggleNotifications() {
   notificationsOpen.value = !notificationsOpen.value
   userMenuOpen.value = false
+  businessMenuOpen.value = false
   searchFocused.value = false
   if (!notificationsOpen.value || notificationsLoaded.value || notificationsLoading.value) return
 
@@ -139,6 +172,7 @@ function closePopovers() {
   searchFocused.value = false
   notificationsOpen.value = false
   userMenuOpen.value = false
+  businessMenuOpen.value = false
 }
 
 function handleDocumentClick(event: MouseEvent) {
@@ -152,7 +186,10 @@ watch(searchFocused, async (open) => {
   }
 })
 
-onMounted(() => document.addEventListener('click', handleDocumentClick))
+onMounted(() => {
+  document.addEventListener('click', handleDocumentClick)
+  void ensureBusiness()
+})
 onBeforeUnmount(() => document.removeEventListener('click', handleDocumentClick))
 </script>
 
@@ -223,6 +260,47 @@ onBeforeUnmount(() => document.removeEventListener('click', handleDocumentClick)
       </div>
 
       <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+        <div v-if="businesses.length" class="relative" data-popover>
+          <button
+            type="button"
+            class="flex max-w-[14rem] items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-xs font-semibold text-ink-soft transition hover:bg-surface"
+            :aria-label="`Active business: ${businessLabel}`"
+            aria-haspopup="menu"
+            :aria-expanded="businessMenuOpen"
+            :title="`Active business: ${businessLabel}`"
+            @click="toggleBusinessMenu"
+          >
+            <Building2 :size="15" class="shrink-0 text-ink-faint" />
+            <span class="truncate">{{ businessLabel }}</span>
+            <ChevronDown :size="14" class="shrink-0 text-ink-faint" />
+          </button>
+          <Transition name="pop">
+            <div
+              v-if="businessMenuOpen"
+              role="menu"
+              class="absolute right-0 mt-2 max-h-80 w-72 overflow-y-auto rounded-xl border border-line bg-surface shadow-xl"
+            >
+              <p class="px-4 pb-1 pt-3 text-[10px] font-bold uppercase tracking-wider text-ink-faint">Active business</p>
+              <button
+                v-for="business in businesses"
+                :key="business.id"
+                type="button"
+                role="menuitem"
+                class="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-primary-soft/60"
+                @click="chooseBusiness(business.id)"
+              >
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-sm font-medium text-ink">{{ business.name }}</span>
+                  <span class="mt-0.5 block truncate text-[11px] text-ink-faint">{{ business.code }}</span>
+                </span>
+                <Check v-if="business.id === businessId" :size="15" class="shrink-0 text-primary" />
+              </button>
+              <p v-if="businessesLoading" class="px-4 py-3 text-[11px] text-ink-faint">Loading businesses…</p>
+              <p v-else-if="businessesError" class="px-4 py-3 text-[11px] text-rose-500">{{ businessesError }}</p>
+            </div>
+          </Transition>
+        </div>
+
         <button
           type="button"
           class="rounded-lg p-2 text-ink-soft transition hover:bg-canvas"

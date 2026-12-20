@@ -68,6 +68,7 @@ interface ConsolidatedAccountAllocation {
 
 const route = useRoute()
 const router = useRouter()
+const request = useRequestFetch()
 const api = useLedgerApi()
 const setup = useLedgerSetup()
 const pettyCash = useLedgerPettyCash()
