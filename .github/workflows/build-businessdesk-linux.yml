@@ -1,0 +1,67 @@
+name: Build BusinessDesk API for Ubuntu 22.x
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      # Check out BusinessDesk and the Bcrypt.cpp/jwt-cpp submodules.
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Install the compiler and libraries required by Drogon and BusinessDesk.
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake git pkg-config \
+            libjsoncpp-dev uuid-dev libssl-dev zlib1g-dev \
+            libpq-dev libhiredis-dev libsqlite3-dev \
+            libcurl4-openssl-dev libyaml-cpp-dev libbrotli-dev libnghttp2-dev
+
+      # v1.9.14 includes drogon::utils::utf8Length, used by the generated models.
+      - name: Install Drogon
+        env:
+          DROGON_VERSION: v1.9.14
+        run: |
+          git clone --depth 1 --branch "$DROGON_VERSION" \
+            https://github.com/drogonframework/drogon.git /tmp/drogon
+          git -C /tmp/drogon submodule update --init --recursive --depth 1
+          cmake -S /tmp/drogon -B /tmp/drogon/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_STANDARD=20 \
+            -DBUILD_POSTGRESQL=ON \
+            -DBUILD_EXAMPLES=OFF \
+            -DBUILD_TESTING=OFF
+          cmake --build /tmp/drogon/build --parallel "$(nproc)"
+          sudo cmake --install /tmp/drogon/build
+
+      # Build the C++ API as a Linux executable.
+      - name: Build BusinessDesk
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_STANDARD=20 \
+            -DBUILD_TESTING=OFF
+          cmake --build build --parallel "$(nproc)"
+          test -x build/BusinessDeskApi
+
+      - name: List build directory files
+        run: ls -lh build/BusinessDeskApi
+
+      # Make the executable available as a downloadable GitHub Actions artifact.
+      - name: Upload Binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: businessdesk-api-linux
+          path: build/BusinessDeskApi
+          if-no-files-found: error
