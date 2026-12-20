@@ -73,7 +73,7 @@ export async function budgetRequest(
     const code = e?.data?.error?.code || e?.response?._data?.error?.code || e?.data?.code;
     if (code === "schema_not_ready") throw createError({
       statusCode: 503,
-      statusMessage: "Budget database upgrade required. Apply migrations 011_budgets.sql and 048_budget_approval.sql to the backend database.",
+      statusMessage: "Budget database upgrade required. Apply migrations 011_budgets.sql, 048_budget_approval.sql and 049_budgets_cost_center.sql to the backend database.",
     });
     const messages: Record<number, string> = {
       400: "Invalid budget/workflow input. Check the GL, month range, monthly amounts, and any required rejection reason.",
