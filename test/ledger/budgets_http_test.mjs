@@ -23,14 +23,23 @@ const upstream=http.createServer(async(req,res)=>{
  if(envelopeSchemaMissing){res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify({success:false,error:{code:'schema_not_ready',message:'PRIVATE database details'}}))}
  if(![unit,unit2].includes(u))return send(404,null)
  if(url.pathname.endsWith('/options'))return send(200,choices)
- const id=url.pathname.split('/')[5],row=rows.find(r=>r.accountingUnitId===u&&r.id===id)
+ const id=url.pathname.split('/')[5],action=url.pathname.split('/')[6],row=rows.find(r=>r.accountingUnitId===u&&r.id===id)
+ if(action&&req.method==='POST'){
+  if(!row)return send(404,null)
+  const expected={submit:'draft',approve:'submitted',reject:'submitted',close:'approved'}[action]
+  if(row.status!==expected)return send(409,null,{code:'conflict'})
+  if(action==='reject'&&!body?.reason?.trim())return send(400,null,{code:'validation_error'})
+  const next={submit:'submitted',approve:'approved',reject:'draft',close:'closed'}[action]
+  row.approvalEvents||=[];row.approvalEvents.push({action:action==='reject'?'rejected':action,fromStatus:row.status,toStatus:next,actorUserId:account,reason:body?.reason||null,occurredAt:new Date().toISOString()});row.status=next
+  return send(200,row)
+ }
  if(req.method==='GET')return id?(row?send(200,row):send(404,null)):send(200,{data:rows.filter(r=>r.accountingUnitId===u),totalCount:rows.filter(r=>r.accountingUnitId===u).length})
  if(req.method==='DELETE'){if(!row)return send(404,null);if(used||row.status!=='draft')return send(409,null,{code:'conflict'});rows=rows.filter(r=>r!==row);return send(200,{id,isDeleted:true})}
  if(!body||body.accountingUnitId!==u||Object.keys(body).some(k=>!['accountingUnitId','accountId','costCenterId','organizationUnitId','beginDate','endDate','details','status'].includes(k)))return send(400,null,{code:'validation_error',message:'PRIVATE field error'})
  if(req.method==='PUT'&&!row)return send(404,null)
  if(row&&(used||row.status!=='draft'))return send(409,null,{code:'conflict'})
  if(body.details?.some(d=>typeof d.budgetAmount!=='string'||typeof d.revisedAmount!=='string'||d.id))return send(400,null,{code:'validation_error'})
- const saved={costCenterId:null,organizationUnitId:null,organizationUnitName:'',status:'draft',...row,...body,accountNumber:'100',accountName:'Cash',id:row?.id||`a0000000-0000-4000-8000-${String(++next).padStart(12,'0')}`}
+ const saved={costCenterId:null,organizationUnitId:null,organizationUnitName:'',status:'draft',createdByUserId:account,approvalEvents:[],...row,...body,accountNumber:'100',accountName:'Cash',id:row?.id||`a0000000-0000-4000-8000-${String(++next).padStart(12,'0')}`}
  saved.costCenterName=saved.costCenterId?'Live center':''
  saved.details=saved.details.map((d,i)=>({...d,id:d.id||`b0000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,budgetAmount:decimal(d.budgetAmount),revisedAmount:decimal(d.revisedAmount)}))
  if(rows.some(r=>r!==row&&r.accountingUnitId===u&&r.accountId===saved.accountId&&r.costCenterId===saved.costCenterId&&r.beginDate===saved.beginDate&&r.endDate===saved.endDate))return send(409,null,{code:'conflict'})
@@ -51,14 +60,19 @@ async function call(path,method='GET',body,cookie='',origin=base){
  const login=await call('/api/auth/login','POST',{accountId:'acme',usernameOrEmail:'tenant',password:'test-only'}),cookie=login.response.headers.getSetCookie().find(c=>c.startsWith('bd_access=')).split(';')[0],query=`?accountingUnitId=${unit}`
  r=await call('/api/ledger/budgets','GET',undefined,cookie);check(r.response.status===400,'unit required')
  r=await call('/api/ledger/budgets/options'+query,'GET',undefined,cookie);check(r.body.accounts[0].id===account&&r.body.costCenters[0].id===center,'real scoped lookups forwarded')
- schemaMissing=true;r=await call('/api/ledger/budgets'+query,'GET',undefined,cookie);check(r.response.status===503&&r.body.statusMessage.includes('011_budgets.sql')&&!JSON.stringify(r.body).includes('PRIVATE'),'missing migration yields actionable sanitized error');schemaMissing=false
- envelopeSchemaMissing=true;r=await call('/api/ledger/budgets/options'+query,'GET',undefined,cookie);check(r.response.status===503&&r.body.statusMessage.includes('011_budgets.sql'),'success-false schema envelope handled');envelopeSchemaMissing=false
+ schemaMissing=true;r=await call('/api/ledger/budgets'+query,'GET',undefined,cookie);check(r.response.status===503&&r.body.statusMessage.includes('011_budgets.sql')&&r.body.statusMessage.includes('048_budget_approval.sql')&&!JSON.stringify(r.body).includes('PRIVATE'),'missing migration yields actionable sanitized error');schemaMissing=false
+ envelopeSchemaMissing=true;r=await call('/api/ledger/budgets/options'+query,'GET',undefined,cookie);check(r.response.status===503&&r.body.statusMessage.includes('011_budgets.sql')&&r.body.statusMessage.includes('048_budget_approval.sql'),'success-false schema envelope handled');envelopeSchemaMissing=false
  const input={accountingUnitId:unit,accountId:account,beginDate:'2026-01-01',endDate:'2026-01-01',details:[{year:2026,month:1,budgetAmount:'99999999999999.999999',revisedAmount:'0.000001'}]}
  r=await call('/api/ledger/budgets','POST',input,cookie);check(r.response.status===200&&r.body.accountName==='Cash'&&r.body.details[0].budgetAmount==='99999999999999.999999','persist header/details with exact string transport');const id=r.body.id
  check(r.response.headers.get('cache-control')==='no-store','no caching')
  r=await call('/api/ledger/budgets','POST',input,cookie);check(r.response.status===409,'duplicate conflict')
  r=await call(`/api/ledger/budgets/${id}`+query,'GET',undefined,cookie);check(r.response.status===200&&r.body.details[0].revisedAmount==='0.000001','get details')
  r=await call(`/api/ledger/budgets/${id}`,'PUT',{accountingUnitId:unit,costCenterId:center},cookie);check(r.body.costCenterId===center&&r.body.details[0].budgetAmount==='99999999999999.999999','partial update retains amounts')
+ r=await call(`/api/ledger/budgets/${id}/submit${query}`,'POST',{},cookie);check(r.response.status===200&&r.body.status==='submitted','BFF forwards budget submit transition')
+ r=await call(`/api/ledger/budgets/${id}/approve${query}`,'POST',{},cookie);check(r.response.status===200&&r.body.status==='approved','BFF forwards budget approval transition')
+ r=await call(`/api/ledger/budgets/${id}/close${query}`,'POST',{},cookie);check(r.response.status===200&&r.body.status==='closed','BFF forwards budget close transition')
+ rows[0].status='draft'
+ r=await call(`/api/ledger/budgets/${id}/submit${query}`,'POST',{},cookie);await call(`/api/ledger/budgets/${id}/reject${query}`,'POST',{reason:'Revise the plan'},cookie);check(rows[0].approvalEvents.at(-1).action==='rejected'&&rows[0].status==='draft','BFF forwards rejection reason and reopens draft')
  r=await call(`/api/ledger/budgets/${id}?accountingUnitId=${unit2}`,'GET',undefined,cookie);check(r.response.status===404,'wrong unit denied')
  r=await call(`/api/ledger/budgets/${id}?accountingUnitId=${unit2}`,'PUT',{accountingUnitId:unit},cookie);check(r.response.status===400,'body/query mismatch denied')
  r=await call('/api/ledger/budgets/not-a-uuid'+query,'DELETE',undefined,cookie);check(r.response.status===400,'invalid record ID denied')
@@ -83,6 +97,7 @@ async function call(path,method='GET',body,cookie='',origin=base){
    await page.setViewportSize({width:390,height:640});const scroller=modal.getByTestId('budget-form-scroll');await scroller.evaluate(el=>{el.scrollTop=el.scrollHeight});check(await scroller.evaluate(el=>el.scrollTop>0),'mobile modal scrolls independently of footer')
    await modal.getByRole('button',{name:'Save budget',exact:true}).click();await modal.waitFor({state:'hidden'});check(rows.length===1&&rows[0].details.length===3&&rows[0].details[0].revisedAmount==='99999999999999.999999','browser persists exact header/details')
    check((await page.getByText('99,999,999,999,999.999999',{exact:true}).count())>0,'large monetary display preserves six decimals')
+   await page.getByRole('button',{name:/Submit budget .* for approval/}).click();await page.locator('table').first().getByText('submitted',{exact:true}).waitFor();await page.getByRole('button',{name:/Reject budget/}).click();const rejection=page.getByRole('dialog',{name:'Reject budget'});await rejection.getByLabel('Reason',{exact:false}).fill('Add a supporting monthly estimate.');await rejection.getByRole('button',{name:'Return to draft',exact:true}).click();await page.locator('table').first().getByText('draft',{exact:true}).waitFor();check(rows[0].approvalEvents.length===2&&rows[0].approvalEvents[1].reason==='Add a supporting monthly estimate.','browser budget submission and reasoned rejection flow')
    rows[0].status='approved';await page.getByRole('button',{name:'Refresh',exact:true}).click();await page.locator('table').first().getByText('approved',{exact:true}).waitFor()
    await add.click();await modal.waitFor();await modal.getByRole('button',{name:/^GL account/}).click();await page.getByRole('combobox',{name:'Search GL accounts',exact:true}).fill('100 Cash');await page.getByRole('listbox',{name:'GL accounts',exact:true}).getByRole('option').filter({hasText:'Cash'}).click();await modal.getByLabel('Begin month',{exact:true}).fill('2027-01');await modal.getByLabel('End month',{exact:true}).fill('2027-03');await modal.getByRole('button',{name:'Apply prior year',exact:true}).click()
    check(await modal.getByLabel('Budget amount 2027-01',{exact:true}).inputValue()==='0.003334'&&await modal.getByLabel('Budget amount 2027-02',{exact:true}).inputValue()==='0.003333','prior-year copy applies matching approved schedule amounts by month')
