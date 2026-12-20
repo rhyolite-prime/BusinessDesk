@@ -55,14 +55,25 @@ int main(){
   auto pending=BudgetService::execute(op,tenant,pendingUnit,pendingBody,{tenant,actor}).get();
   check(!pending.success&&pending.error["code"]=="schema_not_ready"&&pending.error["message"].asString().find("011_budgets.sql")!=std::string::npos,"unmigrated API reports required upgrade without executing missing-column SQL");
  }
- for(auto op:{"submit","approve","reject","close"}){auto pending=BudgetService::execute(op,tenant,pendingUnit,Json::Value(Json::objectValue),{tenant,actor}).get();check(!pending.success&&pending.error["code"]=="schema_not_ready","workflow API also requires budget schema readiness");}
+ for(auto op:{"submit","approve","reject","close"}){Json::Value wfBody;wfBody["reason"]="migration pending";auto pending=BudgetService::execute(op,tenant,pendingUnit,wfBody,{tenant,actor}).get();check(!pending.success&&pending.error["code"]=="schema_not_ready","workflow API also requires budget schema readiness");}
  migrate("database/migrations/011_budgets.sql");
  migrate("database/migrations/011_budgets.down.sql");migrate("database/migrations/011_budgets.sql");
  auto pendingApproval=BudgetService::execute("list",tenant,pendingUnit,Json::Value{}, {tenant,actor}).get();check(!pendingApproval.success&&pendingApproval.error["code"]=="schema_not_ready"&&pendingApproval.error["message"].asString().find("048_budget_approval.sql")!=std::string::npos,"approval endpoints block until migration 048");
  migrate("database/migrations/048_budget_approval.sql");migrate("database/migrations/048_budget_approval.down.sql");migrate("database/migrations/048_budget_approval.sql");check(true,"budget schema and approval-event migrations apply clean up/down/up");
  auto pendingCostCenter=BudgetService::execute("list",tenant,pendingUnit,Json::Value{}, {tenant,actor}).get();
  check(!pendingCostCenter.success&&pendingCostCenter.error["code"]=="schema_not_ready"&&pendingCostCenter.error["message"].asString().find("049_budgets_cost_center.sql")!=std::string::npos,"budget endpoints block until migration 049");
- migrate("database/migrations/049_budgets_cost_center.sql");migrate("database/migrations/049_budgets_cost_center.down.sql");migrate("database/migrations/049_budgets_cost_center.sql");check(true,"cost-center column migration applies clean up/down/up");
+ migrate("database/migrations/049_budgets_cost_center.sql");
+ // PostgreSQL drops any index containing a dropped column, so 049's
+ // organization_unit_id drop silently removes uq_gl_budgets_live_schedule.
+ // Readiness must fail until 050 recreates the narrowed unique index.
+ auto pendingIndex=BudgetService::execute("list",tenant,pendingUnit,Json::Value{}, {tenant,actor}).get();
+ check(!pendingIndex.success&&pendingIndex.error["code"]=="schema_not_ready"&&pendingIndex.error["message"].asString().find("050_budget_schedule_index.sql")!=std::string::npos,"budget endpoints block until migration 050 restores the schedule index");
+ migrate("database/migrations/050_budget_schedule_index.sql");migrate("database/migrations/050_budget_schedule_index.down.sql");migrate("database/migrations/050_budget_schedule_index.sql");
+ auto repaired=BudgetService::execute("list",tenant,pendingUnit,Json::Value{}, {tenant,actor}).get();
+ check(repaired.error["code"]!="schema_not_ready","schedule-index repair restores budget readiness without restart");
+ // The 049 down cycle works again now that 050 restored the index it drops.
+ migrate("database/migrations/049_budgets_cost_center.down.sql");migrate("database/migrations/049_budgets_cost_center.sql");migrate("database/migrations/050_budget_schedule_index.sql");
+ check(true,"cost-center column and schedule-index migrations apply clean up/down/up");
  sql("ALTER TABLE users ADD COLUMN roles text NOT NULL DEFAULT '[]', ADD COLUMN user_groups text NOT NULL DEFAULT '[]'");
  sql("CREATE TABLE IF NOT EXISTS roles(id uuid PRIMARY KEY,tenant_id uuid NOT NULL,permissions jsonb NOT NULL DEFAULT '[]'::jsonb)");
  sql("CREATE TABLE IF NOT EXISTS user_groups(id uuid PRIMARY KEY,tenant_id uuid NOT NULL,roles text NOT NULL DEFAULT '[]')");
