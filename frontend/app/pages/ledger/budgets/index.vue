@@ -64,7 +64,9 @@ const lines = ref<LedgerBudgetDetail[]>([]),
   allocationAmount = ref("0"),
   allocationMode = ref("each"),
   allocationTarget = ref<"budgetAmount" | "revisedAmount">("budgetAmount");
-const priorPercentage = ref("100");
+const priorPercentage = ref("100"),
+  copyError = ref(""),
+  copyNotice = ref("");
 const cache = new Map<string, LedgerBudgetDetail>();
 let version = 0;
 const key = (line: { year: number; month: number }) =>
@@ -192,6 +194,8 @@ function openEditor(row: LedgerBudget | null = null, copy = false) {
   editingId.value = copy ? null : row?.id || null;
   original.value = row;
   saveError.value = "";
+  copyError.value = "";
+  copyNotice.value = "";
   cache.clear();
   lines.value = [];
   const year = new Date().getFullYear();
@@ -214,6 +218,8 @@ function closeForm() {
 }
 function allocate() {
   saveError.value = "";
+  copyError.value = "";
+  copyNotice.value = "";
   const amount = budgetMicros(allocationAmount.value);
   if (amount === null || !periodRows.value.length) {
     saveError.value =
@@ -230,17 +236,18 @@ function allocate() {
   });
 }
 function copyPriorYear() {
-  saveError.value = "";
+  copyError.value = "";
+  copyNotice.value = "";
   if (!form.accountId) {
-    saveError.value = "Select a GL account before applying prior-year amounts.";
+    copyError.value = "Select a GL account before applying prior-year amounts.";
     return;
   }
   if (!lines.value.length) {
-    saveError.value = "Choose a valid begin and end month first.";
+    copyError.value = "Choose a valid begin and end month first.";
     return;
   }
   if (budgetMicros(priorPercentage.value) === null) {
-    saveError.value =
+    copyError.value =
       "Enter a nonnegative percentage with up to 14 integer and 6 decimal digits.";
     return;
   }
@@ -267,9 +274,9 @@ function copyPriorYear() {
       : [`${key(lines.value[index])} (${candidates.length ? "multiple sources" : "no source"})`],
   );
   if (unmatched.length) {
-    saveError.value = sources.length
+    copyError.value = sources.length
       ? `Could not apply prior year: ${unmatched.join(", ")}. Each target month needs exactly one approved or closed prior-year detail with the same GL account, cost center, and organizational-unit scope. Check the source schedules for overlapping months, or adjust the account, cost center, and month range.`
-      : "No approved or closed prior-year budget matches this GL account, cost center, and organizational-unit scope. Choose the same dimensions as a source schedule. Draft/submitted schedules are not eligible, and this page does not perform budget status transitions.";
+      : "No approved or closed prior-year budget matches this GL account, cost center, and organizational-unit scope. Choose the same dimensions as a source schedule. Draft/submitted schedules are not eligible; submit the source and have a tenant administrator approve it first.";
     return;
   }
   const amounts = matches.map((candidates) =>
@@ -279,17 +286,20 @@ function copyPriorYear() {
     ),
   );
   if (amounts.some((amount) => amount === null)) {
-    saveError.value =
+    copyError.value =
       "The percentage result for one or more periods exceeds the supported amount limit. Reduce the percentage or use a smaller source amount.";
     return;
   }
   lines.value.forEach((line, index) => {
     line[allocationTarget.value] = amounts[index]!;
   });
+  copyNotice.value = `Applied ${priorPercentage.value}% of prior-year ${allocationTarget.value === "budgetAmount" ? "budget" : "revised"} amounts to ${lines.value.length} period${lines.value.length === 1 ? "" : "s"}.`;
 }
 async function save() {
   if (saving.value || !loaded.value) return;
   saveError.value = "";
+  copyError.value = "";
+  copyNotice.value = "";
   if (!form.accountId) {
     saveError.value = "Select a GL account before saving the budget.";
     return;
