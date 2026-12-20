@@ -1,10 +1,10 @@
-# Budget CRUD
+# Budget management and approval
 
 ## Deployment and scope
 
 The `/ledger/budgets` page uses persisted `gl_budgets` and `gl_budget_details`,
 not local/demo state. Apply **`database/migrations/011_budgets.sql` after the prior
-migrations**, including `007_cost_centers.sql`, then rebuild/restart both apps.
+migrations**, including `007_cost_centers.sql`, and `database/migrations/048_budget_approval.sql`, then rebuild/restart both apps.
 Use the existing ledger/auth upstream configuration; browser calls are relative.
 
 Migration 011 adds soft-delete/modification/deletion audit columns to monthly
@@ -20,7 +20,7 @@ references. Inspect/repair legacy references and validate separately. The down
 migration fails safely if deleted/recreated historical detail periods violate the
 old unconditional uniqueness; it never discards history to force rollback.
 
-## Troubleshooting: `column d.is_deleted does not exist`
+## Troubleshooting: budget migrations not ready
 
 This is a database/code version mismatch, not a Nuxt URL or token problem.
 Migration 001 creates details without soft-delete/audit fields; migration 011
@@ -28,41 +28,46 @@ adds those fields **and** the indexes needed for Budget writes. The backend does
 not automatically apply SQL migrations when it starts. Pulling code, rebuilding
 or refreshing the page does not upgrade the database.
 
-Using a migration-capable database role, apply the complete migration against the
-**same database and schema/search path as the running backend**. For example,
+Using a migration-capable database role, apply the complete migrations against
+the **same database and schema/search path as the running backend**. For example,
 with your database connection configured locally (do not commit credentials):
 
 ```sh
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
-  -f database/migrations/011_budgets.sql
+  -f database/migrations/011_budgets.sql \
+  -f database/migrations/048_budget_approval.sql
 ```
 
 Prior migrations, including the cost-center catalog, must already exist. Do not
-rerun migration 001 on an existing database. If 011 fails, its transaction rolls
-back all changes; resolve the reported duplicate/dependency issue and rerun it.
+rerun migration 001 on an existing database. If migration 011 was already applied,
+do not rerun it; apply only 048. If either migration fails, its transaction rolls
+back all changes; resolve the reported issue and apply the missing migration.
 Do not add only `is_deleted`, remove the soft-delete predicate, or reset tables:
 those workarounds omit required auditing/uniqueness or lose data.
 
 Budget routes check migration readiness before querying domain tables and return
-503 with code `schema_not_ready` and the required migration when schema elements
+503 with code `schema_not_ready` and the required migrations when schema elements
 are absent. The frontend displays a safe, actionable upgrade message and blocks
-creation. This avoids the missing-column query and its secondary PostgreSQL
+writes. This avoids the missing-column query and its secondary PostgreSQL
 pipeline-abort errors; it does **not** silently migrate production or bypass
 soft-deletion. Readiness is not cached, so the next request after a successful
 migration works without restarting. A backend/frontend rebuild is needed only
 to deploy this diagnostic patch itself.
 
-Verification covers all six operations before migration 011, successful CRUD
-after upgrade in the same process, missing audit columns/indexes and BFF/browser
-rendering of the upgrade instruction. No deployment against your remote/local
+Verification covers CRUD operations before migration 011, workflow readiness before
+migration 048, successful CRUD and approval transitions after upgrade in the same
+process, missing audit columns/indexes and BFF/browser rendering of the upgrade
+instruction. No deployment against your remote/local
 backend database is performed by the repository tests.
 
 ## Authenticated API
 
 Every backend route uses `TenantJwtAuthFilter`, including its live tenant/user
 checks. Tenant and audit actor come from JWT identity, never request fields.
-There is no new budget-specific role policy. Active, nondeleted accounting units
-must belong to that tenant. Records cannot be moved between tenants/units.
+Active, nondeleted accounting units must belong to that tenant. Records cannot
+be moved between tenants/units. Submit is available to live tenant users; approve,
+reject and close require a live tenant administrator. The preparer cannot approve
+their own submission.
 
 | Method | Backend route | Request / result |
 | --- | --- | --- |
@@ -72,6 +77,10 @@ must belong to that tenant. Records cannot be moved between tenants/units.
 | POST | `/api/v1/ledger/budgets` | Body `accountingUnitId`; create a draft (201) |
 | PUT | `/api/v1/ledger/budgets/{id}` | Body `accountingUnitId`; partial header merge / replacement monthly set (200) |
 | DELETE | `/api/v1/ledger/budgets/{id}` | Query `accountingUnitId`; soft delete header and live details (200) |
+| POST | `/api/v1/ledger/budgets/{id}/submit` | Query `accountingUnitId`; draft → submitted |
+| POST | `/api/v1/ledger/budgets/{id}/approve` | Query `accountingUnitId`; submitted → approved; tenant admin, not preparer |
+| POST | `/api/v1/ledger/budgets/{id}/reject` | Query `accountingUnitId`, body `{reason}`; submitted → draft |
+| POST | `/api/v1/ledger/budgets/{id}/close` | Query `accountingUnitId`; approved → closed |
 
 The Nuxt BFF mirrors these under `/api/ledger/budgets`, unwraps `{success,result,error}`
 and returns successful results as 200. It forwards the session bearer on **every**
@@ -95,6 +104,11 @@ database/commit failure=503. Query/body scope mismatches are rejected.
   ]
 }
 ```
+
+Migration 048 extends the shared approval-event action constraint to include
+`closed`. Its down migration will fail transactionally if budget close events have
+already been recorded; retain the migration or archive the associated event
+history before attempting that rollback.
 
 ### Contract and safety
 
@@ -130,11 +144,16 @@ database/commit failure=503. Query/body scope mismatches are rejected.
   Unit/header/selected GL/cost-center locks protect reference checks and writes.
   Scope-level unit locking serializes cooperating ledger mutations; there is no
   optimistic version token (concurrent edits are serialized, last writer wins).
-- Submitted, approved and closed budgets are readable but not editable/deletable.
-  Only drafts can change. A live composite referencing a draft blocks both edit
-  and deletion. Deleted composites do not block. Approval/status-transition
-  workflow is **not** implemented by these CRUD routes; optional input status
-  may only be `draft`.
+- Budget workflow is `draft → submitted → approved → closed`. Preparers can
+  submit drafts; tenant administrators approve or close them. The submitter cannot
+  approve their own budget. Administrators may reject a submitted schedule only
+  with a reason; rejection returns it to editable draft so it can be revised and
+  resubmitted. Every transition (including rejection reason, actor and timestamp)
+  is recorded in `gl_approval_events` and shown in the expanded schedule history.
+  Submitted, approved and closed schedules are read-only. A live composite
+  referencing a draft blocks edit and deletion. Client-supplied status is rejected;
+  workflow actions are separate API operations. Approval requires
+  `database/migrations/048_budget_approval.sql`.
 - Client tenant IDs, header/detail UUIDs, display names, audit, role and deletion
   fields are rejected. Detail response IDs are read-only and must be omitted
   from writes. Reads filter both the live scoped parent and `details.is_deleted=false`;
@@ -149,8 +168,8 @@ year**. It copies the same month from the previous calendar year. A source must 
 approved or closed and match the account, cost center and organizational-unit
 scope in the selected accounting unit; each target month must have exactly one
 source detail. New budgets have no organizational-unit assignment, so the source
-must also be unassigned. Draft/submitted budgets are ineligible, and this CRUD
-page does not perform status transitions. Missing and overlapping source months
+must also be unassigned. Draft/submitted budgets are ineligible; use the approval
+workflow above to approve a source schedule. Missing and overlapping source months
 are reported explicitly; reduce overlapping schedules or adjust the target
 months/dimensions. Loading, mutation errors, cancellation, mobile scrolling and
 readonly states are handled; no fake records or lookup fallbacks remain.
