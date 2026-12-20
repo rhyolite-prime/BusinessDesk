@@ -12,7 +12,7 @@ import { headUuid } from "./account-head-api";
 export async function budgetRequest(
   event: H3Event,
   method: "GET" | "POST" | "PUT" | "DELETE",
-  mode: "list" | "detail" | "options" = "list",
+  mode: "list" | "detail" | "options" | "submit" | "approve" | "reject" | "close" = "list",
 ) {
   setHeader(event, "Cache-Control", "no-store");
   if (method !== "GET") checkAuthOrigin(event);
@@ -21,10 +21,11 @@ export async function budgetRequest(
     query = getQuery(event);
   const body =
     method === "POST" || method === "PUT" ? await readBody(event) : undefined;
-  const unit = body?.accountingUnitId ?? query.accountingUnitId;
+  const action = ["submit", "approve", "reject", "close"].includes(mode);
+  const unit = action ? query.accountingUnitId : body?.accountingUnitId ?? query.accountingUnitId;
   if (
     !headUuid(unit) ||
-    (mode === "detail" && !headUuid(id)) ||
+    ((mode === "detail" || action) && !headUuid(id)) ||
     (query.accountingUnitId !== undefined && query.accountingUnitId !== unit)
   )
     throw createError({
@@ -46,7 +47,7 @@ export async function budgetRequest(
       result: any;
       error?: { code: string };
     }>(
-      `${base}/api/v1/ledger/budgets${mode === "options" ? "/options" : mode === "detail" ? `/${id}` : ""}`,
+      `${base}/api/v1/ledger/budgets${mode === "options" ? "/options" : mode === "detail" ? `/${id}` : action ? `/${id}/${mode}` : ""}`,
       {
         method,
         body,
@@ -72,14 +73,14 @@ export async function budgetRequest(
     const code = e?.data?.error?.code || e?.response?._data?.error?.code || e?.data?.code;
     if (code === "schema_not_ready") throw createError({
       statusCode: 503,
-      statusMessage: "Budget database upgrade required. Apply migration 011_budgets.sql to the backend database.",
+      statusMessage: "Budget database upgrade required. Apply migrations 011_budgets.sql and 048_budget_approval.sql to the backend database.",
     });
     const messages: Record<number, string> = {
-      400: "Select a live GL/cost center, valid month range (up to 60), and complete monthly amounts (up to 6 decimals).",
+      400: "Invalid budget/workflow input. Check the GL, month range, monthly amounts, and any required rejection reason.",
       401: "Sign in again to continue.",
-      403: "Tenant access required.",
+      403: "A live tenant administrator is required to approve, reject, or close. The preparer cannot approve their own budget.",
       404: "The budget or active accounting unit is no longer available.",
-      409: "Duplicate schedule, non-draft budget or live composite reference prevents this change.",
+      409: "The budget is no longer in the expected workflow state, or a duplicate schedule/live composite reference prevents this change.",
     };
     throw createError({
       statusCode: messages[status] ? status : 503,
