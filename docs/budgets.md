@@ -143,10 +143,17 @@ database/commit failure=503. Query/body scope mismatches are rejected.
 The page includes unit selection, search/status/year filters, monthly expansion,
 create/edit/copy/delete, exact allocations to either budget/revised amounts,
 individual period entry and approved/closed prior-year copying with a percentage.
-Prior-year sources must match account, cost center and organizational scope within
-the current unit, with exactly one source for each requested prior month. Loading,
-mutation errors, cancellation, mobile scrolling and readonly states are handled;
-no fake records or lookup fallbacks remain.
+To apply prior-year amounts, choose the target GL account, cost center, begin/end
+months, percentage and Budget/Revised allocation target, then click **Apply prior
+year**. It copies the same month from the previous calendar year. A source must be
+approved or closed and match the account, cost center and organizational-unit
+scope in the selected accounting unit; each target month must have exactly one
+source detail. New budgets have no organizational-unit assignment, so the source
+must also be unassigned. Draft/submitted budgets are ineligible, and this CRUD
+page does not perform status transitions. Missing and overlapping source months
+are reported explicitly; reduce overlapping schedules or adjust the target
+months/dimensions. Loading, mutation errors, cancellation, mobile scrolling and
+readonly states are handled; no fake records or lookup fallbacks remain.
 
 ## Verification
 

@@ -14,6 +14,7 @@ import type {
   LedgerBudget,
   LedgerBudgetDetail,
 } from "../../../features/ledger/budget-types";
+import { costCenterOptions } from "../../../features/ledger/cost-center-options";
 import {
   allocateBudgetTotal,
   budgetDecimal,
@@ -33,7 +34,7 @@ const units = ref<
 const budgets = ref<LedgerBudget[]>([]),
   choices = ref<{
     accounts: { id: string; name: string; accountNumber: string }[];
-    costCenters: { id: string; name: string }[];
+    costCenters: { id: string; name: string; parentId?: string | null }[];
   }>({ accounts: [], costCenters: [] });
 const loading = ref(true),
   loaded = ref(false),
@@ -87,6 +88,16 @@ const years = computed(() =>
   ),
 );
 const periodRows = computed(() => budgetPeriods(form.begin, form.end));
+const accountPickerOptions = computed(() =>
+  choices.value.accounts.map((account) => ({
+    id: account.id,
+    label: `${account.accountNumber} · ${account.name}`,
+    type: "GL accounts",
+  })),
+);
+const costCenterPickerOptions = computed(() =>
+  costCenterOptions(choices.value.costCenters),
+);
 const formTotals = computed(() => ({
   budget: displayBudgetAmount(
     budgetTotal(lines.value.map((d) => d.budgetAmount)),
@@ -215,40 +226,69 @@ function allocate() {
 }
 function copyPriorYear() {
   saveError.value = "";
+  if (!form.accountId) {
+    saveError.value = "Select a GL account before applying prior-year amounts.";
+    return;
+  }
+  if (!lines.value.length) {
+    saveError.value = "Choose a valid begin and end month first.";
+    return;
+  }
+  if (budgetMicros(priorPercentage.value) === null) {
+    saveError.value =
+      "Enter a nonnegative percentage with up to 14 integer and 6 decimal digits.";
+    return;
+  }
+  const organizationUnitId =
+    editingId.value && !form.clearOrganizationUnit
+      ? original.value?.organizationUnitId || ""
+      : "";
   const sources = budgets.value.filter(
     (b) =>
       b.id !== editingId.value &&
       b.accountId === form.accountId &&
       (b.costCenterId || "") === form.costCenterId &&
-      (b.organizationUnitId || "") ===
-        (editingId.value && !form.clearOrganizationUnit
-          ? original.value?.organizationUnitId || ""
-          : "") &&
+      (b.organizationUnitId || "") === organizationUnitId &&
       ["approved", "closed"].includes(b.status),
   );
-  const amounts = lines.value.map((line) => {
-    const candidates = sources
+  const matches = lines.value.map((line) =>
+    sources
       .flatMap((b) => b.details)
-      .filter((d) => d.year === line.year - 1 && d.month === line.month);
-    return candidates.length === 1
-      ? percentBudgetAmount(
-          candidates[0][allocationTarget.value],
-          priorPercentage.value,
-        )
-      : null;
-  });
-  if (amounts.some((v) => v === null)) {
-    saveError.value =
-      "Each period needs exactly one approved/closed prior-year source. Check the percentage and resulting amount limits.";
+      .filter((d) => d.year === line.year - 1 && d.month === line.month),
+  );
+  const unmatched = matches.flatMap((candidates, index) =>
+    candidates.length === 1
+      ? []
+      : [`${key(lines.value[index])} (${candidates.length ? "multiple sources" : "no source"})`],
+  );
+  if (unmatched.length) {
+    saveError.value = sources.length
+      ? `Could not apply prior year: ${unmatched.join(", ")}. Each target month needs exactly one approved or closed prior-year detail with the same GL account, cost center, and organizational-unit scope. Check the source schedules for overlapping months, or adjust the account, cost center, and month range.`
+      : "No approved or closed prior-year budget matches this GL account, cost center, and organizational-unit scope. Choose the same dimensions as a source schedule. Draft/submitted schedules are not eligible, and this page does not perform budget status transitions.";
     return;
   }
-  lines.value.forEach((line, i) => {
-    line[allocationTarget.value] = amounts[i]!;
+  const amounts = matches.map((candidates) =>
+    percentBudgetAmount(
+      candidates[0][allocationTarget.value],
+      priorPercentage.value,
+    ),
+  );
+  if (amounts.some((amount) => amount === null)) {
+    saveError.value =
+      "The percentage result for one or more periods exceeds the supported amount limit. Reduce the percentage or use a smaller source amount.";
+    return;
+  }
+  lines.value.forEach((line, index) => {
+    line[allocationTarget.value] = amounts[index]!;
   });
 }
 async function save() {
   if (saving.value || !loaded.value) return;
   saveError.value = "";
+  if (!form.accountId) {
+    saveError.value = "Select a GL account before saving the budget.";
+    return;
+  }
   if (
     !periodRows.value.length ||
     lines.value.length !== periodRows.value.length ||
@@ -596,56 +636,26 @@ onUnmounted(() => {
           >
             <fieldset :disabled="saving" class="min-w-0 space-y-5 p-5">
               <section class="grid gap-4 sm:grid-cols-2">
+                <AccountControlPicker
+                  v-model="form.accountId"
+                  kind="accounts"
+                  label="GL account"
+                  show-label
+                  portal
+                  :options="accountPickerOptions"
+                  :disabled="saving || !choices.accounts.length"
+                /><AccountControlPicker
+                  v-model="form.costCenterId"
+                  kind="cost-centers"
+                  label="Cost center"
+                  empty-label="Not configured"
+                  show-label
+                  portal
+                  :options="costCenterPickerOptions"
+                  :disabled="saving"
+                  unavailable-text="Unavailable cost center (replace)"
+                />
                 <label class="text-xs font-semibold"
-                  >GL account<select
-                    v-model="form.accountId"
-                    required
-                    class="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-transparent px-3 dark:border-slate-700"
-                  >
-                    <option value="">Select an active GL account</option>
-                    <option
-                      v-if="
-                        form.accountId &&
-                        !choices.accounts.some((a) => a.id === form.accountId)
-                      "
-                      :value="form.accountId"
-                    >
-                      Unavailable account (replace)
-                    </option>
-                    <option
-                      v-for="a in choices.accounts"
-                      :key="a.id"
-                      :value="a.id"
-                    >
-                      {{ a.accountNumber }} · {{ a.name }}
-                    </option>
-                  </select></label
-                ><label class="text-xs font-semibold"
-                  >Cost center<select
-                    v-model="form.costCenterId"
-                    class="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-transparent px-3 dark:border-slate-700"
-                  >
-                    <option value="">Not configured</option>
-                    <option
-                      v-if="
-                        form.costCenterId &&
-                        !choices.costCenters.some(
-                          (c) => c.id === form.costCenterId,
-                        )
-                      "
-                      :value="form.costCenterId"
-                    >
-                      Unavailable cost center (replace)
-                    </option>
-                    <option
-                      v-for="c in choices.costCenters"
-                      :key="c.id"
-                      :value="c.id"
-                    >
-                      {{ c.name }}
-                    </option>
-                  </select></label
-                ><label class="text-xs font-semibold"
                   >Begin month<input
                     v-model="form.begin"
                     required
@@ -724,6 +734,9 @@ onUnmounted(() => {
                     Apply prior year
                   </button>
                 </div>
+                <p class="text-[11px] leading-5 text-slate-500">
+                  Copies the selected amount type from an approved/closed budget one calendar year earlier, using the same GL account, cost center, and organizational-unit scope. Every target month needs exactly one source detail. Set the percentage above (100 copies the full amount); use Allocation target to choose Budget or Revised amounts. New budgets have no organizational-unit assignment, so their source must also be unassigned. Draft/submitted schedules are not eligible; status transitions are not available on this page.
+                </p>
               </section>
               <p v-if="!periodRows.length" class="text-xs text-rose-600">
                 Choose a valid range of 1–60 months.
