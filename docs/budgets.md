@@ -5,17 +5,22 @@
 The `/ledger/budgets` page uses persisted `gl_budgets` and `gl_budget_details`,
 not local/demo state. Apply **`database/migrations/011_budgets.sql` after the prior
 migrations**, including `007_cost_centers.sql`, plus
-`database/migrations/048_budget_approval.sql` and
-`database/migrations/049_budgets_cost_center.sql`, then rebuild/restart both apps.
+`database/migrations/048_budget_approval.sql`,
+`database/migrations/049_budgets_cost_center.sql` and
+`database/migrations/050_budget_schedule_index.sql`, then rebuild/restart both
+apps.
 Use the existing ledger/auth upstream configuration; browser calls are relative.
 
 Migration 011 adds soft-delete/modification/deletion audit columns to monthly
 details, a live period unique index, a live header unique index and a tenant-scoped
 cost-center foreign key. Migration 049 renames the header's
 `organization_unit_name` to `cost_center_name` and drops `organization_unit_id`:
-budgets are cost-center scoped only. The header key is account + cost center +
-exact begin/end dates within the tenant/accounting unit. Null dimensions
-compare equal. Legacy live duplicates fail migration transactionally: resolve
+budgets are cost-center scoped only. PostgreSQL drops any index containing a
+dropped column, so 049 also removes the `uq_gl_budgets_live_schedule` index;
+migration 050 recreates it on the remaining dimensions and must be applied
+after 049 — budget routes stay `schema_not_ready` until it is. The header key
+is account + cost center + exact begin/end dates within the tenant/accounting
+unit. Null dimensions compare equal. Legacy live duplicates fail migration transactionally: resolve
 explicitly; no history is silently deleted or merged. Overlapping, nonidentical
 ranges remain allowed; prior-year source selection rejects ambiguity.
 
@@ -40,15 +45,36 @@ with your database connection configured locally (do not commit credentials):
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
   -f database/migrations/011_budgets.sql \
   -f database/migrations/048_budget_approval.sql \
-  -f database/migrations/049_budgets_cost_center.sql
+  -f database/migrations/049_budgets_cost_center.sql \
+  -f database/migrations/050_budget_schedule_index.sql
 ```
 
 Prior migrations, including the cost-center catalog, must already exist. Do not
 rerun migration 001 on an existing database. If migration 011 was already applied,
-do not rerun it; apply only 048 and 049. If a migration fails, its transaction rolls
+do not rerun it; apply only 048, 049 and 050. If a migration fails, its transaction rolls
 back all changes; resolve the reported issue and apply the missing migration.
 Do not add only `is_deleted`, remove the soft-delete predicate, or reset tables:
 those workarounds omit required auditing/uniqueness or lose data.
+
+To see exactly which schema elements a database is missing, run this against the
+**same** connection the backend uses (it resolves names through `search_path`):
+
+```sql
+SELECT
+  EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('gl_budget_details')
+          AND NOT attisdropped AND attname='is_deleted') AS ok_011_details,
+  EXISTS (SELECT 1 FROM pg_class WHERE relname='uq_gl_budgets_live_schedule'
+          AND relkind='i') AS ok_schedule_index,
+  EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('gl_approval_events')
+          AND conname='gl_approval_events_action_check'
+          AND position('closed' in pg_get_constraintdef(oid))>0) AS ok_048,
+  EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('gl_budgets')
+          AND NOT attisdropped AND attname='cost_center_name') AS ok_049;
+```
+
+`false` in any column names the migration whose effects are absent. Applying the
+migrations to a different database or schema than the backend connects to is the
+usual reason a "already applied" migration still reports `schema_not_ready`.
 
 Budget routes check migration readiness before querying domain tables and return
 503 with code `schema_not_ready` and the required migrations when schema elements
@@ -60,9 +86,10 @@ migration works without restarting. A backend/frontend rebuild is needed only
 to deploy this diagnostic patch itself.
 
 Verification covers CRUD operations before migration 011, workflow readiness before
-migrations 048 and 049, successful CRUD and approval transitions after upgrade in
-the same process, missing audit columns/indexes and header columns, and
-BFF/browser rendering of the upgrade instruction. No deployment against your remote/local
+migrations 048, 049 and 050 (including the schedule index that 049's column drop
+removes), successful CRUD and approval transitions after upgrade in the same
+process, missing audit columns/indexes and header columns, and BFF/browser
+rendering of the upgrade instruction. No deployment against your remote/local
 backend database is performed by the repository tests.
 
 ## Authenticated API

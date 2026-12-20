@@ -1,0 +1,6 @@
+-- Repair migration for the index that migration 049's column drop removed.
+-- Intentionally empty: rolling this back must not delete the unique guard
+-- while organization_unit_id is still gone. Migration 049's down migration
+-- owns the index lifecycle (it rebuilds uq_gl_budgets_live_schedule with
+-- organization_unit_id after restoring the column), so there is nothing to
+-- undo here.

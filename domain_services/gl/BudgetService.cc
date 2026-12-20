@@ -25,7 +25,9 @@ bool valid(Json::Value& body){
 // is_deleted, writes require the audit columns and partial unique indexes from
 // migration 011, lifecycle audit requires migration 048, and the header is
 // cost-center scoped only after migration 049 (cost_center_name present,
-// organization_unit_id dropped). Check the resolved relations (respecting the app search_path),
+// organization_unit_id dropped) and migration 050, which recreates
+// uq_gl_budgets_live_schedule after 049's column drop removed it. Check the
+// resolved relations (respecting the app search_path),
 // not a hard-coded public schema. No cache: applying the migration repairs the
 // next request without restarting. Never run DDL with the request's DB role.
 drogon::Task<bool> schemaReady(DbClientPtr db){
@@ -167,7 +169,7 @@ drogon::Task<dto::BaseApiResponse> BudgetService::execute(std::string op,std::st
  }
  try{
   auto db=drogon::app().getDbClient();
-  if(!(co_await schemaReady(db)))co_return fail("schema_not_ready","Budget database upgrade required. Apply database/migrations/011_budgets.sql, database/migrations/048_budget_approval.sql and database/migrations/049_budgets_cost_center.sql to the backend database.");
+  if(!(co_await schemaReady(db)))co_return fail("schema_not_ready","Budget database upgrade required. Apply database/migrations/011_budgets.sql, database/migrations/048_budget_approval.sql, database/migrations/049_budgets_cost_center.sql and database/migrations/050_budget_schedule_index.sql to the backend database.");
   if(op=="list"||op=="get"||op=="options")co_return co_await run(db,op,id,unit,body,who);
   auto tx=co_await db->newTransactionCoro();dto::BaseApiResponse r;
   // Drogon commits when the last transaction owner is released. Explicitly
