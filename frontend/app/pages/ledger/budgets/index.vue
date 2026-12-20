@@ -415,10 +415,7 @@ onUnmounted(() => {
       >
         Refresh
       </button>
-      <p class="max-w-xl text-xs text-slate-400">
-        Amounts retain up to six decimals. Only drafts can be edited/deleted;
-        approval transitions are outside this CRUD screen.
-      </p>
+      
     </section>
     <p v-if="loading" role="status" class="text-sm text-slate-400">
       Loading budgets…
@@ -734,9 +731,7 @@ onUnmounted(() => {
                     Apply prior year
                   </button>
                 </div>
-                <p class="text-[11px] leading-5 text-slate-500">
-                  Copies the selected amount type from an approved/closed budget one calendar year earlier, using the same GL account, cost center, and organizational-unit scope. Every target month needs exactly one source detail. Set the percentage above (100 copies the full amount); use Allocation target to choose Budget or Revised amounts. New budgets have no organizational-unit assignment, so their source must also be unassigned. Draft/submitted schedules are not eligible; status transitions are not available on this page.
-                </p>
+                 
               </section>
               <p v-if="!periodRows.length" class="text-xs text-rose-600">
                 Choose a valid range of 1–60 months.
