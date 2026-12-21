@@ -18,13 +18,14 @@ or unsupported type values are treated as Unknown. Current live chart types are
 used; historical unavailable accounts retain their posted identity/type. A type
 change between the current chart and posted lines generates a review warning.
 
-`/ledger/reports` is the single rendering page. At the top, in the Report
-Selection card, the user picks **Report Type**, **Report Options** and
-**Sub-type** (if the option has any) from dropdowns; changing a dropdown
-shows/hides the **Report Params** for the newly selected option, then
-Generate runs the report. The last closed period for the selected OU is
-displayed boldly on the same Report Selection card. The catalogue is
-data-driven (`frontend/app/features/reports/report-structure.ts`):
+`/ledger/reports` is the single rendering page. Selection and params live
+in one card: at the top the user picks **Report Type**, **Report Options**
+and **Sub-type** (if the option has any) from dropdowns (with the last
+closed period for the selected OU displayed boldly on the same card), and
+below a divider line configures the **Report Params** for the selected
+option — changing a dropdown shows/hides those params — then Generate runs
+the report into the separate **Report Results** card below. The catalogue
+is data-driven (`frontend/app/features/reports/report-structure.ts`):
 
 | Report Type | Report Options (sub-types) |
 |---|---|

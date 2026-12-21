@@ -12,12 +12,12 @@ definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'General Ledger reports' })
 
 /**
- * Report page layout (UI only for now):
- *   1. Report Selection card — the last closed period for the selected OU
- *      (bold, on the same card) plus Report Type / Report Options /
- *      Sub-type dropdowns. Changing a dropdown shows the params of the
- *      newly selected option.
- *   2. Report Params — parameters of the selected option, then Generate.
+ * Report page layout (UI only for now): a single selection card containing
+ * the last closed period for the selected OU (bold) plus Report Type /
+ * Report Options / Sub-type dropdowns, and — below a divider line — the
+ * Report Params of the selected option with Generate. Changing a dropdown
+ * shows/hides the params of the newly selected option. Generated reports
+ * are displayed in the Report Results card below.
  * The catalogue lives in `features/reports/report-structure.ts`.
  * Generation is intentionally not connected yet; functionality follows.
  */
@@ -337,11 +337,11 @@ onBeforeUnmount(() => {
       subtitle="Choose a report type, option and sub-type from the dropdowns, configure the report params, then generate."
     />
 
-    <!-- 1. Report Selection: last closed period + Type / Option / Sub-type dropdowns -->
+    <!-- Report Selection & Params (single card): last closed period + Type / Option / Sub-type dropdowns, then params below a divider line -->
     <BaseCard
-      title="1 · Report Selection"
+      title="Report Selection"
       icon="document-text"
-      subtitle="Select a report type, report option and sub-type. The report params below follow your selection."
+      subtitle="Select a report type, report option and sub-type, then configure the report params below."
     >
       <section
         aria-label="Last closed period"
@@ -425,7 +425,8 @@ onBeforeUnmount(() => {
         </FormField>
       </div>
       <p class="mt-3 text-xs text-ink-faint">{{ activeOption.description }}</p>
-    </BaseCard>
+
+      <div class="mt-6 border-t border-line pt-5">
 
     <p v-if="error" role="alert" class="report-alert border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
       <AppIcon name="exclamation-triangle" :size="18" /> {{ error }}
@@ -438,9 +439,11 @@ onBeforeUnmount(() => {
       </span>
     </p>
 
-    <!-- 2. Report Params -->
-    <BaseCard title="2 · Report Params" icon="funnel" :subtitle="`Parameters for ${activeOption.label}.`">
-      <form @submit.prevent="generate">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 class="text-sm font-semibold text-ink">Report Params</h3>
+          <p class="text-xs text-ink-faint">Parameters for {{ activeOption.label }}.</p>
+        </div>
+        <form class="mt-4" @submit.prevent="generate">
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <!-- OU (shared by all report options) -->
           <FormField label="OU" required hint="Accounting unit">
@@ -708,20 +711,26 @@ onBeforeUnmount(() => {
           </p>
           <BaseButton type="submit" icon="document-text" :disabled="!unitId">Generate report</BaseButton>
         </div>
-      </form>
+        </form>
+      </div>
     </BaseCard>
 
-    <p
-      v-if="notice"
-      role="status"
-      class="report-alert border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
-    >
-      <AppIcon name="information-circle" :size="18" class="shrink-0" /> {{ notice }}
-    </p>
-
-    <p v-else class="text-sm text-ink-faint">
-      Select a report type, option and sub-type, configure the params, then generate a fresh snapshot.
-    </p>
+    <!-- Report Results -->
+    <BaseCard title="Report Results" icon="chart-bar-square" :subtitle="activeLabel">
+      <div
+        v-if="notice"
+        role="status"
+        class="report-alert border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+      >
+        <AppIcon name="information-circle" :size="18" class="shrink-0" /> {{ notice }}
+      </div>
+      <EmptyState
+        v-else
+        icon="document-text"
+        title="No report generated yet"
+        message="Your generated report will appear here. Select a report type, option and sub-type, configure the report params above, then click Generate report."
+      />
+    </BaseCard>
   </div>
 </template>
 
