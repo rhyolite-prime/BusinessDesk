@@ -1,23 +1,26 @@
 <script setup lang="ts">
 import type { AccountDetail } from '../../../features/ledger/account-detail-types'
 import { formatReportDate } from '../../../features/reports/report-timestamp'
+import {
+  REPORT_STRUCTURE,
+  findReportOption,
+  findReportType,
+} from '../../../features/reports/report-structure'
 import { useJournals } from '../../../features/ledger/useJournals'
 
 definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'General Ledger reports' })
 
 /**
- * Report page layout (UI only for now):
- *   1. Report Type     — Trial Balance | Prior Period | Fx Revaluations
- *   2. Report Options  — sub-types of the selected type
- *   3. Report Params   — parameters of the selected type
+ * Report page layout (UI only for now). The user picks, in order:
+ *   1. Report Type    — e.g. Trial Balance, Balance Sheet
+ *   2. Report Options — a report within the selected type
+ *   3. Sub-type       — if the selected option has sub-types
+ *   4. Report Params  — parameters of the selected option, then Generate
+ * The catalogue lives in `features/reports/report-structure.ts`.
  * Generation is intentionally not connected yet; functionality follows.
  * The last closed period for the selected OU is shown at the top.
  */
-type ReportType = 'trial-balance' | 'prior-period' | 'fx-revaluations'
-type TrialBalanceSubtype = 'I' | 'II' | 'III'
-type FxSubtype = 'I' | 'II'
-type TrialBalanceAccountScope = 'all' | 'without-transactions' | 'with-transactions'
 type AccountingPeriod = {
   id: string
   period: number
@@ -28,56 +31,96 @@ type AccountingPeriod = {
   lastClosedAt: string | null
   closeReason: string | null
 }
-
-const REPORT_TYPES: { id: ReportType; label: string; description: string }[] = [
-  { id: 'trial-balance', label: 'Trial Balance', description: 'Trial balance for a start and end date.' },
-  { id: 'prior-period', label: 'Prior Period', description: 'Trial balance for a prior accounting period.' },
-  { id: 'fx-revaluations', label: 'Fx Revaluations', description: 'Foreign-exchange revaluation for a start and end date.' },
-]
-const TRIAL_BALANCE_SUBTYPES: TrialBalanceSubtype[] = ['I', 'II', 'III']
-const FX_SUBTYPES: FxSubtype[] = ['I', 'II']
+type TrialBalanceAccountScope = 'all' | 'without-transactions' | 'with-transactions'
 
 const route = useRoute()
 const request = useRequestFetch()
 const api = useJournals()
 const { unitId } = api
 
-function reportTypeFromRoute(): ReportType {
-  const value = String(route.query.type || '')
-  return REPORT_TYPES.some((type) => type.id === value) ? (value as ReportType) : 'trial-balance'
+// --- Selection: Report Type -> Report Option -> Sub-type -------------------
+const selection = reactive({ typeId: REPORT_STRUCTURE[0]!.id, optionId: '', subtype: '' })
+const optionMemory = reactive<Record<string, string>>({})
+const subtypeMemory = reactive<Record<string, string>>({})
+
+function resolveSelection(query: Record<string, unknown>): { typeId: string; optionId: string; subtype: string } {
+  const rawType = String(query.type || '')
+  const rawOption = String(query.option || '')
+  const rawSubtype = String(query.subtype || '')
+  // Back-compat: the first layout used ?type=prior-period / ?type=fx-revaluations
+  // for options of the Trial Balance type.
+  const legacyOption =
+    !rawOption && (rawType === 'prior-period' || rawType === 'fx-revaluations') ? rawType : ''
+  const type = findReportType(legacyOption ? 'trial-balance' : rawType) ?? REPORT_STRUCTURE[0]!
+  const option = findReportOption(type, legacyOption || rawOption) ?? type.options[0]!
+  const subtype = option.subtypes.includes(rawSubtype) ? rawSubtype : (option.subtypes[0] ?? '')
+  return { typeId: type.id, optionId: option.id, subtype }
 }
-const reportType = ref<ReportType>(reportTypeFromRoute())
+Object.assign(selection, resolveSelection(route.query as Record<string, unknown>))
+
+const activeType = computed(() => findReportType(selection.typeId) ?? REPORT_STRUCTURE[0]!)
+const activeOption = computed(
+  () => findReportOption(activeType.value, selection.optionId) ?? activeType.value.options[0]!,
+)
+const activeLabel = computed(
+  () =>
+    `${activeType.value.label} · ${activeOption.value.label}${selection.subtype ? ` ${selection.subtype}` : ''}`,
+)
+
+function subtypeFor(typeId: string, optionId: string): string {
+  const type = findReportType(typeId)
+  const option = type ? findReportOption(type, optionId) : undefined
+  if (!option?.subtypes.length) return ''
+  const remembered = subtypeMemory[`${typeId}/${optionId}`]
+  return option.subtypes.includes(remembered || '') ? remembered! : option.subtypes[0]!
+}
+function selectType(typeId: string) {
+  const type = findReportType(typeId)
+  if (!type || type.id === selection.typeId) return
+  const option =
+    findReportOption(type, optionMemory[type.id]) ?? type.options[0]!
+  selection.typeId = type.id
+  selection.optionId = option.id
+  selection.subtype = subtypeFor(type.id, option.id)
+}
+function selectOption(optionId: string) {
+  const option = findReportOption(activeType.value, optionId)
+  if (!option) return
+  selection.optionId = option.id
+  selection.subtype = subtypeFor(activeType.value.id, option.id)
+}
+function selectSubtype(subtype: string) {
+  selection.subtype = subtype
+}
+// Remember the last option/sub-type chosen per type so switching away and
+// back restores the user's place.
+watch(selection, () => {
+  optionMemory[selection.typeId] = selection.optionId
+  if (selection.subtype) subtypeMemory[`${selection.typeId}/${selection.optionId}`] = selection.subtype
+})
+// Keep the URL (?type=&option=&subtype=) and the selection in sync both ways.
 watch(
-  () => route.query.type,
-  () => {
-    reportType.value = reportTypeFromRoute()
+  () => route.query,
+  (query) => {
+    const resolved = resolveSelection(query as Record<string, unknown>)
+    if (
+      resolved.typeId !== selection.typeId ||
+      resolved.optionId !== selection.optionId ||
+      resolved.subtype !== selection.subtype
+    )
+      Object.assign(selection, resolved)
   },
 )
-watch(reportType, (value) => {
-  if (String(route.query.type || '') !== value)
-    void navigateTo({ path: '/ledger/reports', query: { ...route.query, type: value } }, { replace: true })
+watch(selection, () => {
+  const query: Record<string, string> = { type: selection.typeId, option: selection.optionId }
+  if (selection.subtype) query.subtype = selection.subtype
+  if (
+    String(route.query.type || '') !== query.type ||
+    String(route.query.option || '') !== query.option ||
+    String(route.query.subtype || '') !== (query.subtype || '')
+  )
+    void navigateTo({ path: '/ledger/reports', query: { ...route.query, ...query } }, { replace: true })
 })
-
-const trialBalanceSubtype = ref<TrialBalanceSubtype>('I')
-const fxSubtype = ref<FxSubtype>('I')
-const activeSubtype = computed<string | null>(() =>
-  reportType.value === 'trial-balance'
-    ? trialBalanceSubtype.value
-    : reportType.value === 'fx-revaluations'
-      ? fxSubtype.value
-      : null,
-)
-const activeTypeLabel = computed(
-  () => REPORT_TYPES.find((option) => option.id === reportType.value)!.label,
-)
-const activeReportLabel = computed(() =>
-  activeSubtype.value ? `${activeTypeLabel.value} ${activeSubtype.value}` : activeTypeLabel.value,
-)
-const optionsSubtitle = computed(() =>
-  reportType.value === 'prior-period'
-    ? 'Prior Period has no sub-types'
-    : `${activeTypeLabel.value} sub-type`,
-)
 
 // Dates default to the current month, as on the previous report page.
 const today = new Date().toISOString().slice(0, 10)
@@ -141,7 +184,7 @@ async function loadDirectories() {
   }
 }
 
-// --- Accounting periods (last-closed banner + Prior Period dropdown) ------
+// --- Accounting periods (last-closed banner + Prior Period dropdowns) -----
 const periods = ref<AccountingPeriod[]>([])
 const periodsLoading = ref(false)
 const periodsError = ref('')
@@ -156,7 +199,7 @@ async function loadPeriods() {
   if (!unit) return
   // The periods API is year-scoped (defaulting to the current year), so load
   // the current and previous two years to find the last closed period and
-  // to populate the Prior Period dropdown.
+  // to populate the Prior Period dropdowns.
   const year = new Date().getFullYear()
   const years = [year, year - 1, year - 2]
   try {
@@ -213,25 +256,25 @@ watch(unitId, () => {
 })
 
 // --- Report params ----------------------------------------------------------
-// Trial Balance
+// Trial Balance option
 const trialBalanceAccountScope = ref<TrialBalanceAccountScope>('all')
 const tbRevalue = ref(false)
 const tbGl = ref(false)
 const tbAr = ref(false)
 const tbAp = ref(false)
-// Prior Period
+// Prior Period option (Trial Balance type)
 const priorWithoutTransactions = ref(false)
-// Fx Revaluations
+// Fx Revaluations option
 const fxGl = ref(false)
 const fxAr = ref(false)
 const fxAp = ref(false)
+// Prior Period option (Balance Sheet type)
+const bsPriorWithoutTransactions = ref(false)
 
 // --- Generate (UI only: generation is connected in the functionality step) --
 watch(
   [
-    reportType,
-    trialBalanceSubtype,
-    fxSubtype,
+    selection,
     startDate,
     endDate,
     accountId,
@@ -245,13 +288,14 @@ watch(
     fxGl,
     fxAr,
     fxAp,
+    bsPriorWithoutTransactions,
   ],
   () => {
     notice.value = ''
   },
 )
 function generate() {
-  notice.value = `${activeReportLabel.value} — report generation will be connected here once the functionality details are confirmed.`
+  notice.value = `${activeLabel.value} — report generation will be connected here once the functionality details are confirmed.`
 }
 
 onMounted(async () => {
@@ -281,7 +325,7 @@ onBeforeUnmount(() => {
     <PageHeader
       title="General Ledger reports"
       icon="chart-bar-square"
-      subtitle="Choose a report type, its option and parameters, then generate the report."
+      subtitle="Select a report type, report option and sub-type, then configure the report params and generate."
     />
 
     <!-- Last closed period -->
@@ -335,22 +379,23 @@ onBeforeUnmount(() => {
     </p>
 
     <!-- 1. Report Type -->
-    <BaseCard title="1 · Report Type" icon="document-text" subtitle="Select the report to run.">
+    <BaseCard title="1 · Report Type" icon="document-text" subtitle="Select a report type.">
       <fieldset>
         <legend class="sr-only">Report type</legend>
-        <div class="grid gap-3 sm:grid-cols-3">
+        <div class="grid gap-3 sm:grid-cols-2">
           <label
-            v-for="type in REPORT_TYPES"
+            v-for="type in REPORT_STRUCTURE"
             :key="type.id"
             class="option-card"
-            :class="{ 'option-card-active': reportType === type.id }"
+            :class="{ 'option-card-active': selection.typeId === type.id }"
           >
             <input
-              v-model="reportType"
               type="radio"
               name="report-type"
               :value="type.id"
+              :checked="selection.typeId === type.id"
               class="mt-0.5 h-4 w-4 shrink-0 accent-brand-700"
+              @change="selectType(type.id)"
             />
             <span class="min-w-0">
               <span class="block text-sm font-semibold text-ink">{{ type.label }}</span>
@@ -362,49 +407,59 @@ onBeforeUnmount(() => {
     </BaseCard>
 
     <!-- 2. Report Options -->
-    <BaseCard title="2 · Report Options" icon="cog-6-tooth" :subtitle="optionsSubtitle">
-      <fieldset v-if="reportType === 'trial-balance'">
-        <legend class="sr-only">Trial Balance sub-type</legend>
-        <div class="grid gap-3 sm:grid-cols-3">
+    <BaseCard title="2 · Report Options" icon="cog-6-tooth" :subtitle="`${activeType.label} reports — select a report option.`">
+      <fieldset>
+        <legend class="sr-only">Report options for {{ activeType.label }}</legend>
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <label
-            v-for="subtype in TRIAL_BALANCE_SUBTYPES"
-            :key="subtype"
+            v-for="option in activeType.options"
+            :key="option.id"
             class="option-card"
-            :class="{ 'option-card-active': trialBalanceSubtype === subtype }"
+            :class="{ 'option-card-active': selection.optionId === option.id }"
           >
             <input
-              v-model="trialBalanceSubtype"
               type="radio"
-              name="trial-balance-subtype"
-              :value="subtype"
+              name="report-option"
+              :value="option.id"
+              :checked="selection.optionId === option.id"
               class="mt-0.5 h-4 w-4 shrink-0 accent-brand-700"
+              @change="selectOption(option.id)"
             />
             <span class="min-w-0">
-              <span class="block text-sm font-semibold text-ink">Sub-type {{ subtype }}</span>
-              <span class="mt-0.5 block text-xs text-ink-faint">Trial Balance {{ subtype }}</span>
+              <span class="block text-sm font-semibold text-ink">{{ option.label }}</span>
+              <span class="mt-0.5 block text-xs text-ink-faint">{{ option.description }}</span>
             </span>
           </label>
         </div>
       </fieldset>
-      <fieldset v-else-if="reportType === 'fx-revaluations'">
-        <legend class="sr-only">Fx Revaluations sub-type</legend>
-        <div class="grid gap-3 sm:grid-cols-2">
+    </BaseCard>
+
+    <!-- 3. Sub-type (if any) -->
+    <BaseCard
+      title="3 · Sub-type"
+      icon="list-bullet"
+      :subtitle="activeOption.subtypes.length ? `${activeOption.label} sub-type` : `${activeOption.label} has no sub-types`"
+    >
+      <fieldset v-if="activeOption.subtypes.length">
+        <legend class="sr-only">Sub-type for {{ activeOption.label }}</legend>
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <label
-            v-for="subtype in FX_SUBTYPES"
+            v-for="subtype in activeOption.subtypes"
             :key="subtype"
             class="option-card"
-            :class="{ 'option-card-active': fxSubtype === subtype }"
+            :class="{ 'option-card-active': selection.subtype === subtype }"
           >
             <input
-              v-model="fxSubtype"
               type="radio"
-              name="fx-revaluations-subtype"
+              name="report-subtype"
               :value="subtype"
+              :checked="selection.subtype === subtype"
               class="mt-0.5 h-4 w-4 shrink-0 accent-brand-700"
+              @change="selectSubtype(subtype)"
             />
             <span class="min-w-0">
               <span class="block text-sm font-semibold text-ink">Sub-type {{ subtype }}</span>
-              <span class="mt-0.5 block text-xs text-ink-faint">Fx Revaluations {{ subtype }}</span>
+              <span class="mt-0.5 block text-xs text-ink-faint">{{ activeOption.label }} {{ subtype }}</span>
             </span>
           </label>
         </div>
@@ -414,15 +469,15 @@ onBeforeUnmount(() => {
         class="flex items-center gap-3 rounded-lg border border-dashed border-line bg-canvas/50 px-4 py-5 text-sm text-ink-faint"
       >
         <AppIcon name="information-circle" :size="18" class="shrink-0" />
-        <p><span class="font-semibold text-ink-soft">None</span> — Prior Period has no sub-types.</p>
+        <p><span class="font-semibold text-ink-soft">None</span> — {{ activeOption.label }} has no sub-types.</p>
       </div>
     </BaseCard>
 
-    <!-- 3. Report Params -->
-    <BaseCard title="3 · Report Params" icon="funnel" :subtitle="`Parameters for ${activeReportLabel}.`">
+    <!-- 4. Report Params -->
+    <BaseCard title="4 · Report Params" icon="funnel" :subtitle="`Parameters for ${activeOption.label}.`">
       <form @submit.prevent="generate">
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <!-- OU (shared by all report types) -->
+          <!-- OU (shared by all report options) -->
           <FormField label="OU" required hint="Accounting unit">
             <select
               v-model="unitId"
@@ -438,8 +493,8 @@ onBeforeUnmount(() => {
             </select>
           </FormField>
 
-          <!-- Trial Balance -->
-          <template v-if="reportType === 'trial-balance'">
+          <!-- Trial Balance option -->
+          <template v-if="activeOption.params === 'trial-balance'">
             <FormField label="Start date">
               <input
                 v-model="startDate"
@@ -505,8 +560,8 @@ onBeforeUnmount(() => {
             </fieldset>
           </template>
 
-          <!-- Prior Period -->
-          <template v-else-if="reportType === 'prior-period'">
+          <!-- Prior Period option (Trial Balance type) -->
+          <template v-else-if="activeOption.params === 'prior-period'">
             <FormField label="Accounting period" required>
               <select
                 v-model="selectedPeriodId"
@@ -544,8 +599,8 @@ onBeforeUnmount(() => {
             </FormField>
           </template>
 
-          <!-- Fx Revaluations -->
-          <template v-else>
+          <!-- Fx Revaluations option -->
+          <template v-else-if="activeOption.params === 'fx-revaluations'">
             <FormField label="Start date">
               <input
                 v-model="startDate"
@@ -595,11 +650,96 @@ onBeforeUnmount(() => {
               </div>
             </fieldset>
           </template>
+
+          <!-- Balance Sheet option (params provisional, pending specification) -->
+          <template v-else-if="activeOption.params === 'balance-sheet'">
+            <FormField label="End date">
+              <input
+                v-model="endDate"
+                required
+                type="date"
+                min="1900-01-01"
+                max="2999-12-31"
+                class="report-input tnum"
+              />
+            </FormField>
+            <AccountControlPicker
+              show-label
+              v-model="accountId"
+              kind="accounts"
+              label="Account no."
+              empty-label="All accounts"
+              :options="accountChoices"
+              :disabled="directoryLoading || !unitId"
+            />
+          </template>
+
+          <!-- Prior Period option (Balance Sheet type; params provisional) -->
+          <template v-else-if="activeOption.params === 'balance-sheet-prior-period'">
+            <FormField label="Accounting period" required>
+              <select
+                v-model="selectedPeriodId"
+                required
+                aria-label="Accounting period"
+                :disabled="periodsLoading || !unitId"
+                class="report-input"
+              >
+                <option value="" disabled>
+                  {{ periodsLoading ? 'Loading periods…' : 'Select an accounting period' }}
+                </option>
+                <option v-for="period in periods" :key="period.id" :value="period.id">
+                  {{ periodOptionLabel(period) }}
+                </option>
+              </select>
+            </FormField>
+            <AccountControlPicker
+              show-label
+              v-model="accountId"
+              kind="accounts"
+              label="Account no."
+              empty-label="All accounts"
+              :options="accountChoices"
+              :disabled="directoryLoading || !unitId"
+            />
+            <FormField label="Options">
+              <label class="flex h-10 items-center gap-2 text-sm text-ink">
+                <input
+                  v-model="bsPriorWithoutTransactions"
+                  type="checkbox"
+                  class="h-4 w-4 rounded border-line accent-brand-700"
+                />
+                Accounts without transactions
+              </label>
+            </FormField>
+          </template>
+
+          <!-- Comparative Balance Sheet option (params provisional) -->
+          <template v-else>
+            <FormField label="End date">
+              <input
+                v-model="endDate"
+                required
+                type="date"
+                min="1900-01-01"
+                max="2999-12-31"
+                class="report-input tnum"
+              />
+            </FormField>
+            <AccountControlPicker
+              show-label
+              v-model="accountId"
+              kind="accounts"
+              label="Account no."
+              empty-label="All accounts"
+              :options="accountChoices"
+              :disabled="directoryLoading || !unitId"
+            />
+          </template>
         </div>
 
         <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
           <p class="text-xs text-ink-faint">
-            {{ activeReportLabel }}<span v-if="selectedUnit"> · {{ selectedUnitLabel }}</span>
+            {{ activeLabel }}<span v-if="selectedUnit"> · {{ selectedUnitLabel }}</span>
           </p>
           <BaseButton type="submit" icon="document-text" :disabled="!unitId">Generate report</BaseButton>
         </div>
@@ -615,7 +755,7 @@ onBeforeUnmount(() => {
     </p>
 
     <p v-else class="text-sm text-ink-faint">
-      Select a report type, option and parameters above, then generate a fresh snapshot.
+      Select a report type, option and sub-type, configure the params, then generate a fresh snapshot.
     </p>
   </div>
 </template>
