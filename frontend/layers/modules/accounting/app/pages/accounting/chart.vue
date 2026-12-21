@@ -16,8 +16,8 @@ const groups = computed(() => {
   const items = data.value?.pageItems ?? []
   return Object.keys(typeMeta).map(type => ({
     type, ...typeMeta[type],
-    header: items.filter(a => a.type === type && a.usage === 'header'),
-    details: items.filter(a => a.type === type && a.usage === 'detail'),
+    header: items.filter((a: { type: string; usage: string }) => a.type === type && a.usage === 'header'),
+    details: items.filter((a: { type: string; usage: string }) => a.type === type && a.usage === 'detail'),
   }))
 })
 

@@ -3,6 +3,7 @@ import { ArrowLeft, Plus, Trash2, Save } from '@lucide/vue'
 import { toRaw } from 'vue'
 import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import { isCostCenterAllowed } from '../../../features/ledger/cost-center-permissions'
+import { isBusinessAllowed } from '../../../features/ledger/unit-permissions'
 import { journalRateDisplay } from '../../../features/ledger/journal-rate-display'
 import {
   suggestBatchDescription,
@@ -63,6 +64,9 @@ const allowedCostCenters = computed(() =>
   options.value.costCenters.filter((c: any) => isCostCenterAllowed(c, currentUserId.value))
 )
 const centerChoices = computed(() => costCenterOptions(allowedCostCenters.value))
+const allowedUnits = computed(() =>
+  units.value.filter((u) => isBusinessAllowed(u, currentUserId.value)),
+)
 function applyHeaderCostCenter() {
   if (header.costCenterId === mixedCostCenters) return
   for (const line of lines.value) line.costCenterId = header.costCenterId
@@ -360,15 +364,15 @@ function base(l: JournalLine, side: 'debit' | 'credit') {
     ? null
     : convertLedgerAmount(value, rate)
 }
-// Like the template's fresh two-row entry, but convert through the local
-// currency even when both rows are foreign and use different currencies/rates.
+// Fresh two-row entry: the second line mirrors the first line's balance in
+// local mode, converting through the local currency when rows are foreign
+// and use different currencies/rates.
 watchEffect(() => {
   freshBalanceNotice.value = ''
   if (
     !loaded.value ||
     readonly.value ||
     original.value ||
-    !form.isMultiCurrency ||
     lines.value.length !== 2
   )
     return
@@ -404,6 +408,9 @@ function realDate(s: string) {
 }
 const issues = computed(() => {
   const e: string[] = []
+  const activeUnit = units.value.find((u) => u.id === unitId.value)
+  if (activeUnit && !isBusinessAllowed(activeUnit, currentUserId.value))
+    e.push('You do not have permission to post to this business.')
   if (
     !form.description.trim() ||
     new TextEncoder().encode(form.description.trim()).length > 200
@@ -482,12 +489,14 @@ const issues = computed(() => {
 })
 const secondRowEdited = reactive({
   referenceNumber: false,
+  chequeNumber: false,
   costCenterId: false,
   description: false,
   transactionDate: false,
 })
 const lastSyncedRow2 = reactive({
   referenceNumber: '',
+  chequeNumber: '',
   costCenterId: null as string | null,
   description: '',
   transactionDate: '',
@@ -501,6 +510,17 @@ function onInputReference(line: JournalLine, index: number) {
     }
   } else if (index === 1) {
     secondRowEdited.referenceNumber = true
+  }
+}
+
+function onInputCheque(line: JournalLine, index: number) {
+  if (index === 0 && !original.value && lines.value[1]) {
+    if (!secondRowEdited.chequeNumber && lines.value[1].chequeNumber === lastSyncedRow2.chequeNumber) {
+      lines.value[1].chequeNumber = line.chequeNumber
+      lastSyncedRow2.chequeNumber = line.chequeNumber
+    }
+  } else if (index === 1) {
+    secondRowEdited.chequeNumber = true
   }
 }
 
@@ -543,11 +563,12 @@ function onInputTransactionDate(line: JournalLine, index: number) {
 watch(
   [
     () => lines.value[0]?.referenceNumber,
+    () => lines.value[0]?.chequeNumber,
     () => lines.value[0]?.costCenterId,
     () => lines.value[0]?.description,
     () => lines.value[0]?.transactionDate,
   ],
-  ([refNo, ou, desc, transDate]) => {
+  ([refNo, cheque, ou, desc, transDate]) => {
     if (!loaded.value || readonly.value || original.value || lines.value.length < 2) return
     const first = lines.value[0]
     const second = lines.value[1]
@@ -556,6 +577,11 @@ watch(
     if (refNo !== undefined && !secondRowEdited.referenceNumber && second.referenceNumber === lastSyncedRow2.referenceNumber) {
       second.referenceNumber = refNo
       lastSyncedRow2.referenceNumber = refNo
+    }
+
+    if (cheque !== undefined && !secondRowEdited.chequeNumber && second.chequeNumber === lastSyncedRow2.chequeNumber) {
+      second.chequeNumber = cheque
+      lastSyncedRow2.chequeNumber = cheque
     }
 
     if (ou !== undefined && !secondRowEdited.costCenterId && second.costCenterId === lastSyncedRow2.costCenterId) {
@@ -624,10 +650,12 @@ async function load() {
       lines.value.push(blank())
     }
     secondRowEdited.referenceNumber = false
+    secondRowEdited.chequeNumber = false
     secondRowEdited.costCenterId = false
     secondRowEdited.description = false
     secondRowEdited.transactionDate = false
     lastSyncedRow2.referenceNumber = lines.value[0]?.referenceNumber || ''
+    lastSyncedRow2.chequeNumber = lines.value[0]?.chequeNumber || ''
     lastSyncedRow2.costCenterId = lines.value[0]?.costCenterId || null
     lastSyncedRow2.description = lines.value[0]?.description || ''
     lastSyncedRow2.transactionDate = lines.value[0]?.transactionDate || form.batchDate
@@ -652,6 +680,9 @@ onMounted(async () => {
     if (queryUnit) unitId.value = queryUnit
     if (unitId.value && !units.value.some((u) => u.id === unitId.value))
       throw new Error('Unit unavailable')
+    const activeUnit = units.value.find((u) => u.id === unitId.value)
+    if (activeUnit && !isBusinessAllowed(activeUnit, currentUserId.value))
+      throw new Error('You do not have permission to use this business.')
     await load()
   } catch (e) {
     error.value = message(e)
@@ -757,7 +788,7 @@ async function save() {
           class="mt-2 block h-10 w-full min-w-0 max-w-full rounded-lg border border-slate-200 bg-transparent px-3 dark:border-slate-700"
         >
           <option value="">Select an accounting unit</option>
-          <option v-for="u in units" :key="u.id" :value="u.id">
+          <option v-for="u in allowedUnits" :key="u.id" :value="u.id">
             {{ u.code }} · {{ u.name }}
           </option>
         </select></label
@@ -1056,6 +1087,7 @@ async function save() {
                 >Cheque number
                 <input
                   v-model="l.chequeNumber"
+                  @input="onInputCheque(l, i)"
                   maxlength="40"
                   class="journal-input"
                 />

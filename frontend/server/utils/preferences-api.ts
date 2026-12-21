@@ -3,10 +3,10 @@ import { requireBusinessDeskSession } from './auth'
 import { checkAuthOrigin } from '../../layers/shared/server/utils/tenant-auth'
 export async function preferencesRequest(
   event: H3Event,
-  operation: 'get' | 'save' | 'preview' | 'reset' | 'history',
+  operation: 'get' | 'save' | 'preview' | 'reset' | 'history' | 'unit-preview' | 'unit-reset',
 ) {
   setHeader(event, 'Cache-Control', 'no-store')
-  const write = ['save', 'preview', 'reset'].includes(operation)
+  const write = ['save', 'preview', 'reset', 'unit-preview', 'unit-reset'].includes(operation)
   if (write) checkAuthOrigin(event)
   const { accessToken } = await requireBusinessDeskSession(event)
   const config = useRuntimeConfig(event),
@@ -25,7 +25,7 @@ export async function preferencesRequest(
       result: any
       error?: { code: string }
     }>(
-      `${base}/api/v1/preferences${operation === 'preview' ? '/reset/preview' : operation === 'reset' ? '/reset/execute' : operation === 'history' ? '/reset/history' : ''}`,
+      `${base}/api/v1/preferences${operation === 'preview' ? '/reset/preview' : operation === 'reset' ? '/reset/execute' : operation === 'unit-preview' ? '/unit-reset/preview' : operation === 'unit-reset' ? '/unit-reset/execute' : operation === 'history' ? '/reset/history' : ''}`,
       {
         method: operation === 'save' ? 'PUT' : write ? 'POST' : 'GET',
         body,
@@ -62,6 +62,7 @@ export async function preferencesRequest(
         409,
         'The preview is blocked, expired, already used or out of date. Review dependencies and preview again.',
       ],
+      not_found: [404, 'Business not found.'],
       rate_limited: [
         429,
         'Too many reset authentication attempts. Try again in 15 minutes.',

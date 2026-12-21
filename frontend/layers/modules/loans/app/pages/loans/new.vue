@@ -10,7 +10,7 @@ const { data: clients } = await useAsyncData('clients-new-loan', () => $fetch<an
 const { data: prods } = await useAsyncData('prods-new-loan', () => $fetch<any>('/api/loan-products'))
 
 const form = reactive({
-  clientId: route.query.client ?? '',
+  clientId: typeof route.query.client === 'string' ? route.query.client : '',
   productId: '',
   principal: null as number | null,
   term: null as number | null,

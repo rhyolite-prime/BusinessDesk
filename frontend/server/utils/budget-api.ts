@@ -73,12 +73,12 @@ export async function budgetRequest(
     const code = e?.data?.error?.code || e?.response?._data?.error?.code || e?.data?.code;
     if (code === "schema_not_ready") throw createError({
       statusCode: 503,
-      statusMessage: "Budget database upgrade required. Apply migrations 011_budgets.sql and 048_budget_approval.sql to the backend database.",
+      statusMessage: "Budget database upgrade required. Apply migrations 011_budgets.sql, 048_budget_approval.sql, 049_budgets_cost_center.sql and 050_budget_schedule_index.sql to the backend database. If they are already applied, verify they ran against the same database and schema (search_path) the backend uses.",
     });
     const messages: Record<number, string> = {
       400: "Invalid budget/workflow input. Check the GL, month range, monthly amounts, and any required rejection reason.",
       401: "Sign in again to continue.",
-      403: "A live tenant administrator is required to approve, reject, or close. The preparer cannot approve their own budget.",
+      403: "An administrator is required to approve, reject, or close. The preparer cannot approve their own budget.",
       404: "The budget or active accounting unit is no longer available.",
       409: "The budget is no longer in the expected workflow state, or a duplicate schedule/live composite reference prevents this change.",
     };

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ref, reactive, watch, toRaw, nextTick } from '../../frontend/node_modules/vue/dist/vue.esm-bundler.js'
+import { ref, reactive, watch, watchEffect, toRaw, nextTick } from '../../frontend/node_modules/vue/dist/vue.esm-bundler.js'
+import { journalDeficit, journalBalancingAmounts } from '../../frontend/app/features/ledger/journal-deficit.ts'
 
 // 1. Verify template bindings and logic in frontend/app/pages/ledger/journals/new.vue
 const page = readFileSync('frontend/app/pages/ledger/journals/new.vue', 'utf8')
@@ -14,12 +15,17 @@ assert.match(page, /@input="onInputReference\(l,\s*i\)"/)
 assert.match(page, /@update:model-value="value\s*=>\s*onSelectCostCenter\(l,\s*i,\s*value\)"/)
 assert.match(page, /@input="onInputDescription\(l,\s*i\)"/)
 assert.match(page, /@input="onInputTransactionDate\(l,\s*i\)"/)
+assert.match(page, /@input="onInputCheque\(l,\s*i\)"/)
 
 // Watcher for reactive synchronization
 assert.match(page, /watch\(\s*\[\s*\(\)\s*=>\s*lines\.value\[0\]\?\.referenceNumber/)
+assert.match(page, /\(\)\s*=>\s*lines\.value\[0\]\?\.chequeNumber/)
 assert.match(page, /\(\)\s*=>\s*lines\.value\[0\]\?\.costCenterId/)
 assert.match(page, /\(\)\s*=>\s*lines\.value\[0\]\?\.description/)
 assert.match(page, /\(\)\s*=>\s*lines\.value\[0\]\?\.transactionDate/)
+
+// Fresh two-row balancing runs in local mode too (not only multi-currency)
+assert.doesNotMatch(page, /original\.value\s*\|\|\s*!form\.isMultiCurrency\s*\|\|\s*lines\.value\.length\s*!==\s*2/)
 
 // Add line logic picking last entered data for Ref No, OU, description, transaction date
 assert.match(page, /line\.referenceNumber\s*=\s*ref/)
@@ -62,12 +68,14 @@ function createJournalSession() {
 
   const secondRowEdited = reactive({
     referenceNumber: false,
+    chequeNumber: false,
     costCenterId: false,
     description: false,
     transactionDate: false,
   })
   const lastSyncedRow2 = reactive({
     referenceNumber: '',
+    chequeNumber: '',
     costCenterId: null,
     description: '',
     transactionDate: lines.value[0]?.transactionDate || form.batchDate,
@@ -81,6 +89,17 @@ function createJournalSession() {
       }
     } else if (index === 1) {
       secondRowEdited.referenceNumber = true
+    }
+  }
+
+  function onInputCheque(line, index) {
+    if (index === 0 && !original.value && lines.value[1]) {
+      if (!secondRowEdited.chequeNumber && lines.value[1].chequeNumber === lastSyncedRow2.chequeNumber) {
+        lines.value[1].chequeNumber = line.chequeNumber
+        lastSyncedRow2.chequeNumber = line.chequeNumber
+      }
+    } else if (index === 1) {
+      secondRowEdited.chequeNumber = true
     }
   }
 
@@ -123,11 +142,12 @@ function createJournalSession() {
   watch(
     [
       () => lines.value[0]?.referenceNumber,
+      () => lines.value[0]?.chequeNumber,
       () => lines.value[0]?.costCenterId,
       () => lines.value[0]?.description,
       () => lines.value[0]?.transactionDate,
     ],
-    ([refNo, ou, desc, transDate]) => {
+    ([refNo, cheque, ou, desc, transDate]) => {
       if (!loaded.value || readonly.value || original.value || lines.value.length < 2) return
       const first = lines.value[0]
       const second = lines.value[1]
@@ -136,6 +156,11 @@ function createJournalSession() {
       if (refNo !== undefined && !secondRowEdited.referenceNumber && second.referenceNumber === lastSyncedRow2.referenceNumber) {
         second.referenceNumber = refNo
         lastSyncedRow2.referenceNumber = refNo
+      }
+
+      if (cheque !== undefined && !secondRowEdited.chequeNumber && second.chequeNumber === lastSyncedRow2.chequeNumber) {
+        second.chequeNumber = cheque
+        lastSyncedRow2.chequeNumber = cheque
       }
 
       if (ou !== undefined && !secondRowEdited.costCenterId && second.costCenterId === lastSyncedRow2.costCenterId) {
@@ -198,8 +223,18 @@ function createJournalSession() {
     lines.value.push(line)
   }
 
+  const manualAmounts = reactive(new WeakSet())
+  function typeAmount(line, side, value) {
+    manualAmounts.add(toRaw(line))
+    line[side] = value
+    if (Number(value) > 0) line[side === 'debit' ? 'credit' : 'debit'] = '0'
+  }
+
   return {
     lines,
+    loaded,
+    readonly,
+    original,
     manualLineDescriptions,
     onInputReference,
     onSelectCostCenter,
@@ -207,7 +242,25 @@ function createJournalSession() {
     onInputTransactionDate,
     addLine,
     secondRowEdited,
+    onInputCheque,
+    manualAmounts,
+    typeAmount,
   }
+}
+
+// Fresh two-row balancing as implemented in the page: local mode included.
+function attachLocalBalancing(session) {
+  const { lines, loaded, readonly, original, manualAmounts } = session
+  watchEffect(() => {
+    if (!loaded.value || readonly.value || original.value || lines.value.length !== 2) return
+    const first = lines.value[0],
+      second = lines.value[1]
+    if (!first || !second || manualAmounts.has(toRaw(second))) return
+    const deficit = journalDeficit([first])
+    const suggested = deficit === null ? null : journalBalancingAmounts(deficit, second.exchangeRate)
+    second.debit = suggested?.debit || '0'
+    second.credit = suggested?.credit || '0'
+  })
 }
 
 // Test Case 1: Initialized with 2 rows
@@ -272,5 +325,32 @@ session2.onInputReference(session2.lines.value[1], 1)
 session2.lines.value[0].referenceNumber = 'REF-A2'
 session2.onInputReference(session2.lines.value[0], 0)
 assert.equal(session2.lines.value[1].referenceNumber, 'REF-CUSTOM', 'Manual edit on row 2 is preserved')
+
+// Test Case 9: Cheque number mirrors to row 2 and decouples on manual edit
+const session3 = createJournalSession()
+session3.lines.value[0].chequeNumber = 'CHQ-4455'
+session3.onInputCheque(session3.lines.value[0], 0)
+assert.equal(session3.lines.value[1].chequeNumber, 'CHQ-4455', 'Cheque number repeats on second row reactively')
+session3.lines.value[1].chequeNumber = 'CHQ-OWN'
+session3.onInputCheque(session3.lines.value[1], 1)
+session3.lines.value[0].chequeNumber = 'CHQ-6677'
+session3.onInputCheque(session3.lines.value[0], 0)
+assert.equal(session3.lines.value[1].chequeNumber, 'CHQ-OWN', 'Manual cheque edit on row 2 is preserved')
+
+// Test Case 10: typing an amount on row 1 balances row 2 on the opposite side (local mode)
+const session4 = createJournalSession()
+attachLocalBalancing(session4)
+session4.typeAmount(session4.lines.value[0], 'debit', '100')
+await nextTick()
+assert.equal(session4.lines.value[1].credit, '100.000000', 'Row 1 debit balances row 2 credit')
+assert.equal(session4.lines.value[1].debit, '0.000000', 'Row 2 stays on a single side')
+session4.typeAmount(session4.lines.value[0], 'credit', '40')
+await nextTick()
+assert.equal(session4.lines.value[1].debit, '40.000000', 'Row 1 credit balances row 2 debit')
+assert.equal(session4.lines.value[1].credit, '0.000000', 'Balancing switches row 2 to the opposite side')
+session4.typeAmount(session4.lines.value[1], 'credit', '55')
+session4.typeAmount(session4.lines.value[0], 'debit', '90')
+await nextTick()
+assert.equal(session4.lines.value[1].credit, '55', 'Manual row 2 amount is never overwritten by balancing')
 
 console.log('All journal double-entry reactive initialization and addLine checks passed')

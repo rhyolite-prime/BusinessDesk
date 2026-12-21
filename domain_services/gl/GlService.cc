@@ -21,7 +21,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <map>
 #include <string>
+#include <vector>
 #include <utility>
 
 using namespace drogon::orm;
@@ -1268,6 +1270,22 @@ namespace business_desk::domain_services {
         int offset = (pageNo - 1) * pageSize;
         auto accountingUnits = co_await mp.orderBy(CoreAccountingUnits::Cols::_id).limit(pageSize).offset(offset).findBy(searchCriteria);
 
+        // Phase 4: attach each unit's user allow-list so the business
+        // switcher can hide businesses the signed-in user may not use. Units
+        // without rows carry an empty array (unrestricted, cost-centre rule).
+        std::map<std::string, std::vector<std::string>> allowedByUnit;
+        if (!accountingUnits.empty() && identity.hasTenant()) {
+          Json::Value idList(Json::arrayValue);
+          for (const auto &u : accountingUnits) idList.append(u.getValueOfId());
+          const auto grants = co_await dbClient->execSqlCoro(
+              "SELECT accounting_unit_id::text AS unit_id, user_id::text AS user_id "
+              "FROM user_accounting_units WHERE tenant_id=$1 AND accounting_unit_id::text "
+              "IN (SELECT jsonb_array_elements_text($2::jsonb)) ORDER BY user_id",
+              identity.tenantId, Json::FastWriter().write(idList));
+          for (const auto &g : grants)
+            allowedByUnit[g["unit_id"].as<std::string>()].push_back(g["user_id"].as<std::string>());
+        }
+
         // 4. Map the persisted rows onto the camelCase API contract
         for (const auto &accountingUnit : accountingUnits) {
 
@@ -1283,6 +1301,9 @@ namespace business_desk::domain_services {
           camelCaseAccountingUnit["isActive"] = accountingUnitJson["is_active"];
           camelCaseAccountingUnit["createdAt"] = accountingUnitJson["created_at"];
           camelCaseAccountingUnit["lastModifiedAt"] = accountingUnitJson["last_modified_at"];
+          camelCaseAccountingUnit["allowedUserIds"] = Json::arrayValue;
+          for (const auto &userId : allowedByUnit[accountingUnit.getValueOfId()])
+            camelCaseAccountingUnit["allowedUserIds"].append(userId);
           data.append(camelCaseAccountingUnit);
         }
       }

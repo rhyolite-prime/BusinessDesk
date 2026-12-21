@@ -31,7 +31,7 @@ const rows = computed(() => (data.value?.pageItems ?? []).map((j: any) => ({
 // voucher
 const showNew = ref(false)
 const busy = ref(false)
-const voucher = reactive({ note: '', date: new Date().toISOString().slice(0, 10), lines: [{ glAccountId: '', debit: null }, { glAccountId: '', credit: null }] as { glAccountId: string; debit: number | null; credit: number | null }[] })
+const voucher = reactive({ note: '', date: new Date().toISOString().slice(0, 10), lines: [{ glAccountId: '', debit: null }, { glAccountId: '', credit: null }] as unknown as { glAccountId: string; debit: number | null; credit: number | null }[] })
 function addLine() { voucher.lines.push({ glAccountId: '', debit: null, credit: null }) }
 function removeLine(i: number) { if (voucher.lines.length > 2) voucher.lines.splice(i, 1) }
 const totals = computed(() => ({

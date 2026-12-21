@@ -1,5 +1,7 @@
 #include "JournalService.h"
 #include "BatchNumberFormat.h"
+#include "domain_services/shared/AccountingUnitGuard.h"
+#include "domain_services/shared/SystemNumberService.h"
 #include "utils/TransactionUtil.h"
 #include <regex>
 #include <chrono>
@@ -127,6 +129,10 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,const std::string& op,cons
  const bool write=op=="create"||op=="update"||op=="delete"||op=="post";
  const std::string unitSql="SELECT id,base_currency_id FROM core_accounting_units WHERE tenant_id=$1 AND id=$2 AND is_deleted=false AND is_active=true"+std::string(write?" FOR UPDATE":"");
  auto units=co_await db->execSqlCoro(unitSql,who.tenantId,unit);if(units.empty())co_return fail("not_found","Active accounting unit not found.");std::string base=units[0]["base_currency_id"].as<std::string>();
+ // Unit-level user permissions (Phase 4): a restricted business only accepts
+ // postings from users on its allow-list, mirroring the cost-center rule.
+ if(!(co_await unit_guard::unitPermittedFor(db,who.tenantId,unit,who.userId)))
+  co_return fail("forbidden","You do not have permission to post to this business.");
  if(op=="options"||op=="create"||op=="update"||op=="validate"||op=="post"){
   auto profiles=co_await db->execSqlCoro("SELECT p.default_currency_id FROM core_company_profiles p JOIN core_currencies c ON c.id=p.default_currency_id AND c.is_deleted=false AND c.is_active=true WHERE p.tenant_id=$1 AND p.is_deleted=false"+std::string(write?" FOR SHARE OF p,c":""),who.tenantId);
   if(profiles.empty())co_return fail("validation_error","Set a live active default currency on the company profile before entering journals.");
@@ -167,7 +173,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,const std::string& op,cons
  if(op=="next-number"){
   auto settings=co_await db->execSqlCoro("SELECT * FROM core_system_numbers WHERE tenant_id=$1 AND module_id=1 AND lower(key)='journal-batch-id' AND is_deleted=false",who.tenantId);
   if(settings.empty())co_return fail("validation_error","Configure the General Ledger system number journal-batch-id before creating journals.");
-  const auto counter=static_cast<int64_t>(settings[0]["last_no"].as<int>())+1;
+  // Preview this business's next number without consuming it (048).
+  const auto base=co_await SystemNumberService::peekUnitNumber(db.get(),who.tenantId,unit,settings[0]["id"].as<std::string>(),static_cast<int64_t>(settings[0]["last_no"].as<int>()));
+  const auto counter=base+1;
   if(counter>2147483647)co_return fail("conflict","Journal system number is exhausted.");
   result.result["batchNumber"]=batchFormat(settings[0],counter);result.result["reserved"]=false;result.success=true;co_return result;
  }
@@ -244,10 +252,15 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,const std::string& op,cons
  }
  std::string saved=id,number=current["batchNumber"].isString()?current["batchNumber"].asString():"";
  if(op=="create"){
-  auto settings=co_await db->execSqlCoro("SELECT * FROM core_system_numbers WHERE tenant_id=$1 AND module_id=1 AND lower(key)='journal-batch-id' AND is_deleted=false FOR UPDATE",who.tenantId);
+  auto settings=co_await db->execSqlCoro("SELECT * FROM core_system_numbers WHERE tenant_id=$1 AND module_id=1 AND lower(key)='journal-batch-id' AND is_deleted=false",who.tenantId);
   if(settings.empty())co_return fail("validation_error","Configure the General Ledger system number journal-batch-id before creating journals.");
   const auto& config=settings[0];
-  int64_t counter=static_cast<int64_t>(config["last_no"].as<int>())+1;
+  // Reserve from this business's own counter row (048): seed idempotently,
+  // then hold the row lock for the allocation below.
+  co_await SystemNumberService::seedUnitCounter(db.get(),who.tenantId,unit,config["id"].as<std::string>(),who.userId);
+  auto counters=co_await db->execSqlCoro("SELECT last_no FROM core_unit_system_counters WHERE tenant_id=$1 AND accounting_unit_id=$2 AND system_number_id=$3 FOR UPDATE",who.tenantId,unit,config["id"].as<std::string>());
+  if(counters.empty())co_return fail("database_error","Journal numbering is unavailable for this business.");
+  int64_t counter=static_cast<int64_t>(counters[0]["last_no"].as<int>())+1;
   if(input.isMember("batchNumber")) {
    counter=previewCounter(config,input["batchNumber"].asString());
    if(counter<1)co_return fail("validation_error","Batch preview no longer matches the numbering settings. Reload the journal form.");
@@ -257,11 +270,14 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,const std::string& op,cons
   while(true) {
    if(counter>2147483647)co_return fail("conflict","Journal system number is exhausted.");
    number=batchFormat(config,counter);
-   auto used=co_await db->execSqlCoro("SELECT id FROM gl_journal_batches WHERE tenant_id=$1 AND batch_number=$2 LIMIT 1",who.tenantId,number);
+   auto used=co_await db->execSqlCoro("SELECT id FROM gl_journal_batches WHERE tenant_id=$1 AND accounting_unit_id=$2 AND batch_number=$3 LIMIT 1",who.tenantId,unit,number);
    // Include archived journals: issued numbers must not be reused.
    if(used.empty())break;
    ++counter;
   }
+  // Commit this business's counter (GREATEST: a client-side preview may run
+  // ahead of it) and refresh the tenant-wide high-water mark for the admin UI.
+  co_await db->execSqlCoro("UPDATE core_unit_system_counters SET last_no=GREATEST(last_no,$4::int),updated_at=now(),updated_by=$5::uuid WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid AND system_number_id=$3::uuid",who.tenantId,unit,config["id"].as<std::string>(),static_cast<int>(counter),who.userId);
   co_await db->execSqlCoro("UPDATE core_system_numbers SET last_no=GREATEST(last_no,$2::bigint)::integer,last_modified_at=now(),last_modified_by_user_id=$3 WHERE id=$1",config["id"].as<std::string>(),counter,who.userId);
  }
  body["batchNumber"]=number;const std::string payload=Json::FastWriter().write(body);

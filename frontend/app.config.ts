@@ -7,7 +7,7 @@ export default defineAppConfig({
     productName: 'BusinessDesk 720',
     institutionName: 'RhyolitePrime',
     institutionShort: 'RhyolitePrime',
-    tagline: 'One workspace for finance and operations',
+    tagline: 'One workspace to conquer all',
     theme: {
       primary: '#1B4B42',
       primaryDark: '#0C352D',

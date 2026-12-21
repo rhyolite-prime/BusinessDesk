@@ -14,10 +14,15 @@ const error = ref('')
 const activeTab = ref<'templates' | 'tasks'>('templates')
 const createModalOpen = ref(false)
 
-const form = reactive({
+const form = reactive<{
+  name: string
+  description: string
+  triggerType: 'manual' | 'on_upload' | 'on_status'
+  steps: DmWorkflowTemplate['steps']
+}>({
   name: '',
   description: '',
-  triggerType: 'manual' as 'manual' | 'on_upload' | 'on_status',
+  triggerType: 'manual',
   steps: [
     { name: 'Initial Compliance Review', taskType: 'review', executionMode: 'sequential', assignedRole: 'Compliance Officer' },
     { name: 'Management Authorization', taskType: 'approval', executionMode: 'parallel', assignedRole: 'Department Head' },
@@ -62,7 +67,9 @@ async function handleCreateTemplate() {
 
 async function handleSweep() {
   try {
-    await $fetch('/api/documents/workflow-tasks/sweep', { method: 'POST' })
+    // Global sweep: routed through the action BFF route with the sentinel id
+    // (the backend ignores it for workflow-tasks.sweep).
+    await $fetch('/api/documents/workflow-tasks/00000000-0000-0000-0000-000000000000/sweep', { method: 'POST' })
     alert('Escalation & timeout sweep completed successfully.')
     await load()
   } catch (e: any) {

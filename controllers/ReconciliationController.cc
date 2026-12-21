@@ -7,6 +7,7 @@
 #include "domain_services/reconciliation/ReconciliationJobService.h"
 #include "domain_services/reconciliation/ReconciliationHistoryService.h"
 #include "domain_services/reconciliation/XlsxReader.h"
+#include "domain_services/shared/AccountingUnitGuard.h"
 #include "utils/AuditUtil.h"
 
 namespace {
@@ -156,6 +157,13 @@ drogon::Task<drogon::HttpResponsePtr> ReconciliationController::createJob(drogon
                 !validDate(metadata["dateFrom"].asString()) || !validDate(metadata["dateTo"].asString()) ||
                 metadata["dateFrom"].asString() > metadata["dateTo"].asString())
                 co_return errorResponse(drogon::k400BadRequest, "validation_error", "Valid journal account and date filters are required.");
+            // Multi-business scope: never start a job against another tenant's books.
+            if (!(co_await business_desk::domain_services::unit_guard::activeUnitOwned(
+                    drogon::app().getDbClient(), identity.tenantId,
+                    metadata["accountingUnitId"].asString(),
+                    identity.userId)))
+                co_return errorResponse(drogon::k404NotFound, "not_found",
+                    "Accounting unit not found or inactive.");
         }
 
         std::string leftFile, rightFile, leftName, rightName;
@@ -210,7 +218,8 @@ drogon::Task<drogon::HttpResponsePtr> ReconciliationController::saveHistory(drog
     const auto body = req->getJsonObject();
     if (!body || !body->isObject() || !(*body)["name"].isString())
         co_return errorResponse(drogon::k400BadRequest, "validation_error", "A reconciliation activity name and result are required.");
-    auto response = co_await ReconciliationHistoryService::save(identity, (*body)["name"].asString(), (*body)["result"]);
+    const auto unitId = (*body)["accountingUnitId"].isString() ? (*body)["accountingUnitId"].asString() : "";
+    auto response = co_await ReconciliationHistoryService::save(identity, (*body)["name"].asString(), (*body)["result"], unitId);
     co_return historyResponse(response, drogon::k201Created);
 }
 
@@ -219,7 +228,7 @@ drogon::Task<drogon::HttpResponsePtr> ReconciliationController::listHistory(drog
     if (!pageParameter(req, "pageNo", 1, pageNo) || !pageParameter(req, "pageSize", 20, pageSize))
         co_return errorResponse(drogon::k400BadRequest, "validation_error", "pageNo and pageSize must be positive integers.");
     const auto identity = business_desk::utils::extractAuditIdentity(req);
-    auto response = co_await ReconciliationHistoryService::list(identity, pageNo, pageSize);
+    auto response = co_await ReconciliationHistoryService::list(identity, pageNo, pageSize, req->getParameter("accountingUnitId"));
     co_return historyResponse(response);
 }
 

@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "ReconciliationEngine.h"
+#include "domain_services/shared/AccountingUnitGuard.h"
 
 namespace business_desk::domain_services::reconciliation {
 namespace {
@@ -138,6 +139,8 @@ Json::Value historyJson(const Row &row, bool includeResult = false) {
     item["mode"] = row["mode"].as<std::string>();
     item["createdAt"] = row["created_at"].as<std::string>();
     item["summary"] = parseJson(row["summary"].as<std::string>());
+    // Every projection below COALESCEs the stamp to '', so it is always present.
+    item["accountingUnitId"] = row["accounting_unit_id"].as<std::string>();
     if (includeResult) item["result"] = parseJson(row["result"].as<std::string>());
     return item;
 }
@@ -151,7 +154,8 @@ const char *timestampProjection() {
 drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::save(
     const utils::AuditIdentity &identity,
     const std::string &activityName,
-    const Json::Value &result) {
+    const Json::Value &result,
+    const std::string &unitId) {
     if (!identity.hasTenant() || !identity.hasUser())
         co_return failure("unauthorized", "Tenant authentication is required.");
     const auto name = trim(activityName);
@@ -169,15 +173,27 @@ drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::save(
     try {
         const auto db = drogon::app().getDbClient();
         if (!db) co_return failure("database_error", "Reconciliation history is temporarily unavailable.");
+        std::string stampedUnit;
+        if (!unitId.empty()) {
+            if (!validUuid(unitId))
+                co_return failure("validation_error", "Invalid accounting-unit scope.");
+            if (!(co_await unit_guard::activeUnitOwned(db, identity.tenantId,
+                                                        unitId, identity.userId)))
+                co_return failure("validation_error",
+                                  "Select an active business of this tenant before saving the activity.");
+            stampedUnit = unitId;
+        }
         const auto payload = Json::FastWriter().write(result);
         const auto summary = Json::FastWriter().write(result["summary"]);
         const auto rows = co_await db->execSqlCoro(
             "INSERT INTO gl_reconciliation_history "
-            "(tenant_id,created_by_user_id,activity_name,mode,summary,result) "
-            "VALUES ($1::uuid,$2::uuid,$3,$4,$5::jsonb,$6::jsonb) "
+            "(tenant_id,created_by_user_id,activity_name,mode,summary,result,accounting_unit_id) "
+            "VALUES ($1::uuid,$2::uuid,$3,$4,$5::jsonb,$6::jsonb,NULLIF($7::text,'')::uuid) "
             "RETURNING id,activity_name,mode,summary::text AS summary,"
+            "COALESCE(accounting_unit_id::text,'') AS accounting_unit_id,"
             "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS created_at",
-            identity.tenantId, identity.userId, name, result["mode"].asString(), summary, payload);
+            identity.tenantId, identity.userId, name, result["mode"].asString(), summary, payload,
+            stampedUnit);
         if (rows.empty()) co_return failure("database_error", "The reconciliation activity could not be saved.");
         co_return success(historyJson(rows.front()));
     } catch (const std::exception &) {
@@ -188,29 +204,42 @@ drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::save(
 drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::list(
     const utils::AuditIdentity &identity,
     int pageNo,
-    int pageSize) {
+    int pageSize,
+    const std::string &unitId) {
     if (!identity.hasTenant() || !identity.hasUser())
         co_return failure("unauthorized", "Tenant authentication is required.");
     if (pageNo < 1 || pageNo > 100000 || pageSize < 1 || pageSize > 100)
         co_return failure("validation_error", "Page number must be positive and page size must be between 1 and 100.");
+    if (!unitId.empty() && !validUuid(unitId))
+        co_return failure("validation_error", "Invalid accounting-unit scope.");
 
     try {
         const auto db = drogon::app().getDbClient();
         if (!db) co_return failure("database_error", "Reconciliation history is temporarily unavailable.");
+        // One business's view keeps its own activities plus legacy rows that
+        // were saved without a business stamp (never hide earlier history).
+        static const char *businessFilter =
+            " AND (NULLIF($3::text,'')::uuid IS NULL "
+            "      OR accounting_unit_id = NULLIF($3::text,'')::uuid "
+            "      OR accounting_unit_id IS NULL)";
         const auto countRows = co_await db->execSqlCoro(
-            "SELECT count(*)::bigint AS count FROM gl_reconciliation_history "
-            "WHERE tenant_id=$1::uuid AND created_by_user_id=$2::uuid",
-            identity.tenantId, identity.userId);
+            std::string("SELECT count(*)::bigint AS count FROM gl_reconciliation_history "
+                        "WHERE tenant_id=$1::uuid AND created_by_user_id=$2::uuid") +
+                businessFilter,
+            identity.tenantId, identity.userId, unitId);
         const auto total = countRows.empty() ? Json::UInt64(0) : countRows.front()["count"].as<Json::UInt64>();
         // PostgreSQL infers LIMIT/OFFSET parameters as int8. Drogon binds
         // integers at their C++ width, so both values must be int64_t here.
         const int64_t limit = pageSize;
         const int64_t offset = static_cast<int64_t>(pageNo - 1) * limit;
         const auto rows = co_await db->execSqlCoro(
-            std::string("SELECT id,activity_name,mode,summary::text AS summary,") + timestampProjection() +
-            " FROM gl_reconciliation_history WHERE tenant_id=$1::uuid AND created_by_user_id=$2::uuid "
-            "ORDER BY created_at DESC,id DESC LIMIT $3::bigint OFFSET $4::bigint",
-            identity.tenantId, identity.userId, limit, offset);
+            std::string("SELECT id,activity_name,mode,summary::text AS summary,"
+                        "COALESCE(accounting_unit_id::text,'') AS accounting_unit_id,") +
+                timestampProjection() +
+                " FROM gl_reconciliation_history WHERE tenant_id=$1::uuid AND created_by_user_id=$2::uuid" +
+                businessFilter +
+                " ORDER BY created_at DESC,id DESC LIMIT $4::bigint OFFSET $5::bigint",
+            identity.tenantId, identity.userId, unitId, limit, offset);
 
         Json::Value items = Json::arrayValue;
         for (const auto &row : rows) items.append(historyJson(row));
@@ -238,7 +267,8 @@ drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::get(
         const auto db = drogon::app().getDbClient();
         if (!db) co_return failure("database_error", "Reconciliation history is temporarily unavailable.");
         const auto rows = co_await db->execSqlCoro(
-            std::string("SELECT id,activity_name,mode,summary::text AS summary,result::text AS result,") +
+            std::string("SELECT id,activity_name,mode,summary::text AS summary,result::text AS result,"
+                        "COALESCE(accounting_unit_id::text,'') AS accounting_unit_id,") +
             timestampProjection() +
             " FROM gl_reconciliation_history "
             "WHERE id=$1::uuid AND tenant_id=$2::uuid AND created_by_user_id=$3::uuid",

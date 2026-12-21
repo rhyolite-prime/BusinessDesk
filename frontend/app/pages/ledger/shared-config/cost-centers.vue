@@ -71,7 +71,7 @@ async function save() {
   saving.value = true; formError.value = ''
   try {
     const body = { name: form.name.trim(), parentId: form.parentId || null }
-    if (editingId.value) await request(`/api/shared/cost-centers/${editingId.value}`, { method: 'PUT', body })
+    if (editingId.value) await request<CostCenter>(`/api/shared/cost-centers/${editingId.value}`, { method: 'PUT', body })
     else await request('/api/shared/cost-centers', { method: 'POST', body })
     dialog.value = false; await load()
   } catch (e) { formError.value = message(e) }
@@ -80,7 +80,7 @@ async function save() {
 async function remove() {
   if (!deletion.value || saving.value) return
   saving.value = true; formError.value = ''
-  try { await request(`/api/shared/cost-centers/${deletion.value.id}`, { method: 'DELETE' }); deletion.value = null; await load() }
+  try { await request<CostCenter>(`/api/shared/cost-centers/${deletion.value.id}`, { method: 'DELETE' }); deletion.value = null; await load() }
   catch (e) { formError.value = message(e) }
   finally { saving.value = false }
 }

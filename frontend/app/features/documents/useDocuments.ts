@@ -27,6 +27,13 @@ import type {
   DmAnnotation,
 } from './document-types'
 
+/**
+ * Sentinel id for singleton Document Management resources (settings, global
+ * sweeps, RAG queries): the backend upserts/ignores the id, but the BFF's
+ * detail and action routes require a well-formed UUID in the path.
+ */
+const ZERO_UUID = '00000000-0000-0000-0000-000000000000'
+
 export function useDocumentsUnitId() {
   return useState<string>('ledger-accounting-unit', () => '')
 }
@@ -150,6 +157,21 @@ export function useDocuments() {
       return await $fetch<DmDocument>('/api/documents/documents', {
         method: 'POST',
         body: withUnit(body),
+      })
+    },
+
+    /** Import a file as a new document: text content travels in `contentText`. */
+    async uploadDocument(input: { file: File; title: string; folderId?: string }): Promise<DmDocument> {
+      return await $fetch<DmDocument>('/api/documents/documents', {
+        method: 'POST',
+        body: withUnit({
+          title: input.title,
+          fileName: input.file.name,
+          folderId: input.folderId,
+          mimeType: input.file.type || 'text/plain',
+          fileSize: input.file.size,
+          contentText: await input.file.text(),
+        }),
       })
     },
 
@@ -472,7 +494,10 @@ export function useDocuments() {
     },
 
     async updateSettings(body: Partial<DmSettings>): Promise<void> {
-      await $fetch('/api/documents/settings', {
+      // Singleton row: PUT the detail route (existing BFF mapping) with the
+      // stored id, or the sentinel when no row exists yet — the backend
+      // upserts by tenant and ignores the path id.
+      await $fetch(`/api/documents/settings/${body.id || ZERO_UUID}`, {
         method: 'PUT',
         body,
       })
@@ -530,7 +555,9 @@ export function useDocuments() {
     },
 
     async ragQuery(query: string): Promise<{ query: string; answer: string; topConfidence: number; citations: any[] }> {
-      return await $fetch('/api/documents/ai/rag', {
+      // Global knowledge-base query: routed through the action BFF route with
+      // the sentinel id (the backend ignores it for ai.rag).
+      return await $fetch(`/api/documents/ai/${ZERO_UUID}/rag`, {
         method: 'POST',
         body: { q: query },
       })

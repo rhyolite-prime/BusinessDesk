@@ -32,7 +32,7 @@ drogon::Task<dto::BaseApiResponse> FinancialReportService::execute(std::string u
  FROM gl_journal_lines l JOIN gl_journal_batches b ON b.id=l.journal_batch_id AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id
  WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$3::date
  ORDER BY l.transaction_date,b.batch_number,l.line_number,l.id LIMIT 50001) x),'[]'::jsonb),
- 'budgets',COALESCE((SELECT jsonb_agg(jsonb_build_object('accountId',b.account_id,'costCenterId',b.organization_unit_id,'month',d.month,'year',d.year,'original',d.budget_amount::text,'revised',d.revised_amount::text))
+ 'budgets',COALESCE((SELECT jsonb_agg(jsonb_build_object('accountId',b.account_id,'costCenterId',b.cost_center_id,'month',d.month,'year',d.year,'original',d.budget_amount::text,'revised',d.revised_amount::text))
  FROM gl_budgets b JOIN gl_budget_details d ON d.budget_id=b.id AND d.tenant_id=b.tenant_id AND d.accounting_unit_id=b.accounting_unit_id
  WHERE b.tenant_id=$1 AND b.accounting_unit_id=$2 AND b.is_deleted=false AND d.is_deleted=false AND b.status IN ('approved','closed') AND make_date(d.year,d.month,1)<=$3::date),'[]'::jsonb))::text AS snapshot
  FROM core_accounting_units u JOIN core_currencies c ON c.id=u.base_currency_id AND c.is_deleted=false

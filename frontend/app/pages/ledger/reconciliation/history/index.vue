@@ -16,6 +16,7 @@ definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'Reconciliation history' })
 
 const request = useRequestFetch()
+const { businessId, ensureBusiness } = useActiveBusiness()
 const loading = ref(true)
 const error = ref('')
 const page = ref(1)
@@ -45,7 +46,12 @@ async function load() {
   error.value = ''
   try {
     data.value = await request<ReconciliationHistoryPage>('/api/reconciliation/history', {
-      query: { pageNo: page.value, pageSize },
+      query: {
+        pageNo: page.value,
+        pageSize,
+        // The global switcher scopes this view: one business at a time.
+        ...(businessId.value ? { accountingUnitId: businessId.value } : {}),
+      },
     })
   } catch (cause: any) {
     error.value = message(cause, 'Reconciliation history could not be loaded.')
@@ -60,7 +66,16 @@ function changePage(next: number) {
   void load()
 }
 
-onMounted(load)
+// Switching business switches the history view.
+watch(businessId, () => {
+  page.value = 1
+  void load()
+})
+
+onMounted(async () => {
+  await ensureBusiness()
+  void load()
+})
 </script>
 
 <template>
