@@ -3,8 +3,9 @@ import { Check, ChevronDown, Pencil, Plus, Search, Trash2, X } from '@lucide/vue
 import { bankAccountTypes, emptyBankAccount, type BankAccount, type BankAccountOptions } from '../../../features/ledger/bank-account-types'
 definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'Bank Accounts' })
-const request = useRequestFetch(), unitId = useState<string>('ledger-accounting-unit', () => '')
-const units = ref<{id: string; code: string; name: string; isActive: boolean}[]>([])
+const request = useRequestFetch()
+// The active business comes from the global switcher; no local dropdown.
+const { businessId: unitId, ensureBusiness, error: businessError } = useActiveBusiness()
 const accounts = ref<BankAccount[]>([]), options = ref<BankAccountOptions>({ banks: [], branches: [], accounts: [], currencies: [] })
 const loading = ref(true), loaded = ref(false), saving = ref(false), loadError = ref(''), deleteError = ref('')
 const search = ref(''), statusFilter = ref(''), showForm = ref(false), editingId = ref<string | null>(null), deleteTarget = ref<string | null>(null), saveError = ref('')
@@ -34,19 +35,6 @@ async function loadAccounts() {
  } catch (e) { if (current === version) loadError.value = errorMessage(e) }
  finally { if (current === version) loading.value = false }
 }
-async function loadUnits() {
- try {
-  const all: typeof units.value = []
-  for (let pageNo=1; ;pageNo++) {
-   const r = await request<{data: typeof units.value; totalPages: number}>('/api/ledger/accounting-units', { query: { pageNo, pageSize: 200 } })
-   all.push(...r.data); if (!r.data.length || pageNo >= r.totalPages) break
-   if (pageNo >= 50) throw new Error('Too many accounting units')
-  }
-  units.value = all.filter(u => u.isActive)
-  if (unitId.value && !units.value.some(u => u.id === unitId.value)) unitId.value = ''
- } catch (e) { loadError.value = errorMessage(e) }
- finally { loading.value = false }
-}
 function openCreate() { if (!loaded.value || saving.value) return; editingId.value = null; saveError.value = ''; Object.assign(form, emptyBankAccount()); showForm.value = true }
 function openEdit(row: BankAccount) { if (!loaded.value || saving.value) return; editingId.value = row.id; saveError.value = ''; Object.assign(form, emptyBankAccount(), Object.fromEntries(Object.keys(emptyBankAccount()).map(key => [key, row[key as keyof BankAccount] ?? '']))); showForm.value = true }
 async function saveBankAccount() {
@@ -67,7 +55,11 @@ async function deleteBankAccount() {
  finally { saving.value = false }
 }
 watch(unitId, () => { void loadAccounts() })
-onMounted(async () => { await loadUnits(); if (unitId.value) await loadAccounts() })
+onMounted(async () => {
+  await ensureBusiness()
+  await loadAccounts()
+  if (!unitId.value && businessError.value) loadError.value = businessError.value
+})
 onUnmounted(() => { version++ })
 </script>
 
@@ -83,8 +75,7 @@ onUnmounted(() => { version++ })
     </section>
 
     <section class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#15201e]">
-      <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Accounting unit<select v-model="unitId" :disabled="loading || saving" class="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-transparent px-3 dark:border-slate-700"><option value="">Select an accounting unit</option><option v-for="unit in units" :key="unit.id" :value="unit.id">{{ unit.code }} · {{ unit.name }}</option></select></label>
-      <button :disabled="loading || saving" class="rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700" @click="unitId ? loadAccounts() : loadUnits()">Refresh</button>
+      <button :disabled="loading || saving" class="rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700" @click="loadAccounts">Refresh</button>
     </section>
     <p v-if="loadError" role="alert" class="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{{ loadError }}</p>
 
