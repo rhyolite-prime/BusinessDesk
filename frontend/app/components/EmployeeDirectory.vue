@@ -31,6 +31,8 @@ const message = (e: unknown) =>
   (e as { data?: { statusMessage?: string } })?.data?.statusMessage ||
   'Request failed. Please retry.'
 const identity = () => `${user.value?.accountId}:${user.value?.username}`
+const { businessId, ensureBusiness } = useActiveBusiness()
+const unitQuery = () => ({ accountingUnitId: businessId.value })
 let generation = 0,
   lifecycle = 0
 async function load(next = page.value) {
@@ -44,7 +46,7 @@ async function load(next = page.value) {
       data: EmployeeSummary[]
       totalCount: number
       capabilities: { canWrite: boolean }
-    }>(endpoint, { query: { pageNo: next, pageSize: 20, query: search.value } })
+    }>(endpoint, { query: { pageNo: next, pageSize: 20, query: search.value, ...unitQuery() } })
     if (current !== generation || who !== identity()) return
     rows.value = data.data
     total.value = data.totalCount
@@ -73,7 +75,7 @@ async function open(row?: EmployeeSummary, view = false) {
   error.value = ''
   try {
     const record = row
-      ? await request<EmployeeRecord>(`${endpoint}/${row.id}`)
+      ? await request<EmployeeRecord>(`${endpoint}/${row.id}`, { query: unitQuery() })
       : null
     if (life !== lifecycle || who !== identity()) return
     editing.value = record
@@ -103,6 +105,7 @@ async function save() {
       {
         method: editing.value ? 'PUT' : 'POST',
         body: employeePayload(form, arrayText, editing.value?.version),
+        query: unitQuery(),
       },
     )
     if (life !== lifecycle || who !== identity()) return
@@ -128,6 +131,7 @@ async function remove() {
     await request(`${endpoint}/${deletion.value.id}`, {
       method: 'DELETE',
       body: { version: deletion.value.version },
+      query: unitQuery(),
     })
     if (life !== lifecycle || who !== identity()) return
     deletion.value = null
@@ -162,7 +166,8 @@ watch(identity, () => {
   clearPrivateData()
   if (user.value) void load(1)
 })
-onMounted(() => load())
+onMounted(async () => { await ensureBusiness(); await load() })
+watch(businessId, () => { void load() })
 onBeforeUnmount(clearPrivateData)
 function confirmDelete(row: EmployeeSummary) {
   if (!busy.value) {

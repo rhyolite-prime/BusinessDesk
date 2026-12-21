@@ -4,6 +4,7 @@ definePageMeta({ layout: 'admin-hr' })
 useHead({ title: 'Human Resources' })
 const request = useRequestFetch()
 const { user } = useBusinessDeskAuth()
+const { businessId, ensureBusiness } = useActiveBusiness()
 const employees = ref<number | null>(null)
 const leave = ref<{ pendingCount: number; awayCount: number } | null>(null)
 const employeeError = ref('')
@@ -12,12 +13,14 @@ let generation = 0
 async function load() {
   const current = ++generation
   employees.value = null; leave.value = null; employeeError.value = ''; leaveError.value = ''
+  if (!businessId.value) await ensureBusiness()
   await Promise.all([
-    request<{ totalCount: number }>('/api/shared/employees', { query: { pageSize: 1 } }).then(data => { if (current === generation) employees.value = data.totalCount }).catch((e) => { if (current === generation) employeeError.value = e?.data?.statusMessage || 'Unable to load employees.' }),
+    request<{ totalCount: number }>('/api/shared/employees', { query: { pageSize: 1, accountingUnitId: businessId.value } }).then(data => { if (current === generation) employees.value = data.totalCount }).catch((e) => { if (current === generation) employeeError.value = e?.data?.statusMessage || 'Unable to load employees.' }),
     request<{ pendingCount: number; awayCount: number }>('/api/hr/leave-requests').then(data => { if (current === generation) leave.value = data }).catch((e) => { if (current === generation) leaveError.value = e?.data?.statusMessage || 'Unable to load leave requests.' }),
   ])
 }
 watch(() => `${user.value?.accountId}:${user.value?.username}`, load)
+watch(businessId, load)
 onMounted(load)
 </script>
 <template>

@@ -26,12 +26,15 @@ bool validate(Json::Value& b){
  for(const auto& token:{"{NO}","{PREFIX}","{SUFFIX}"}){size_t pos;while((pos=pattern.find(token))!=std::string::npos)pattern.erase(pos,std::string(token).size());}
  return pattern.find_first_of("{}") == std::string::npos;
 }
-Json::Value record(const Row& row){
+Json::Value record(const Row& row,bool effective=false){
  Json::Value r;for(const auto& k:{"id","key","prefix","suffix"})r[k]=row[k].as<std::string>();
  r["itemName"]=row["item_name"].as<std::string>();r["formatPattern"]=row["format_pattern"].as<std::string>();
- r["moduleId"]=row["module_id"].as<int>();r["padding"]=row["padding"].as<int>();r["lastNo"]=row["last_no"].as<int>();return r;
+ r["moduleId"]=row["module_id"].as<int>();r["padding"]=row["padding"].as<int>();
+ // Tenant templates keep a high-water last_no; tenant copies show the active
+ // business's counter (effective_last_no) so the screen reflects real numbering.
+ r["lastNo"]=(effective?row["effective_last_no"]:row["last_no"]).as<int>();return r;
 }
-drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string id,Json::Value body,int page,int size,std::string query,utils::AuditIdentity who,bool host){
+drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string id,Json::Value body,int page,int size,std::string query,const std::string& unit,utils::AuditIdentity who,bool host){
  if(host){
   auto admins=co_await db->execSqlCoro("SELECT id FROM users WHERE id=$1 AND is_deleted=false AND is_active=true AND is_locked_out=false AND is_host_admin_user=true",who.userId);
   if(admins.empty())co_return fail("forbidden","Host administrator required.");
@@ -79,15 +82,24 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
  const std::string scopeId=host?who.userId:who.tenantId;
  dto::BaseApiResponse r;
  if(op=="list"){
-  const std::string search=" AND (strpos(lower(item_name),lower($2))>0 OR strpos(lower(key),lower($2))>0)";
-  auto count=co_await db->execSqlCoro("SELECT count(*) AS total FROM core_system_numbers WHERE "+scope+search,scopeId,query);
+  const std::string search=" AND (strpos(lower(s.item_name),lower($2))>0 OR strpos(lower(s.key),lower($2))>0)";
+  const std::string searchPlain=" AND (strpos(lower(item_name),lower($2))>0 OR strpos(lower(key),lower($2))>0)";
+  auto count=host
+   ? co_await db->execSqlCoro("SELECT count(*) AS total FROM core_system_numbers WHERE "+scope+searchPlain,scopeId,query)
+   : co_await db->execSqlCoro("SELECT count(*) AS total FROM core_system_numbers s WHERE s.tenant_id=$1::uuid AND s.is_deleted=false"+search,scopeId,query);
   const int64_t limit=size,offset=(static_cast<int64_t>(page)-1)*limit;
-  auto rows=co_await db->execSqlCoro("SELECT * FROM core_system_numbers WHERE "+scope+search+" ORDER BY module_id,lower(item_name),id LIMIT $3::bigint OFFSET $4::bigint",scopeId,query,limit,offset);
-  r.result["data"]=Json::arrayValue;for(const auto& row:rows)r.result["data"].append(record(row));auto total=count[0]["total"].as<int64_t>();
+  // Tenant copies surface the active business's counter; host templates keep
+  // the plain definition row.
+  auto rows=host
+   ? co_await db->execSqlCoro("SELECT * FROM core_system_numbers WHERE "+scope+searchPlain+" ORDER BY module_id,lower(item_name),id LIMIT $3::bigint OFFSET $4::bigint",scopeId,query,limit,offset)
+   : co_await db->execSqlCoro("SELECT s.*,COALESCE(c.last_no,s.last_no) AS effective_last_no FROM core_system_numbers s LEFT JOIN core_unit_system_counters c ON c.tenant_id=s.tenant_id AND c.accounting_unit_id=$5::uuid AND c.system_number_id=s.id WHERE s.tenant_id=$1::uuid AND s.is_deleted=false"+search+" ORDER BY s.module_id,lower(s.item_name),s.id LIMIT $3::bigint OFFSET $4::bigint",scopeId,query,limit,offset,unit);
+  r.result["data"]=Json::arrayValue;for(const auto& row:rows)r.result["data"].append(record(row,!host));auto total=count[0]["total"].as<int64_t>();
   r.result["totalCount"]=Json::Int64(total);r.result["totalPages"]=Json::Int64((total+size-1)/size);r.result["pageNo"]=page;r.result["pageSize"]=size;
  }else if(op=="get"){
-  auto rows=co_await db->execSqlCoro("SELECT * FROM core_system_numbers WHERE "+scope+" AND id=$2",scopeId,id);
-  if(rows.empty())co_return fail("not_found","System number not found.");r.result=record(rows[0]);
+  auto rows=host
+   ? co_await db->execSqlCoro("SELECT * FROM core_system_numbers WHERE "+scope+" AND id=$2",scopeId,id)
+   : co_await db->execSqlCoro("SELECT s.*,COALESCE(c.last_no,s.last_no) AS effective_last_no FROM core_system_numbers s LEFT JOIN core_unit_system_counters c ON c.tenant_id=s.tenant_id AND c.accounting_unit_id=$3::uuid AND c.system_number_id=s.id WHERE s.tenant_id=$1::uuid AND s.is_deleted=false AND s.id=$2",scopeId,id,unit);
+  if(rows.empty())co_return fail("not_found","System number not found.");r.result=record(rows[0],!host);
  }else{
   if(op!="create"){
    auto rows=co_await db->execSqlCoro("SELECT id FROM core_system_numbers WHERE "+scope+" AND id=$2 FOR UPDATE",scopeId,id);
@@ -99,10 +111,23 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
   }else{
    // Bind numeric form fields through JSONB casts, avoiding binary integer-width inference.
    const std::string payload=Json::FastWriter().write(body);
-   const std::string fields="module_id=($3::jsonb->>'moduleId')::integer,item_name=$3::jsonb->>'itemName',key=$3::jsonb->>'key',prefix=$3::jsonb->>'prefix',suffix=$3::jsonb->>'suffix',format_pattern=$3::jsonb->>'formatPattern',padding=($3::jsonb->>'padding')::integer,last_no=($3::jsonb->>'lastNo')::integer";
+   const std::string formatFields="module_id=($3::jsonb->>'moduleId')::integer,item_name=$3::jsonb->>'itemName',key=$3::jsonb->>'key',prefix=$3::jsonb->>'prefix',suffix=$3::jsonb->>'suffix',format_pattern=$3::jsonb->>'formatPattern',padding=($3::jsonb->>'padding')::integer";
+   const std::string fields=formatFields+",last_no=($3::jsonb->>'lastNo')::integer";
    if(op=="create"){
     auto rows=co_await db->execSqlCoro("INSERT INTO core_system_numbers (module_id,item_name,key,prefix,suffix,format_pattern,padding,last_no,created_by_user_id) SELECT ($1::jsonb->>'moduleId')::integer,$1::jsonb->>'itemName',$1::jsonb->>'key',$1::jsonb->>'prefix',$1::jsonb->>'suffix',$1::jsonb->>'formatPattern',($1::jsonb->>'padding')::integer,($1::jsonb->>'lastNo')::integer,$2::uuid RETURNING *",payload,who.userId);
     r.result=record(rows[0]);
+   }else if(!host){
+    // Tenant copies: the active business's counter carries the editable
+    // number; the tenant definition keeps its format and high-water mark.
+    co_await db->execSqlCoro(
+     "INSERT INTO core_unit_system_counters (tenant_id,accounting_unit_id,system_number_id,last_no,created_by,updated_by) "
+     "VALUES ($1::uuid,$5::uuid,$2::uuid,($3::jsonb->>'lastNo')::integer,$4::uuid,$4::uuid) "
+     "ON CONFLICT (tenant_id,accounting_unit_id,system_number_id) DO UPDATE SET last_no=EXCLUDED.last_no,updated_at=now(),updated_by=$4::uuid",
+     scopeId,id,payload,who.userId,unit);
+    auto rows=co_await db->execSqlCoro("UPDATE core_system_numbers SET "+formatFields+",last_no=GREATEST(last_no,($3::jsonb->>'lastNo')::integer),last_modified_at=now(),last_modified_by_user_id=$4 WHERE "+scope+" AND id=$2 RETURNING *",scopeId,id,payload,who.userId);
+    r.result=record(rows[0]);
+    auto counter=co_await db->execSqlCoro("SELECT last_no FROM core_unit_system_counters WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid AND system_number_id=$3::uuid",scopeId,unit,id);
+    if(!counter.empty())r.result["lastNo"]=counter[0]["last_no"].as<int>();
    }else{
     auto rows=co_await db->execSqlCoro("UPDATE core_system_numbers SET "+fields+",last_modified_at=now(),last_modified_by_user_id=$4 WHERE "+scope+" AND id=$2 RETURNING *",scopeId,id,payload,who.userId);
     r.result=record(rows[0]);
@@ -112,8 +137,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
  r.success=true;co_return r;
 }
 }
-drogon::Task<dto::BaseApiResponse> SystemNumberService::execute(std::string op,std::string id,Json::Value body,int page,int size,std::string query,utils::AuditIdentity who,bool host){
+drogon::Task<dto::BaseApiResponse> SystemNumberService::execute(std::string op,std::string id,Json::Value body,int page,int size,std::string query,std::string unit,utils::AuditIdentity who,bool host){
  if(!uuid(who.userId)||(host?who.hasTenant():!uuid(who.tenantId)))co_return fail("unauthorized","Authentication with the correct scope is required.");
+ if(!host&&!uuid(unit))co_return fail("validation_error","Accounting unit scope is required.");
  if(op!="list"&&op!="get"&&op!="create"&&op!="update"&&op!="delete"&&op!="sync")co_return fail("validation_error","Invalid operation.");
  if(op=="sync") {
   if(!host)co_return fail("forbidden","Host administrator required.");
@@ -132,8 +158,8 @@ drogon::Task<dto::BaseApiResponse> SystemNumberService::execute(std::string op,s
  if((op=="create"||op=="update")&&!validate(body))co_return fail("validation_error","Check numbering fields and format tokens.");
  try{
   auto db=drogon::app().getDbClient();
-  if(op=="list"||op=="get")co_return co_await run(db,op,id,body,page,size,query,who,host);
-  auto tx=co_await db->newTransactionCoro();auto result=co_await run(tx,op,id,body,page,size,query,who,host);
+  if(op=="list"||op=="get")co_return co_await run(db,op,id,body,page,size,query,unit,who,host);
+  auto tx=co_await db->newTransactionCoro();auto result=co_await run(tx,op,id,body,page,size,query,unit,who,host);
   if(!result.success){tx->rollback();co_return result;}
   if(!(co_await utils::CommitTransaction{std::move(tx)}))co_return fail("database_error","Unable to commit numbering changes.");co_return result;
  }catch(const UniqueViolation&){co_return fail("conflict","Module and key already exist in this scope.");}

@@ -13,7 +13,8 @@ export async function bankRequest(event: H3Event, method: 'GET' | 'POST' | 'PUT'
   const base = String(config.ledgerApiBaseUrl || config.authApiBaseUrl || '').replace(/\/$/, '')
   if (!base) throw createError({ statusCode: 503, statusMessage: 'Bank API is not configured.' })
   const q = getQuery(event)
-  const query = method === 'GET' && !detail ? { pageNo: q.pageNo || 1, pageSize: q.pageSize || 20, query: typeof q.query === 'string' ? q.query : '' } : undefined
+  const unit = typeof q.accountingUnitId === 'string' ? q.accountingUnitId : ''
+  const query = { ...(method === 'GET' && !detail ? { pageNo: q.pageNo || 1, pageSize: q.pageSize || 20, query: typeof q.query === 'string' ? q.query : '' } : {}), ...(unit ? { accountingUnitId: unit } : {}) }
   const body = method === 'POST' || method === 'PUT' ? await readBody(event) : undefined
   try {
     const r = await $fetch<{ success: boolean; result: any; error?: { code: string } }>(`${base}/api/v1/${path}`, { method, query, body, retry: 0, timeout: 15000, headers: { authorization: `Bearer ${accessToken}`, 'x-request-id': getHeader(event, 'x-request-id') || crypto.randomUUID() } })

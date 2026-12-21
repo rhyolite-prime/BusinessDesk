@@ -9,7 +9,7 @@ namespace business_desk::domain_services {
 class SystemNumberService {
 public:
  static drogon::Task<dto::BaseApiResponse> execute(std::string op,std::string id,Json::Value body,
-   int page,int size,std::string query,utils::AuditIdentity identity,bool host);
+   int page,int size,std::string query,std::string unit,utils::AuditIdentity identity,bool host);
 
  // Per-business numbering (048_multi_business_system_numbers.sql).
  // Definitions (format, prefix, suffix, padding) stay tenant-wide, but each

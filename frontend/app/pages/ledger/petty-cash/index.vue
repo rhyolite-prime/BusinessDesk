@@ -104,9 +104,10 @@ const batches = pettyCash.batches
 const { user } = useBusinessDeskAuth()
 const currentUserId = computed(() => user.value?.id || user.value?.userId || user.value?.accountId || '')
 const organizationalUnits = ref<LedgerOrganizationalUnit[]>(ledgerOrganizationalUnits)
-onMounted(async () => {
+const { businessId, ensureBusiness } = useActiveBusiness()
+const loadCostCenters = async () => {
   try {
-    const res = await request<{ data: Array<{ id: string; name: string; parentId: string | null; allowedUserIds?: string[] }> }>('/api/shared/cost-centers')
+    const res = await request<{ data: Array<{ id: string; name: string; parentId: string | null; allowedUserIds?: string[] }> }>('/api/shared/cost-centers', { query: { accountingUnitId: businessId.value } })
     if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
       organizationalUnits.value = res.data.map((c) => ({
         id: c.id,
@@ -116,7 +117,9 @@ onMounted(async () => {
       }))
     }
   } catch {}
-})
+}
+onMounted(async () => { await ensureBusiness(); await loadCostCenters() })
+watch(businessId, () => { void loadCostCenters() })
 const allowedOrganizationalUnits = computed(() =>
   organizationalUnits.value.filter((unit) => isCostCenterAllowed(unit, currentUserId.value))
 )

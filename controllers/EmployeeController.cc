@@ -17,6 +17,11 @@ drogon::Task<drogon::HttpResponsePtr> handle(drogon::HttpRequestPtr req,
   Json::Value body;
   if (req->getJsonObject())
     body = *req->getJsonObject();
+  if (!body.isMember("accountingUnitId")) {
+    const auto unit = req->getParameter("accountingUnitId");
+    if (!unit.empty())
+      body["accountingUnitId"] = unit;
+  }
   const auto result =
       co_await business_desk::domain_services::EmployeeService::execute(
           op, id, body, number(req->getParameter("pageNo"), 1),

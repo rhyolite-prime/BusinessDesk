@@ -21,6 +21,9 @@ interface SystemUser {
 const request = useRequestFetch(), rows = ref<CostCenter[]>([]), loading = ref(true), saving = ref(false), error = ref(''), formError = ref(''), search = ref('')
 const dialog = ref(false), editingId = ref<string | null>(null), deletion = ref<CostCenter | null>(null), form = reactive({ name: '', parentId: '' })
 const permissionsDialog = ref(false), permissionsCostCenter = ref<CostCenter | null>(null), systemUsers = ref<SystemUser[]>([])
+// Every read and write is scoped to the active business (unit) from the global switcher.
+const { businessId, ensureBusiness } = useActiveBusiness()
+const unitQuery = () => ({ accountingUnitId: businessId.value })
 const selectedUserIds = ref<Set<string>>(new Set()), permissionsLoading = ref(false), permissionsSaving = ref(false), permissionsError = ref(''), userSearch = ref('')
 const tree = computed(() => buildAccountHeadTree(rows.value.map(row => ({ ...row, sortOrder: 0, standardAccountType: 'Asset' as const, isActive: true }))))
 const collapsed = ref(new Set<string>())
@@ -51,7 +54,7 @@ const message = (e: any) => e?.data?.statusMessage || 'Request failed. Please re
 let version = 0
 async function load() {
   const current = ++version; loading.value = true; error.value = ''
-  try { const r = await request<{ data: CostCenter[] }>('/api/shared/cost-centers'); if (current === version) rows.value = r.data }
+  try { const r = await request<{ data: CostCenter[] }>('/api/shared/cost-centers', { query: unitQuery() }); if (current === version) rows.value = r.data }
   catch (e) { if (current === version) { rows.value = []; error.value = message(e) } }
   finally { if (current === version) loading.value = false }
 }
@@ -61,7 +64,7 @@ async function open(id?: string, parentId = '') {
   try {
     // Refresh the complete hierarchy before editing parent choices as well as the record.
     await load(); if (error.value) return
-    const row = id ? await request<CostCenter>(`/api/shared/cost-centers/${id}`) : null
+    const row = id ? await request<CostCenter>(`/api/shared/cost-centers/${id}`, { query: unitQuery() }) : null
     editingId.value = id || null; Object.assign(form, { name: row?.name || '', parentId: row?.parentId || parentId }); dialog.value = true
   } catch (e) { error.value = message(e) }
   finally { saving.value = false }
@@ -71,8 +74,8 @@ async function save() {
   saving.value = true; formError.value = ''
   try {
     const body = { name: form.name.trim(), parentId: form.parentId || null }
-    if (editingId.value) await request<CostCenter>(`/api/shared/cost-centers/${editingId.value}`, { method: 'PUT', body })
-    else await request('/api/shared/cost-centers', { method: 'POST', body })
+    if (editingId.value) await request<CostCenter>(`/api/shared/cost-centers/${editingId.value}`, { method: 'PUT', body, query: unitQuery() })
+    else await request('/api/shared/cost-centers', { method: 'POST', body, query: unitQuery() })
     dialog.value = false; await load()
   } catch (e) { formError.value = message(e) }
   finally { saving.value = false }
@@ -80,7 +83,7 @@ async function save() {
 async function remove() {
   if (!deletion.value || saving.value) return
   saving.value = true; formError.value = ''
-  try { await request<CostCenter>(`/api/shared/cost-centers/${deletion.value.id}`, { method: 'DELETE' }); deletion.value = null; await load() }
+  try { await request<CostCenter>(`/api/shared/cost-centers/${deletion.value.id}`, { method: 'DELETE', query: unitQuery() }); deletion.value = null; await load() }
   catch (e) { formError.value = message(e) }
   finally { saving.value = false }
 }
@@ -99,14 +102,14 @@ async function openPermissions(center: CostCenter) {
       costCenterName: string
       allowedUserIds: string[]
       users: SystemUser[]
-    }>(`/api/shared/cost-centers/${center.id}/permissions`)
+    }>(`/api/shared/cost-centers/${center.id}/permissions`, { query: unitQuery() })
 
     systemUsers.value = res.users || []
     selectedUserIds.value = new Set(res.allowedUserIds || [])
   } catch (e: any) {
     try {
       const [centerRes, usersRes] = await Promise.all([
-        request<CostCenter>(`/api/shared/cost-centers/${center.id}`),
+        request<CostCenter>(`/api/shared/cost-centers/${center.id}`, { query: unitQuery() }),
         request<{ data: SystemUser[] }>('/api/shared/cost-centers/users').catch(() => ({ data: [] })),
       ])
       systemUsers.value = usersRes.data || []
@@ -160,6 +163,7 @@ async function savePermissions() {
     await request(`/api/shared/cost-centers/${permissionsCostCenter.value.id}/permissions`, {
       method: 'PUT',
       body: { allowedUserIds },
+      query: unitQuery(),
     })
     const target = rows.value.find((r) => r.id === permissionsCostCenter.value!.id)
     if (target) target.allowedUserIds = allowedUserIds
@@ -172,7 +176,8 @@ async function savePermissions() {
   }
 }
 
-onMounted(load)
+onMounted(async () => { await ensureBusiness(); await load() })
+watch(businessId, () => { void load() })
 onUnmounted(() => { version++ })
 </script>
 <template>

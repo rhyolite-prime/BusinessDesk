@@ -92,38 +92,52 @@ export function useVoucherLookups(
     accounts.value = []
     banks.value = []
     try {
-      const [u, c, s, o, e, customerOptions] = await Promise.all([
-        pages<Unit>('/api/ledger/accounting-units'),
-        pages<Currency>('/api/shared/currencies'),
-        pages<SupplierRecord>('/api/shared/suppliers'),
-        request<{ data: Center[] }>('/api/shared/cost-centers'),
-        includeEmployees()
-          ? loadEmployeeVoucherOptions((query) =>
-              request<EmployeeOptionsPage>('/api/shared/employees/options', {
-                query,
-              }),
-            )
-          : Promise.resolve([] as EmployeeVoucherOption[]),
-        includeCustomers()
-          ? pages<CustomerVoucherOption>('/api/shared/customers')
-          : Promise.resolve([] as CustomerVoucherOption[]),
-      ])
+      // Resolve the active business first: shared-config lookups below are
+      // scoped to it and reject requests without one.
+      const u = await pages<Unit>('/api/ledger/accounting-units')
       if (current !== generation || who !== identity()) return
       units.value = u.filter(
         (x) => x.isActive && isBusinessAllowed(x, currentUserId.value),
       )
+      if (!units.value.some((x) => x.id === unitId.value)) {
+        unitId.value = units.value[0]?.id || ''
+        if (unitId.value) return // watch loads the selected scope
+      }
+      if (!unitId.value)
+        throw new Error('Create an active accounting unit first.')
+      const scope = unitId.value
+      const [c, s, o, e, customerOptions] = await Promise.all([
+        pages<Currency>('/api/shared/currencies'),
+        pages<SupplierRecord>('/api/shared/suppliers', {
+          accountingUnitId: scope,
+        }),
+        request<{ data: Center[] }>('/api/shared/cost-centers', {
+          query: { accountingUnitId: scope },
+        }),
+        includeEmployees()
+          ? loadEmployeeVoucherOptions((query) =>
+              request<EmployeeOptionsPage>('/api/shared/employees/options', {
+                query: { ...query, accountingUnitId: scope },
+              }),
+            )
+          : Promise.resolve([] as EmployeeVoucherOption[]),
+        includeCustomers()
+          ? pages<CustomerVoucherOption>('/api/shared/customers', {
+              accountingUnitId: scope,
+            })
+          : Promise.resolve([] as CustomerVoucherOption[]),
+      ])
+      if (
+        current !== generation ||
+        who !== identity() ||
+        scope !== unitId.value
+      )
+        return
       currencies.value = c.filter((x) => x.isActive)
       suppliers.value = s.filter((x) => x.statusId !== 'inactive')
       centers.value = o.data
       employees.value = e
       customers.value = customerOptions.filter((c) => c.isActive)
-      if (!units.value.some((x) => x.id === unitId.value)) {
-        unitId.value = units.value[0]?.id || ''
-        if (unitId.value) return
-      } // watch loads the selected scope
-      if (!unitId.value)
-        throw new Error('Create an active accounting unit first.')
-      const scope = unitId.value
       const [a, b] = await Promise.all([
         pages<VoucherAccount>('/api/ledger/accounts', {
           accountingUnitId: scope,

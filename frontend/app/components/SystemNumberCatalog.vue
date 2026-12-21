@@ -8,6 +8,9 @@ const initial = (): NumberFields => ({ moduleId: props.host ? Modules.GeneralLed
 const request = useRequestFetch(), rows = ref<SystemNumber[]>([]), total = ref(0), pages = ref(0), page = ref(1), query = ref(''), loading = ref(true), saving = ref(false), error = ref(''), formError = ref('')
 const dialog = ref(false), editingId = ref<string | null>(null), deletion = ref<SystemNumber | null>(null), form = reactive(initial())
 const base = computed(() => `/api/${props.host ? 'host' : 'shared'}/system-numbers`)
+// Tenant copies number within the active business; host templates stay global.
+const { businessId, ensureBusiness } = useActiveBusiness()
+const unitQuery = () => (props.host ? {} : { accountingUnitId: businessId.value })
 const strings = [{ key: 'itemName', label: 'Item name', max: 100 }, { key: 'key', label: 'Key', max: 100 }, { key: 'prefix', label: 'Prefix', max: 100 }, { key: 'suffix', label: 'Suffix', max: 100 }, { key: 'formatPattern', label: 'Format pattern', max: 50 }] as const
 let version = 0
 const message = (e: any) => e?.data?.statusMessage || 'Request failed. Please retry.'
@@ -18,7 +21,7 @@ function preview(row: NumberFields) {
 async function load() {
   const current = ++version; loading.value = true; error.value = ''
   try {
-    const r = await request<{ data: SystemNumber[]; totalCount: number; totalPages: number }>(base.value, { query: { pageNo: page.value, pageSize: 20, query: query.value } })
+    const r = await request<{ data: SystemNumber[]; totalCount: number; totalPages: number }>(base.value, { query: { pageNo: page.value, pageSize: 20, query: query.value, ...unitQuery() } })
     if (current !== version) return
     rows.value = r.data; total.value = r.totalCount; pages.value = r.totalPages
     if (page.value > Math.max(1, pages.value)) { page.value = Math.max(1, pages.value); void load() }
@@ -29,7 +32,7 @@ async function open(id?: string) {
   if (saving.value || (!id && !props.host)) return
   saving.value = true; formError.value = ''; error.value = ''
   try {
-    const data = id ? await request<SystemNumber>(`${base.value}/${id}`) : initial()
+    const data = id ? await request<SystemNumber>(`${base.value}/${id}`, { query: unitQuery() }) : initial()
     Object.assign(form, initial(), Object.fromEntries(Object.keys(initial()).map(k => [k, data[k as keyof NumberFields]])))
     editingId.value = id || null; dialog.value = true
   } catch (e) { error.value = message(e) }
@@ -40,7 +43,7 @@ async function save() {
   if (props.host && !isKnownModule(form.moduleId)) { formError.value = 'Select a supported module.'; return }
   saving.value = true; formError.value = ''
   try {
-    await request(`${base.value}${editingId.value ? `/${editingId.value}` : ''}`, { method: editingId.value ? 'PUT' : 'POST', body: { ...form } })
+    await request(`${base.value}${editingId.value ? `/${editingId.value}` : ''}`, { method: editingId.value ? 'PUT' : 'POST', body: { ...form }, query: unitQuery() })
     dialog.value = false; await load()
   } catch (e) { formError.value = message(e) }
   finally { saving.value = false }
@@ -48,17 +51,18 @@ async function save() {
 async function remove() {
   if (!props.host || !deletion.value || saving.value) return
   saving.value = true; formError.value = ''
-  try { await request(`${base.value}/${deletion.value.id}`, { method: 'DELETE' }); deletion.value = null; await load() }
+  try { await request(`${base.value}/${deletion.value.id}`, { method: 'DELETE', query: unitQuery() }); deletion.value = null; await load() }
   catch (e) { formError.value = message(e) }
   finally { saving.value = false }
 }
 function changePage(step: number) { page.value += step; void load() }
-onMounted(load)
+onMounted(async () => { if (!props.host) await ensureBusiness(); await load() })
+watch(businessId, () => { if (!props.host) void load() })
 onUnmounted(() => { version++ })
 </script>
 <template>
   <div class="space-y-6">
-    <header class="flex flex-wrap items-end justify-between gap-4"><div><p class="mb-2 text-xs font-medium text-slate-400">{{ host ? 'Host administration' : 'General Ledger' }} / Shared config</p><h1 class="text-[26px] font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[30px]">System numbers</h1><p class="mt-1.5 max-w-2xl text-sm text-slate-500 dark:text-slate-400">{{ host ? 'Manage the numbering templates copied when a new tenant is created.' : 'Edit your company’s numbering settings.' }}</p></div><button v-if="host" :disabled="saving" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-700 px-4 text-xs font-semibold text-white hover:bg-brand-800 disabled:opacity-40" @click="open()"><Plus :size="15" />Add system number</button></header>
+    <header class="flex flex-wrap items-end justify-between gap-4"><div><p class="mb-2 text-xs font-medium text-slate-400">{{ host ? 'Host administration' : 'General Ledger' }} / Shared config</p><h1 class="text-[26px] font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[30px]">System numbers</h1><p class="mt-1.5 max-w-2xl text-sm text-slate-500 dark:text-slate-400">{{ host ? 'Manage the numbering templates copied when a new tenant is created.' : 'Edit your company’s numbering settings.' }}</p><p v-if="!host" class="mt-1 text-xs text-slate-400">Tenant copies cannot be created or deleted — numbering templates stay with the host administrator.</p></div><button v-if="host" :disabled="saving" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-700 px-4 text-xs font-semibold text-white hover:bg-brand-800 disabled:opacity-40" @click="open()"><Plus :size="15" />Add system number</button></header>
     <p v-if="error" role="alert" class="rounded-lg bg-rose-50 p-3 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{{ error }}</p>
     <section class="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-[#15201e]">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-800"><form class="flex items-center gap-2" @submit.prevent="page = 1; load()"><input v-model="query" aria-label="Search system numbers" type="search" maxlength="100" placeholder="Search item name or key…" class="h-10 w-64 rounded-lg border border-slate-200 bg-transparent px-3 text-xs outline-none focus:border-brand-500 dark:border-slate-700" /><button aria-label="Search" :disabled="loading" class="rounded-lg p-2 text-slate-400"><Search :size="16" /></button></form><button :disabled="saving || loading" class="text-xs font-semibold text-brand-700 disabled:opacity-40 dark:text-brand-300" @click="load">Refresh</button></div>

@@ -27,6 +27,8 @@ const request = useRequestFetch(),
   loading = ref(false),
   error = ref('')
 const isGl = computed(() => props.kind === 'accounts' || props.kind === 'receivables')
+// Shared-config callers don't pass a unit: fall back to the global switcher.
+const { businessId } = useActiveBusiness()
 const glOptions = computed(() => options.value.map(option => ({ ...option, type: 'GL accounts' })))
 const inputId = useId(),
   initialId = props.modelValue,
@@ -65,7 +67,7 @@ async function load(reset = false) {
   loading.value = true
   error.value = ''
   try {
-    const kind = props.kind, accountingUnitId = props.unitId
+    const kind = props.kind, accountingUnitId = props.unitId || businessId.value
     const rows: Option[] = []
     let totalPages = 0
     for (let pageNo = isGl.value ? 1 : page.value; ; pageNo++) {
