@@ -360,15 +360,15 @@ function base(l: JournalLine, side: 'debit' | 'credit') {
     ? null
     : convertLedgerAmount(value, rate)
 }
-// Like the template's fresh two-row entry, but convert through the local
-// currency even when both rows are foreign and use different currencies/rates.
+// Fresh two-row entry: the second line mirrors the first line's balance in
+// local mode, converting through the local currency when rows are foreign
+// and use different currencies/rates.
 watchEffect(() => {
   freshBalanceNotice.value = ''
   if (
     !loaded.value ||
     readonly.value ||
     original.value ||
-    !form.isMultiCurrency ||
     lines.value.length !== 2
   )
     return
@@ -482,12 +482,14 @@ const issues = computed(() => {
 })
 const secondRowEdited = reactive({
   referenceNumber: false,
+  chequeNumber: false,
   costCenterId: false,
   description: false,
   transactionDate: false,
 })
 const lastSyncedRow2 = reactive({
   referenceNumber: '',
+  chequeNumber: '',
   costCenterId: null as string | null,
   description: '',
   transactionDate: '',
@@ -501,6 +503,17 @@ function onInputReference(line: JournalLine, index: number) {
     }
   } else if (index === 1) {
     secondRowEdited.referenceNumber = true
+  }
+}
+
+function onInputCheque(line: JournalLine, index: number) {
+  if (index === 0 && !original.value && lines.value[1]) {
+    if (!secondRowEdited.chequeNumber && lines.value[1].chequeNumber === lastSyncedRow2.chequeNumber) {
+      lines.value[1].chequeNumber = line.chequeNumber
+      lastSyncedRow2.chequeNumber = line.chequeNumber
+    }
+  } else if (index === 1) {
+    secondRowEdited.chequeNumber = true
   }
 }
 
@@ -543,11 +556,12 @@ function onInputTransactionDate(line: JournalLine, index: number) {
 watch(
   [
     () => lines.value[0]?.referenceNumber,
+    () => lines.value[0]?.chequeNumber,
     () => lines.value[0]?.costCenterId,
     () => lines.value[0]?.description,
     () => lines.value[0]?.transactionDate,
   ],
-  ([refNo, ou, desc, transDate]) => {
+  ([refNo, cheque, ou, desc, transDate]) => {
     if (!loaded.value || readonly.value || original.value || lines.value.length < 2) return
     const first = lines.value[0]
     const second = lines.value[1]
@@ -556,6 +570,11 @@ watch(
     if (refNo !== undefined && !secondRowEdited.referenceNumber && second.referenceNumber === lastSyncedRow2.referenceNumber) {
       second.referenceNumber = refNo
       lastSyncedRow2.referenceNumber = refNo
+    }
+
+    if (cheque !== undefined && !secondRowEdited.chequeNumber && second.chequeNumber === lastSyncedRow2.chequeNumber) {
+      second.chequeNumber = cheque
+      lastSyncedRow2.chequeNumber = cheque
     }
 
     if (ou !== undefined && !secondRowEdited.costCenterId && second.costCenterId === lastSyncedRow2.costCenterId) {
@@ -624,10 +643,12 @@ async function load() {
       lines.value.push(blank())
     }
     secondRowEdited.referenceNumber = false
+    secondRowEdited.chequeNumber = false
     secondRowEdited.costCenterId = false
     secondRowEdited.description = false
     secondRowEdited.transactionDate = false
     lastSyncedRow2.referenceNumber = lines.value[0]?.referenceNumber || ''
+    lastSyncedRow2.chequeNumber = lines.value[0]?.chequeNumber || ''
     lastSyncedRow2.costCenterId = lines.value[0]?.costCenterId || null
     lastSyncedRow2.description = lines.value[0]?.description || ''
     lastSyncedRow2.transactionDate = lines.value[0]?.transactionDate || form.batchDate
@@ -1056,6 +1077,7 @@ async function save() {
                 >Cheque number
                 <input
                   v-model="l.chequeNumber"
+                  @input="onInputCheque(l, i)"
                   maxlength="40"
                   class="journal-input"
                 />
