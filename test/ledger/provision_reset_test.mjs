@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const read = (path) => fs.readFileSync(path, 'utf8')
 
@@ -190,6 +193,52 @@ const unitApi = read('frontend/server/utils/accounting-unit-api.ts')
 assert.match(unitApi, /export function validateProvisionBody/)
 for (const needle of ['sourceUnitId', 'fiscalYears', 'starter', 'clone', 'none']) {
   assert.ok(unitApi.includes(needle), `validator missing ${needle}`)
+}
+// Execute the real validator: the provision body carries `seed`, which the
+// shared unit validator must not see — otherwise every wizard submission is
+// rejected with "Provide valid accounting unit fields." before its seed
+// options are ever checked. The h3/auth imports are stubbed so the test runs
+// on bare Node without the frontend dependency tree.
+const stubbedUnitApi = path.join(os.tmpdir(), `accounting-unit-api-${process.pid}.ts`)
+fs.writeFileSync(stubbedUnitApi, unitApi
+  .replace(/^import[^\n]*$/gm, '')
+  .replace(/^/, [
+    "const createError = (options) => Object.assign(new Error(options.statusMessage), options)",
+    "const headUuid = (value) => typeof value === 'string' && /^[a-f\\d]{8}-(?:[a-f\\d]{4}-){3}[a-f\\d]{12}$/i.test(value)",
+    "const ledgerSetupRequest = () => { throw new Error('not used by the validator tests') }",
+    '',
+  ].join('\n')))
+try {
+  const { validateProvisionBody } = await import(pathToFileURL(stubbedUnitApi).href)
+  const wizardBody = {
+    code: 'CLIENT-01',
+    name: 'Kwame Trading Ltd',
+    baseCurrencyId: '11111111-1111-4111-8111-111111111111',
+    timeZone: 'Africa/Accra',
+    fiscalYearStartMonth: 1,
+    isActive: true,
+    seed: { chart: 'starter', sourceUnitId: '', fiscalYears: [2026] },
+  }
+  const provisioned = validateProvisionBody(wizardBody)
+  assert.equal(provisioned.code, 'CLIENT-01')
+  assert.equal(provisioned.timeZone, 'Africa/Accra')
+  assert.deepEqual(provisioned.seed, wizardBody.seed)
+  // Seed-specific messages are reachable only once `seed` clears unit validation.
+  assert.throws(() => validateProvisionBody({ ...wizardBody, seed: 'starter' }), /Seed options must be an object/)
+  assert.throws(() => validateProvisionBody({ ...wizardBody, seed: { chart: 'starter', unknown: 1 } }), /Unknown seed option/)
+  assert.throws(() => validateProvisionBody({ ...wizardBody, seed: { chart: 'everything' } }), /chart must be starter, clone or none/)
+  assert.throws(() => validateProvisionBody({ ...wizardBody, seed: { chart: 'none', fiscalYears: [1999] } }), /fiscalYears must be/)
+  // Unit-field validation still governs the six unit keys and nothing else.
+  assert.throws(() => validateProvisionBody({ ...wizardBody, name: '  ' }), /Provide valid accounting unit fields/)
+  assert.throws(() => validateProvisionBody({ ...wizardBody, baseCurrencyId: 'not-a-uuid' }), /Provide valid accounting unit fields/)
+  assert.throws(() => validateProvisionBody({ ...wizardBody, fiscalYearStartMonth: 13 }), /Provide valid accounting unit fields/)
+  assert.throws(() => validateProvisionBody({ ...wizardBody, extra: 1 }), /Provide valid accounting unit fields/)
+  const plain = validateProvisionBody({ code: 'A', name: 'B', baseCurrencyId: wizardBody.baseCurrencyId, timeZone: 'UTC', fiscalYearStartMonth: 4, isActive: false })
+  assert.equal(plain.fiscalYearStartMonth, 4)
+  assert.ok(!('seed' in plain))
+  console.log('Provision BFF validator accepts the wizard body and still rejects bad unit and seed input')
+} finally {
+  fs.rmSync(stubbedUnitApi, { force: true })
 }
 for (const file of [
   'frontend/server/api/preferences/unit-reset/preview.post.ts',
