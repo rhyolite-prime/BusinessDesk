@@ -281,4 +281,34 @@ drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::get(
     }
 }
 
+drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::remove(
+    const utils::AuditIdentity &identity,
+    const std::string &historyId) {
+    if (!identity.hasTenant() || !identity.hasUser())
+        co_return failure("unauthorized", "Tenant authentication is required.");
+    if (!validUuid(historyId))
+        co_return failure("validation_error", "Invalid reconciliation history ID.");
+
+    try {
+        const auto db = drogon::app().getDbClient();
+        if (!db) co_return failure("database_error", "Reconciliation history is temporarily unavailable.");
+        // Hard delete: nothing references a saved snapshot, so the row (and its
+        // result payload) can simply go. The tenant + owner scope mirrors get(),
+        // so deleting someone else's activity is indistinguishable from a
+        // missing one.
+        const auto rows = co_await db->execSqlCoro(
+            "DELETE FROM gl_reconciliation_history "
+            "WHERE id=$1::uuid AND tenant_id=$2::uuid AND created_by_user_id=$3::uuid "
+            "RETURNING id",
+            historyId, identity.tenantId, identity.userId);
+        if (rows.empty()) co_return failure("not_found", "Reconciliation history not found.");
+        Json::Value result;
+        result["id"] = historyId;
+        result["deleted"] = true;
+        co_return success(std::move(result));
+    } catch (const std::exception &) {
+        co_return failure("database_error", "Reconciliation history is temporarily unavailable.");
+    }
+}
+
 } // namespace business_desk::domain_services::reconciliation
