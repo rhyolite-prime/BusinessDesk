@@ -244,6 +244,13 @@ void process(const std::shared_ptr<ReconciliationJob> &job) {
         update(job, "processing", 50, "Comparing " + std::to_string(leftRecords.size()) + " and " + std::to_string(rightRecords.size()) + " records…");
         auto result = reconcile(leftRecords, rightRecords, rules, job->id, mode, job->createdAt, nowIso(),
             [&job](int percentage) { update(job, "processing", percentage, "Matching records and calculating differences…"); });
+        // Carry the user's preferred A/B labels with the result so they label
+        // the Differences step and are saved alongside the history record.
+        // (The controller already trimmed and validated them.)
+        for (const char *key : {"leftDatasetName", "rightDatasetName"}) {
+            if (job->metadata[key].isString() && !job->metadata[key].asString().empty())
+                result[key] = job->metadata[key].asString();
+        }
         {
             std::lock_guard lock(job->mutex);
             job->result = std::move(result);
