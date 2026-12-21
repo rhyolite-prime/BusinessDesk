@@ -18,11 +18,19 @@ or unsupported type values are treated as Unknown. Current live chart types are
 used; historical unavailable accounts retain their posted identity/type. A type
 change between the current chart and posted lines generates a review warning.
 
-`/ledger/reports` is the single rendering page. The grouped Report dropdown
-contains Chart of Accounts plus the 15 financial variants below. The sidebar
-links to All Reports, not individual report pages. Old financial/chart URLs
-redirect here. Switching report/filter invalidates the previous report and
-in-flight generation; exports always represent the generated snapshot.
+`/ledger/reports` is the single rendering page. Its layout is the three-step
+arrangement **1. Report Type** (Trial Balance, Prior Period, Fx Revaluations)
+→ **2. Report Options** (sub-types: Trial Balance I/II/III, Prior Period
+None, Fx Revaluations I/II) → **3. Report Params** (per-type OU — accounting
+unit — account number, dates/period and include checkboxes), with the last
+closed period for the selected OU displayed at the top of the page. The
+sidebar links to All Reports, not individual report pages. Old
+financial/chart URLs redirect here.
+
+> UI restructure only: report generation for the new types/sub-types is not
+> connected yet and follows once the functionality details are confirmed.
+> The AccountType engine and variants documented below are retained in code
+> pending that step; they are not currently selectable on the page.
 
 Financial Report Mappings has been removed from the workflow and navigation.
 Its old page redirects to All Reports. Its old Nuxt PUT endpoint requires the
