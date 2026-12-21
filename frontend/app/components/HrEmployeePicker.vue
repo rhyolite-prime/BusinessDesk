@@ -3,13 +3,15 @@ type Option = { id: string; employeeIdentifier: string; name: string }
 const props = defineProps<{ modelValue: string; selectedLabel?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const request = useRequestFetch()
+const { businessId, ensureBusiness } = useActiveBusiness()
 const options = ref<Option[]>([]), search = ref(''), page = ref(1), total = ref(0), error = ref(''), loading = ref(false)
 let generation = 0
 async function load() {
   const current = ++generation
   loading.value = true; error.value = ''
   try {
-    const data = await request<{ data: Option[]; totalCount: number }>('/api/shared/employees/options', { query: { pageNo: page.value, pageSize: 20, query: search.value } })
+    if (!businessId.value) await ensureBusiness()
+    const data = await request<{ data: Option[]; totalCount: number }>('/api/shared/employees/options', { query: { pageNo: page.value, pageSize: 20, query: search.value, accountingUnitId: businessId.value } })
     if (current === generation) { options.value = data.data; total.value = data.totalCount }
   } catch (e: any) { if (current === generation) { options.value = []; error.value = e?.data?.statusMessage || 'Unable to load employees.' } }
   finally { if (current === generation) loading.value = false }

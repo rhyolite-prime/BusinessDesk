@@ -54,7 +54,7 @@ async function loadDirectories(){
  try{
   const [accounts,centers]=await Promise.all([
    allPages<AccountDetail>('accounts',unit,current,()=>current===directoryGeneration),
-   request<{data:{id:string;name:string;parentId?:string|null}[]}>('/api/shared/cost-centers'),
+   request<{data:{id:string;name:string;parentId?:string|null}[]}>('/api/shared/cost-centers',{query:{accountingUnitId:unit}}),
   ])
   if(current!==directoryGeneration)return
   directoryAccounts.value=accounts;directoryCenters.value=centers.data

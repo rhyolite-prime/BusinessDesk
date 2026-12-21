@@ -5,6 +5,7 @@ useHead({ title: 'Time off · Human Resources' })
 type Leave = { id: string; employeeName: string; employeeIdentifier: string; leaveType: string; startDate: string; endDate: string; reason: string; status: string; decisionNote: string; version: number }
 type Option = { id: string; employeeIdentifier: string; name: string }
 const request = useRequestFetch()
+const { businessId, ensureBusiness } = useActiveBusiness()
 const { user } = useBusinessDeskAuth()
 const rows = ref<Leave[]>([]), total = ref(0), page = ref(1), canWrite = ref(false), pending = ref(0)
 const loading = ref(false), busy = ref(false), error = ref(''), notice = ref(''), showForm = ref(false)
@@ -28,7 +29,8 @@ async function loadOptions() {
   const generation = ++optionGeneration
   optionError.value = ''
   try {
-    const result = await request<{ data: Option[]; totalCount: number }>('/api/shared/employees/options', { query: { pageNo: optionPage.value, pageSize: 20, query: optionSearch.value } })
+    if (!businessId.value) await ensureBusiness()
+    const result = await request<{ data: Option[]; totalCount: number }>('/api/shared/employees/options', { query: { pageNo: optionPage.value, pageSize: 20, query: optionSearch.value, accountingUnitId: businessId.value } })
     if (generation !== optionGeneration) return
     options.value = result.data; optionTotal.value = result.totalCount
   } catch (e) { if (generation === optionGeneration) { options.value = []; optionError.value = message(e) } }

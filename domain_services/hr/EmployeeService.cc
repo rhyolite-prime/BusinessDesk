@@ -54,11 +54,22 @@ std::string validate(Json::Value &b, bool update) {
   std::set<std::string> allowed;
   for (const auto &f : fields)
     allowed.insert(f.key);
+  allowed.insert("accountingUnitId");
   if (update)
     allowed.insert("version");
   for (const auto &key : b.getMemberNames())
     if (!allowed.count(key))
       return "Unknown or server-owned field: " + key;
+  if (!b.isMember("accountingUnitId") || !b["accountingUnitId"].isString() ||
+      !uuid(trim(b["accountingUnitId"].asString())))
+    return "accountingUnitId: select the active business.";
+  b["accountingUnitId"] = trim(b["accountingUnitId"].asString());
+  {
+    auto &v = b["accountingUnitId"];
+    std::transform(v.asString().begin(), v.asString().end(),
+                   v.asString().begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+  }
   if (update && (!b["version"].isInt() || b["version"].asInt() < 1 ||
                  b["version"].asInt() == 2147483647))
     return "A valid record version is required.";
@@ -218,18 +229,22 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       co_return fail("forbidden", "Employee biodata permission or tenant "
                                   "administrator access required.");
   }
+  const std::string unit = b.get("accountingUnitId", "").asString();
+  if (!uuid(unit))
+    co_return fail("validation_error", "Accounting unit scope is required.");
   dto::BaseApiResponse r;
   const int64_t limit = size, offset = (int64_t(page) - 1) * size;
   if (op == "list" || op == "options") {
     const std::string filter =
-        " WHERE e.tenant_id=$1 AND e.is_deleted=false AND "
+        " WHERE e.tenant_id=$1 AND e.accounting_unit_id=$3 AND "
+        "e.is_deleted=false AND "
         "(strpos(lower(e.employee_identifier),lower($2))>0 OR "
         "strpos(lower(concat_ws(' "
         "',e.first_name,NULLIF(e.other_name,''),e.last_name)),lower($2))>0 OR "
         "strpos(lower(e.department_name),lower($2))>0)";
     auto totals = co_await db->execSqlCoro(
         "SELECT count(*) AS total FROM hr_employee_biodata e" + filter,
-        who.tenantId, query);
+        who.tenantId, query, unit);
     const std::string projection =
         op == "options"
             ? "SELECT "
@@ -241,8 +256,8 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
     auto rows = co_await db->execSqlCoro(
         projection + filter +
             " ORDER BY lower(e.last_name),lower(e.first_name),e.id LIMIT "
-            "$3::bigint OFFSET $4::bigint",
-        who.tenantId, query, limit, offset);
+            "$4::bigint OFFSET $5::bigint",
+        who.tenantId, query, unit, limit, offset);
     if (op == "list")
       r.result["capabilities"]["canWrite"] = canWrite;
     r.result["data"] = Json::arrayValue;
@@ -252,8 +267,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
   } else if (op == "get") {
     auto rows = co_await db->execSqlCoro(
         select(true) +
-            " WHERE e.tenant_id=$1 AND e.id=$2 AND e.is_deleted=false",
-        who.tenantId, id);
+            " WHERE e.tenant_id=$1 AND e.id=$2 AND e.accounting_unit_id=$3 AND "
+            "e.is_deleted=false",
+        who.tenantId, id, unit);
     if (rows.empty())
       co_return fail("not_found", "Employee not found.");
     r.result = parse(rows[0]["record"].as<std::string>());
@@ -261,8 +277,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
     if (op != "create") {
       auto current = co_await db->execSqlCoro(
           "SELECT version,employee_identifier FROM hr_employee_biodata WHERE "
-          "tenant_id=$1 AND id=$2 AND is_deleted=false FOR UPDATE",
-          who.tenantId, id);
+          "tenant_id=$1 AND id=$2 AND accounting_unit_id=$3 AND "
+          "is_deleted=false FOR UPDATE",
+          who.tenantId, id, unit);
       if (current.empty())
         co_return fail("not_found", "Employee not found.");
       if (current[0]["version"].as<int>() != b["version"].asInt())
@@ -287,8 +304,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
           "UPDATE hr_employee_biodata SET "
           "is_deleted=true,deleted_at=now(),deleted_by_user_id=$3,last_"
           "modified_at=now(),last_modified_by_user_id=$3,version=version+1 "
-          "WHERE tenant_id=$1 AND id=$2 AND is_deleted=false",
-          who.tenantId, id, who.userId);
+          "WHERE tenant_id=$1 AND id=$2 AND accounting_unit_id=$4 AND "
+          "is_deleted=false",
+          who.tenantId, id, who.userId, unit);
       r.result["id"] = id;
     } else {
       if (!b["userId"].isNull()) {
@@ -314,6 +332,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
         values += "p." + std::string(f.column);
         assignments += std::string(f.column) + "=p." + f.column;
       }
+      record["accounting_unit_id"] = unit;
+      columns += ",accounting_unit_id";
+      values += ",p.accounting_unit_id";
       const std::string payload =
           Json::writeString(Json::StreamWriterBuilder{}, record);
       if (op == "create") {
@@ -336,8 +357,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       }
       auto saved = co_await db->execSqlCoro(
           select(true) +
-              " WHERE e.tenant_id=$1 AND e.id=$2 AND e.is_deleted=false",
-          who.tenantId, id);
+              " WHERE e.tenant_id=$1 AND e.id=$2 AND e.accounting_unit_id=$3 "
+              "AND e.is_deleted=false",
+          who.tenantId, id, unit);
       r.result = parse(saved[0]["record"].as<std::string>());
     }
   }
@@ -364,10 +386,13 @@ EmployeeService::execute(std::string op, std::string id, Json::Value body,
     if (!error.empty())
       co_return fail("validation_error", error);
   }
+  const auto deleteShape =
+      body.isObject() &&
+      (body.getMemberNames() == std::vector<std::string>{"version"} ||
+       body.getMemberNames() ==
+           std::vector<std::string>{"accountingUnitId", "version"});
   if (op == "delete" &&
-      (!body.isObject() ||
-       body.getMemberNames() != std::vector<std::string>{"version"} ||
-       !body["version"].isInt() || body["version"].asInt() < 1 ||
+      (!deleteShape || !body["version"].isInt() || body["version"].asInt() < 1 ||
        body["version"].asInt() == 2147483647))
     co_return fail("validation_error",
                    "A record version is required to delete.");

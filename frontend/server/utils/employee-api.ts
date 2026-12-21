@@ -35,6 +35,7 @@ export async function employeeRequest(
       statusMessage: 'Employee API is not configured.',
     })
   const q = getQuery(event)
+  const unit = typeof q.accountingUnitId === 'string' ? q.accountingUnitId : ''
   try {
     const response = await $fetch<{
       success: boolean
@@ -47,14 +48,16 @@ export async function employeeRequest(
         retry: 0,
         timeout: 20000,
         headers: { authorization: `Bearer ${accessToken}` },
-        query:
-          method === 'GET' && mode !== 'detail'
+        query: {
+          ...(method === 'GET' && mode !== 'detail'
             ? {
                 pageNo: q.pageNo || 1,
                 pageSize: q.pageSize || 20,
                 query: q.query || '',
               }
-            : undefined,
+            : {}),
+          ...(unit ? { accountingUnitId: unit } : {}),
+        },
         body: method !== 'GET' ? await readBody(event) : undefined,
       },
     )
