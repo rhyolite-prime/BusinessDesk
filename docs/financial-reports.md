@@ -18,19 +18,29 @@ or unsupported type values are treated as Unknown. Current live chart types are
 used; historical unavailable accounts retain their posted identity/type. A type
 change between the current chart and posted lines generates a review warning.
 
-`/ledger/reports` is the single rendering page. Its layout is the three-step
-arrangement **1. Report Type** (Trial Balance, Prior Period, Fx Revaluations)
-→ **2. Report Options** (sub-types: Trial Balance I/II/III, Prior Period
-None, Fx Revaluations I/II) → **3. Report Params** (per-type OU — accounting
-unit — account number, dates/period and include checkboxes), with the last
-closed period for the selected OU displayed at the top of the page. The
-sidebar links to All Reports, not individual report pages. Old
+`/ledger/reports` is the single rendering page. The user selects a
+**Report Type**, then a **Report Option** within that type, then a
+**sub-type** (if the option has any), then configures the **Report Params**
+for the selected option and clicks Generate. The catalogue is data-driven
+(`frontend/app/features/reports/report-structure.ts`):
+
+| Report Type | Report Options (sub-types) |
+|---|---|
+| Trial Balance | Trial Balance (I, II, III) · Prior Period (none) · Fx Revaluations (I, II) |
+| Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
+
+Params are per report option (OU — accounting unit — account number, plus
+dates/accounting period and include checkboxes as specified for the option),
+with the last closed period for the selected OU displayed at the top of the
+page. The sidebar links to All Reports, not individual report pages. Old
 financial/chart URLs redirect here.
 
 > UI restructure only: report generation for the new types/sub-types is not
 > connected yet and follows once the functionality details are confirmed.
-> The AccountType engine and variants documented below are retained in code
-> pending that step; they are not currently selectable on the page.
+> Balance Sheet-type params and Comparative Balance Sheet sub-types are
+> provisional pending specification. The AccountType engine and variants
+> documented below are retained in code pending that step; they are not
+> currently selectable on the page.
 
 Financial Report Mappings has been removed from the workflow and navigation.
 Its old page redirects to All Reports. Its old Nuxt PUT endpoint requires the

@@ -1,0 +1,103 @@
+/**
+ * Report catalogue structure for the General Ledger reports page.
+ *
+ * Selection flow: Report Type -> Report Option -> Sub-type (if any) ->
+ * Report Params -> Generate.
+ *
+ * Add new report types / options here; the page renders whatever this
+ * structure declares. Params are rendered per `params` key on the page.
+ */
+export type ReportParamsKey =
+  | 'trial-balance'
+  | 'prior-period'
+  | 'fx-revaluations'
+  | 'balance-sheet'
+  | 'balance-sheet-prior-period'
+  | 'comparative-balance-sheet'
+
+export interface ReportOptionDef {
+  id: string
+  label: string
+  description: string
+  /** Sub-types of this option; empty means the option has none. */
+  subtypes: readonly string[]
+  params: ReportParamsKey
+}
+
+export interface ReportTypeDef {
+  id: string
+  label: string
+  description: string
+  options: readonly ReportOptionDef[]
+}
+
+export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
+  {
+    id: 'trial-balance',
+    label: 'Trial Balance',
+    description: 'Trial balance reports.',
+    options: [
+      {
+        id: 'trial-balance',
+        label: 'Trial Balance',
+        description: 'Trial balance for a start and end date.',
+        subtypes: ['I', 'II', 'III'],
+        params: 'trial-balance',
+      },
+      {
+        id: 'prior-period',
+        label: 'Prior Period',
+        description: 'Trial balance for a prior accounting period.',
+        subtypes: [],
+        params: 'prior-period',
+      },
+      {
+        id: 'fx-revaluations',
+        label: 'Fx Revaluations',
+        description: 'Foreign-exchange revaluation for a start and end date.',
+        subtypes: ['I', 'II'],
+        params: 'fx-revaluations',
+      },
+    ],
+  },
+  {
+    id: 'balance-sheet',
+    label: 'Balance Sheet',
+    description: 'Balance sheet reports.',
+    options: [
+      {
+        id: 'balance-sheet',
+        label: 'Balance Sheet',
+        description: 'Balance sheet as of an end date.',
+        subtypes: ['I', 'II', 'III'],
+        params: 'balance-sheet',
+      },
+      {
+        id: 'prior-period',
+        label: 'Prior Period',
+        description: 'Balance sheet for a prior accounting period.',
+        subtypes: ['I', 'II'],
+        params: 'balance-sheet-prior-period',
+      },
+      {
+        id: 'comparative-balance-sheet',
+        label: 'Comparative Balance Sheet',
+        description: 'Comparative balance sheet as of an end date.',
+        // Sub-types not specified yet; treated as none pending confirmation.
+        subtypes: [],
+        params: 'comparative-balance-sheet',
+      },
+    ],
+  },
+]
+
+export function findReportType(id: string): ReportTypeDef | undefined {
+  return REPORT_STRUCTURE.find((type) => type.id === id)
+}
+
+export function findReportOption(
+  type: ReportTypeDef,
+  id: string | undefined,
+): ReportOptionDef | undefined {
+  return id ? type.options.find((option) => option.id === id) : undefined
+}
