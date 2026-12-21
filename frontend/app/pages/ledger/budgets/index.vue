@@ -64,6 +64,7 @@ const lines = ref<LedgerBudgetDetail[]>([]),
   allocationMode = ref("each"),
   allocationTarget = ref<"budgetAmount" | "revisedAmount">("budgetAmount");
 const priorPercentage = ref("100"),
+  showPriorYear = ref(false),
   copyError = ref(""),
   copyNotice = ref("");
 const cache = new Map<string, LedgerBudgetDetail>();
@@ -825,22 +826,31 @@ onUnmounted(() => {
                     </option></select
                   ><button
                     type="button"
-                    class="h-9 rounded-lg bg-slate-100 px-3 text-xs font-semibold dark:bg-slate-800"
+                    class="h-9 rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white hover:bg-brand-800"
                     @click="allocate"
                   >
                     Apply allocation</button
-                  ><label class="text-xs"
-                    >Prior-year percentage<input
-                      v-model="priorPercentage"
-                      inputmode="decimal"
-                      class="mt-1 block h-9 w-24 rounded-lg border border-slate-200 bg-transparent px-2 dark:border-slate-700" /></label
-                  ><button
-                    type="button"
-                    class="h-9 rounded-lg border border-slate-200 px-3 text-xs dark:border-slate-700"
-                    @click="copyPriorYear"
+                  ><label
+                    class="flex h-9 cursor-pointer items-center gap-1.5 text-xs font-semibold"
+                    ><input
+                      v-model="showPriorYear"
+                      type="checkbox"
+                      class="h-4 w-4 rounded border-slate-300 text-brand-700 focus:ring-brand-500 dark:border-slate-600" />
+                    Prior year</label
+                  ><template v-if="showPriorYear"
+                    ><label class="text-xs"
+                      >Prior-year percentage<input
+                        v-model="priorPercentage"
+                        inputmode="decimal"
+                        class="mt-1 block h-9 w-24 rounded-lg border border-slate-200 bg-transparent px-2 dark:border-slate-700" /></label
+                    ><button
+                      type="button"
+                      class="h-9 rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white hover:bg-brand-800"
+                      @click="copyPriorYear"
+                    >
+                      Apply prior year
+                    </button></template
                   >
-                    Apply prior year
-                  </button>
                 </div>
                 <p v-if="copyError" role="alert" class="text-xs text-rose-600">
                   {{ copyError }}
