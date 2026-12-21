@@ -58,7 +58,6 @@ async function remove() {
       <div><div class="mb-2 text-xs font-medium text-slate-400">Shared config</div><h1 class="text-[26px] font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[30px]">Currencies</h1><p class="mt-1.5 max-w-2xl text-sm text-slate-500 dark:text-slate-400">Shared currency codes, decimal precision and activation status for all companies.</p></div>
       <button v-if="host" :disabled="saving || loading" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-brand-700 px-4 text-xs font-semibold text-white shadow-sm shadow-brand-900/15 hover:bg-brand-800 disabled:opacity-50" @click="create"><Plus :size="15" /> Add currency</button>
     </section>
-    <p v-if="!host" class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">This catalog is shared across all companies and is read-only for tenants. <NuxtLink to="/host/login" class="font-semibold text-brand-700 underline dark:text-brand-300">Manage as a host administrator</NuxtLink>.</p>
     <p v-if="error" role="alert" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</p>
     <section class="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-[#15201e]">
       <div class="flex flex-col justify-between gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:px-5 dark:border-slate-800">

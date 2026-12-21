@@ -55,6 +55,7 @@ class GlReconciliationHistory
         static const std::string _summary;
         static const std::string _result;
         static const std::string _created_at;
+        static const std::string _accounting_unit_id;
 
     };
 
@@ -182,9 +183,19 @@ class GlReconciliationHistory
     ///Set the value of the column created_at
     void setCreatedAt(const ::trantor::Date &pCreatedAt) noexcept;
 
+    /**  For column accounting_unit_id  */
+    ///Get the value of the column accounting_unit_id, returns the default value if the column is null
+    const std::string &getValueOfAccountingUnitId() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getAccountingUnitId() const noexcept;
+    ///Set the value of the column accounting_unit_id
+    void setAccountingUnitId(const std::string &pAccountingUnitId) noexcept;
+    void setAccountingUnitId(std::string &&pAccountingUnitId) noexcept;
+    void setAccountingUnitIdToNull() noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 8;  }
+
+    static size_t getColumnNumber() noexcept {  return 9;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -215,6 +226,7 @@ class GlReconciliationHistory
     std::shared_ptr<std::string> summary_;
     std::shared_ptr<std::string> result_;
     std::shared_ptr<::trantor::Date> createdAt_;
+    std::shared_ptr<std::string> accountingUnitId_;
 
     struct MetaData
     {
@@ -227,7 +239,7 @@ class GlReconciliationHistory
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[8]={ false };
+    bool dirtyFlag_[9]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -300,6 +312,12 @@ class GlReconciliationHistory
         if(!dirtyFlag_[7])
         {
             needSelection=true;
+        }
+
+        if(dirtyFlag_[8])
+        {
+            sql += "accounting_unit_id,";
+            ++parametersCount;
         }
 
         if(parametersCount > 0)
@@ -387,6 +405,14 @@ class GlReconciliationHistory
         else
         {
             sql +="default,";
+        }
+
+        if(dirtyFlag_[8])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
         }
 
         if(parametersCount > 0)
