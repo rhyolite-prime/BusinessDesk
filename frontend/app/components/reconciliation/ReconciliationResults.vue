@@ -12,11 +12,14 @@ const emit = defineEmits<{ saved: [] }>()
 const tab = ref<'differences' | 'matches'>('differences')
 const showSaveModal = ref(false)
 const saveComplete = ref(false)
+// Preferred source labels saved with the result; generic labels for legacy runs.
+const leftDatasetLabel = computed(() => props.result.leftDatasetName?.trim() || 'Dataset A')
+const rightDatasetLabel = computed(() => props.result.rightDatasetName?.trim() || 'Dataset B')
 
 const summaryCards = computed(() => [
   { label: 'Matched records', value: props.result.summary.matched, tone: 'emerald', icon: Link2 },
-  { label: 'Only in dataset A', value: props.result.summary.leftOnly, tone: 'amber', icon: Inbox },
-  { label: 'Only in dataset B', value: props.result.summary.rightOnly, tone: 'rose', icon: Inbox },
+  { label: `Only in ${leftDatasetLabel.value}`, value: props.result.summary.leftOnly, tone: 'amber', icon: Inbox },
+  { label: `Only in ${rightDatasetLabel.value}`, value: props.result.summary.rightOnly, tone: 'rose', icon: Inbox },
   { label: 'Needs review', value: props.result.summary.ambiguous, tone: 'slate', icon: GitCompareArrows },
 ])
 
@@ -52,7 +55,7 @@ function onSaved() {
             <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-400">{{ activityName ? 'Saved reconciliation activity' : 'Reconciliation complete' }}</p>
             <h2 class="mt-1 text-lg font-semibold tracking-tight text-slate-900 dark:text-white">{{ activityName || 'Your differences are ready' }}</h2>
             <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              {{ result.summary.leftRecords.toLocaleString() }} records in A · {{ result.summary.rightRecords.toLocaleString() }} records in B · {{ result.pairs.length }} comparison {{ result.pairs.length === 1 ? 'rule' : 'rules' }}
+              {{ result.summary.leftRecords.toLocaleString() }} records in {{ leftDatasetLabel }} · {{ result.summary.rightRecords.toLocaleString() }} records in {{ rightDatasetLabel }} · {{ result.pairs.length }} comparison {{ result.pairs.length === 1 ? 'rule' : 'rules' }}
             </p>
           </div>
         </div>
@@ -68,7 +71,7 @@ function onSaved() {
     <section class="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Reconciliation summary">
       <article v-for="card in summaryCards" :key="card.label" class="rounded-xl border bg-white p-4 shadow-sm dark:bg-slate-900/50" :class="card.tone === 'emerald' ? 'border-emerald-200 dark:border-emerald-900' : card.tone === 'amber' ? 'border-amber-200 dark:border-amber-900' : card.tone === 'rose' ? 'border-rose-200 dark:border-rose-900' : 'border-slate-200 dark:border-slate-800'">
         <div class="flex items-center justify-between gap-2">
-          <p class="text-[10px] font-medium text-slate-500 dark:text-slate-400">{{ card.label }}</p>
+          <p class="truncate text-[10px] font-medium text-slate-500 dark:text-slate-400" :title="card.label">{{ card.label }}</p>
           <component :is="card.icon" :size="14" class="text-slate-400" />
         </div>
         <p class="mt-3 text-2xl font-semibold tracking-tight tnum" :class="card.tone === 'emerald' ? 'text-emerald-700 dark:text-emerald-300' : card.tone === 'amber' ? 'text-amber-700 dark:text-amber-300' : card.tone === 'rose' ? 'text-rose-700 dark:text-rose-300' : 'text-slate-700 dark:text-slate-200'">{{ card.value.toLocaleString() }}</p>
@@ -87,7 +90,7 @@ function onSaved() {
 
       <div v-if="tab === 'differences'" class="overflow-x-auto">
         <table v-if="result.differences.length" class="w-full min-w-[650px] text-left">
-          <thead class="bg-slate-50 dark:bg-slate-800/70"><tr><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Type</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Dataset A</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Dataset B</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Why it needs attention</th></tr></thead>
+          <thead class="bg-slate-50 dark:bg-slate-800/70"><tr><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Type</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400" :title="leftDatasetLabel">{{ leftDatasetLabel }}</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400" :title="rightDatasetLabel">{{ rightDatasetLabel }}</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Why it needs attention</th></tr></thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
             <tr v-for="(difference, index) in result.differences" :key="index" class="align-top hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
               <td class="px-4 py-3"><span class="inline-flex rounded-full px-2 py-1 text-[9px] font-semibold" :class="difference.type === 'left_only' ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' : difference.type === 'right_only' ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'">{{ difference.type === 'left_only' ? 'Only in A' : difference.type === 'right_only' ? 'Only in B' : 'Ambiguous' }}</span></td>
@@ -102,7 +105,7 @@ function onSaved() {
 
       <div v-else class="overflow-x-auto">
         <table v-if="result.matches.length" class="w-full min-w-[560px] text-left">
-          <thead class="bg-slate-50 dark:bg-slate-800/70"><tr><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Dataset A row</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Dataset B row</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Match score</th></tr></thead>
+          <thead class="bg-slate-50 dark:bg-slate-800/70"><tr><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400" :title="leftDatasetLabel">{{ leftDatasetLabel }} row</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400" :title="rightDatasetLabel">{{ rightDatasetLabel }} row</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Match score</th></tr></thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800"><tr v-for="match in result.matches" :key="`${match.leftRow}-${match.rightRow}`"><td class="px-4 py-3 text-[10px] font-medium text-slate-700 dark:text-slate-200">Row {{ match.leftRow }}</td><td class="px-4 py-3 text-[10px] font-medium text-slate-700 dark:text-slate-200">Row {{ match.rightRow }}</td><td class="px-4 py-3"><span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"><Link2 :size="11" />{{ match.score }}%</span></td></tr></tbody>
         </table>
         <div v-else class="px-5 py-10 text-center text-[11px] text-slate-400">No one-to-one matches were found.</div>

@@ -102,6 +102,9 @@ export interface ReconciliationResult {
   matches: ReconciliationMatch[]
   differences: ReconciliationDifference[]
   truncated: boolean
+  /** Preferred labels for the two sources, entered on the Run & monitor step. */
+  leftDatasetName?: string
+  rightDatasetName?: string
 }
 
 export interface ReconciliationHistoryItem {
@@ -112,6 +115,9 @@ export interface ReconciliationHistoryItem {
   summary: ReconciliationResult['summary']
   /** Business the activity was run for; empty for legacy snapshots. */
   accountingUnitId?: string
+  /** Preferred Dataset A/B labels saved with the activity; empty for legacy snapshots. */
+  leftDatasetName?: string
+  rightDatasetName?: string
   /** Full snapshot is returned by the detail endpoint, not list endpoints. */
   result?: ReconciliationResult
 }

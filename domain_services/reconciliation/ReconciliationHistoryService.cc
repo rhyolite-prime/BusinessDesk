@@ -105,6 +105,29 @@ std::string validateResult(const Json::Value &result) {
         return "The reconciliation result has an unsupported source mode.";
     if (!result["truncated"].isBool()) return "The reconciliation result has an invalid truncation flag.";
 
+    // Preferred A/B labels are optional (older results have none), but a
+    // supplied label must be a usable name and the two must not collide.
+    std::string datasetNames[2];
+    for (size_t i = 0; i < 2; ++i) {
+        const char *key = i == 0 ? "leftDatasetName" : "rightDatasetName";
+        if (!result.isMember(key)) continue;
+        if (!result[key].isString())
+            return "The reconciliation result has an invalid dataset name.";
+        datasetNames[i] = trim(result[key].asString());
+        if (datasetNames[i].empty() || datasetNames[i].size() > 120 ||
+            datasetNames[i].find('\0') != std::string::npos)
+            return "Dataset names must contain between 1 and 120 characters.";
+    }
+    if (!datasetNames[0].empty() && !datasetNames[1].empty()) {
+        const auto lowerAscii = [](std::string value) {
+            for (auto &character : value)
+                character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+            return value;
+        };
+        if (lowerAscii(datasetNames[0]) == lowerAscii(datasetNames[1]))
+            return "Dataset A and Dataset B names must be different.";
+    }
+
     const auto &summary = result["summary"];
     if (!summary.isObject()) return "The reconciliation result summary is required.";
     for (const char *key : {"leftRecords", "rightRecords", "matched", "leftOnly", "rightOnly", "ambiguous"})
@@ -141,6 +164,8 @@ Json::Value historyJson(const Row &row, bool includeResult = false) {
     item["summary"] = parseJson(row["summary"].as<std::string>());
     // Every projection below COALESCEs the stamp to '', so it is always present.
     item["accountingUnitId"] = row["accounting_unit_id"].as<std::string>();
+    item["leftDatasetName"] = row["left_dataset_name"].as<std::string>();
+    item["rightDatasetName"] = row["right_dataset_name"].as<std::string>();
     if (includeResult) item["result"] = parseJson(row["result"].as<std::string>());
     return item;
 }
@@ -183,17 +208,32 @@ drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::save(
                                   "Select an active business of this tenant before saving the activity.");
             stampedUnit = unitId;
         }
-        const auto payload = Json::FastWriter().write(result);
-        const auto summary = Json::FastWriter().write(result["summary"]);
+        // Normalize the preferred A/B labels once so the stored snapshot and
+        // the projected columns agree; blank labels are dropped entirely.
+        Json::Value storedResult = result;
+        std::string leftDatasetName, rightDatasetName;
+        for (auto [key, target] : {std::pair<const char *, std::string *>{"leftDatasetName", &leftDatasetName},
+                                   std::pair<const char *, std::string *>{"rightDatasetName", &rightDatasetName}}) {
+            if (!storedResult.isMember(key)) continue;
+            *target = trim(storedResult[key].asString());
+            if (target->empty()) storedResult.removeMember(key);
+            else storedResult[key] = *target;
+        }
+        const auto payload = Json::FastWriter().write(storedResult);
+        const auto summary = Json::FastWriter().write(storedResult["summary"]);
         const auto rows = co_await db->execSqlCoro(
             "INSERT INTO gl_reconciliation_history "
-            "(tenant_id,created_by_user_id,activity_name,mode,summary,result,accounting_unit_id) "
-            "VALUES ($1::uuid,$2::uuid,$3,$4,$5::jsonb,$6::jsonb,NULLIF($7::text,'')::uuid) "
+            "(tenant_id,created_by_user_id,activity_name,mode,summary,result,accounting_unit_id,"
+            "left_dataset_name,right_dataset_name) "
+            "VALUES ($1::uuid,$2::uuid,$3,$4,$5::jsonb,$6::jsonb,NULLIF($7::text,'')::uuid,"
+            "NULLIF($8::text,''),NULLIF($9::text,'')) "
             "RETURNING id,activity_name,mode,summary::text AS summary,"
             "COALESCE(accounting_unit_id::text,'') AS accounting_unit_id,"
+            "COALESCE(left_dataset_name,'') AS left_dataset_name,"
+            "COALESCE(right_dataset_name,'') AS right_dataset_name,"
             "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS created_at",
-            identity.tenantId, identity.userId, name, result["mode"].asString(), summary, payload,
-            stampedUnit);
+            identity.tenantId, identity.userId, name, storedResult["mode"].asString(), summary, payload,
+            stampedUnit, leftDatasetName, rightDatasetName);
         if (rows.empty()) co_return failure("database_error", "The reconciliation activity could not be saved.");
         co_return success(historyJson(rows.front()));
     } catch (const std::exception &) {
@@ -234,7 +274,9 @@ drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::list(
         const int64_t offset = static_cast<int64_t>(pageNo - 1) * limit;
         const auto rows = co_await db->execSqlCoro(
             std::string("SELECT id,activity_name,mode,summary::text AS summary,"
-                        "COALESCE(accounting_unit_id::text,'') AS accounting_unit_id,") +
+                        "COALESCE(accounting_unit_id::text,'') AS accounting_unit_id,"
+                        "COALESCE(left_dataset_name,'') AS left_dataset_name,"
+                        "COALESCE(right_dataset_name,'') AS right_dataset_name,") +
                 timestampProjection() +
                 " FROM gl_reconciliation_history WHERE tenant_id=$1::uuid AND created_by_user_id=$2::uuid" +
                 businessFilter +
@@ -268,7 +310,9 @@ drogon::Task<dto::BaseApiResponse> ReconciliationHistoryService::get(
         if (!db) co_return failure("database_error", "Reconciliation history is temporarily unavailable.");
         const auto rows = co_await db->execSqlCoro(
             std::string("SELECT id,activity_name,mode,summary::text AS summary,result::text AS result,"
-                        "COALESCE(accounting_unit_id::text,'') AS accounting_unit_id,") +
+                        "COALESCE(accounting_unit_id::text,'') AS accounting_unit_id,"
+                        "COALESCE(left_dataset_name,'') AS left_dataset_name,"
+                        "COALESCE(right_dataset_name,'') AS right_dataset_name,") +
             timestampProjection() +
             " FROM gl_reconciliation_history "
             "WHERE id=$1::uuid AND tenant_id=$2::uuid AND created_by_user_id=$3::uuid",
