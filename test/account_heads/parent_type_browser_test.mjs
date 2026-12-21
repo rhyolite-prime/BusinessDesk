@@ -16,6 +16,7 @@ const upstream=http.createServer(async(req,res)=>{
  if(req.headers.authorization!=='Bearer tenant-token')return send(401,null,{code:'unauthorized'})
  seen.push({path,body,method:req.method,token:req.headers.authorization})
  if(path==='/api/v1/ledger/account-head-units')return send(200,[{id:unit,name:'Head office',code:'HQ'}])
+ if(path==='/api/v1/ledger/accounting-units')return send(200,{data:[{id:unit,code:'HQ',name:'Head office',isActive:true}],totalPages:1})
  const base='/api/v1/ledger/account-heads',id=path.startsWith(base+'/')?path.slice(base.length+1):''
  if(!path.startsWith(base))return send(404,null)
  if(req.method==='GET')return id?send(200,rows.find(r=>r.id===id)):send(200,{data:rows,totalCount:rows.length,totalPages:1})

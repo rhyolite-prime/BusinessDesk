@@ -8,8 +8,8 @@ import { buildAccountHeadTree } from '../../../features/ledger/account-head-tree
 definePageMeta({ layout: 'admin-ledger' })
 const request = useRequestFetch()
 const addButton = ref<HTMLButtonElement | null>(null)
-const units = ref<{ id: string; name: string; code: string }[]>([])
-const unitId = ref('')
+// The active business comes from the global switcher; no local dropdown.
+const { businessId: unitId, ensureBusiness, error: businessError } = useActiveBusiness()
 const controls = ref<LedgerAccountControl[]>([])
 const heads = ref<LedgerAccountHead[]>([])
 const loading = ref(true), saving = ref(false)
@@ -49,9 +49,13 @@ async function loadControls() {
 }
 watch(unitId, () => { groupFilter.value = ''; search.value = ''; void loadControls() })
 onMounted(async () => {
-  try { units.value = await request('/api/ledger/account-head-units'); if (units.value[0]) unitId.value = units.value[0].id }
-  catch (error) { loadError.value = errorMessage(error) }
-  finally { if (!unitId.value) loading.value = false }
+  loading.value = true
+  await ensureBusiness()
+  await loadControls()
+  if (!unitId.value) {
+    loading.value = false
+    if (businessError.value) loadError.value = businessError.value
+  }
 })
 onUnmounted(() => { loadVersion++ })
 const search = ref('')
@@ -215,12 +219,11 @@ async function deleteControl() {
 <template>
   <div class="space-y-6">
     <div class="flex flex-wrap items-center gap-3">
-      <label class="text-sm font-semibold">Accounting unit <select v-model="unitId" :disabled="saving" class="ml-2 rounded-lg border bg-white p-2 dark:bg-slate-900"><option value="" disabled>Select a unit</option><option v-for="unit in units" :key="unit.id" :value="unit.id">{{ unit.code }} — {{ unit.name }}</option></select></label>
-      <button :disabled="loading || saving" class="text-sm underline" @click="unitId ? loadControls() : reloadNuxtApp()">Refresh</button>
+      <button :disabled="loading || saving" class="text-sm underline" @click="loadControls">Refresh</button>
     </div>
     <p v-if="loadError" role="alert" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ loadError }}</p>
     <p v-else-if="loading" role="status" class="text-sm text-slate-500">Loading account controls…</p>
-    <p v-else-if="!units.length" class="text-sm text-slate-500">No active accounting units. <NuxtLink to="/ledger/accounting-units" class="underline">Create or activate a unit</NuxtLink> first.</p>
+    <p v-else-if="!unitId" class="text-sm text-slate-500">No active accounting units. <NuxtLink to="/ledger/accounting-units" class="underline">Create or activate a unit</NuxtLink> first.</p>
     <p v-else-if="!availableGroups.length" class="text-sm text-slate-500">No active account heads. <NuxtLink to="/ledger/account-heads" class="underline">Create or activate a head</NuxtLink> before adding controls.</p>
     <section class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>

@@ -11,8 +11,8 @@ definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'Chart of Account Details' })
 const request = useRequestFetch()
 const addButton = ref<HTMLButtonElement | null>(null)
-const unitId = useState<string>('ledger-accounting-unit', () => '')
-const units = ref<{ id: string; code: string; name: string }[]>([])
+// The active business comes from the global switcher; no local dropdown.
+const { businessId: unitId, ensureBusiness, error: businessError } = useActiveBusiness()
 const accounts = ref<AccountDetail[]>([]), controls = ref<LedgerAccountControl[]>([]), heads = ref<LedgerAccountHead[]>([])
 const currencies = ref<{ id: string; code: string; name: string }[]>([])
 const loading = ref(true), saving = ref(false), error = ref(''), saveError = ref(''), deleteError = ref('')
@@ -72,12 +72,9 @@ async function load() {
 }
 watch(unitId, () => { search.value = ''; statusFilter.value = ''; void load() })
 onMounted(async () => {
-  try {
-    units.value = await request('/api/ledger/account-head-units')
-    const next = units.value.some(unit => unit.id === unitId.value) ? unitId.value : units.value[0]?.id || ''
-    if (next !== unitId.value) unitId.value = next
-    else await load()
-  } catch (e) { error.value = message(e); loading.value = false }
+  await ensureBusiness()
+  await load()
+  if (!unitId.value && businessError.value) error.value = businessError.value
 })
 onUnmounted(() => { version++ })
 const isInitializingForm = ref(false)
@@ -160,17 +157,11 @@ async function remove() {
 <template>
   <div class="space-y-6">
     <div class="flex flex-wrap items-end gap-3">
-      <label class="text-sm font-semibold">Accounting unit
-        <select v-model="unitId" :disabled="saving" class="ml-3 rounded-lg border border-slate-300 bg-white p-2 dark:bg-slate-900">
-          <option value="" disabled>Select an accounting unit</option>
-          <option v-for="unit in units" :key="unit.id" :value="unit.id">{{ unit.code }} — {{ unit.name }}</option>
-        </select>
-      </label>
-      <button :disabled="loading || saving" class="text-sm underline" @click="unitId ? load() : reloadNuxtApp()">Refresh</button>
+      <button :disabled="loading || saving" class="text-sm underline" @click="load">Refresh</button>
     </div>
     <p v-if="error" role="alert" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</p>
     <p v-else-if="loading" role="status" class="text-sm text-slate-500">Loading account details…</p>
-    <p v-else-if="!units.length" class="text-sm text-slate-500">No active accounting units. <NuxtLink to="/ledger/accounting-units" class="font-semibold underline">Create or activate a unit</NuxtLink> first.</p>
+    <p v-else-if="!unitId" class="text-sm text-slate-500">No active accounting units. <NuxtLink to="/ledger/accounting-units" class="font-semibold underline">Create or activate a unit</NuxtLink> first.</p>
     <p v-else-if="!eligibleControls.length" class="text-sm text-slate-500">No active leaf controls. <NuxtLink to="/ledger/account-controls" class="font-semibold underline">Create or activate an account control</NuxtLink> first.</p>
     <p v-if="!loading && !error && unitId && !currencies.length" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">No active currencies. Ask your administrator to configure the currency catalog.</p>
 
