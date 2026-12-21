@@ -18,8 +18,14 @@ export function validatePermissionsBody(body: unknown): Record<string, unknown> 
   return { allowedUserIds: [...new Set(ids as string[])] }
 }
 export function validateProvisionBody(body: unknown): Record<string, unknown> {
-  const row = validateUnitBody(body) as Record<string, unknown>
   const raw = body as Record<string, unknown>
+  // `seed` exists only on provision, but validateUnitBody accepts exactly the
+  // six accounting unit keys — strip it first so a valid provision body is not
+  // rejected as invalid unit fields before its seed options are checked.
+  const unitFields = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'seed'))
+    : raw
+  const row = validateUnitBody(unitFields) as Record<string, unknown>
   if (!('seed' in raw)) return row
   const seed = raw.seed
   if (!seed || typeof seed !== 'object' || Array.isArray(seed)) {
