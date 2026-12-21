@@ -154,7 +154,7 @@ assert.equal(journalRows(report).at(-1).cells[2].text, '7,500.00')
 const settlementRows = report.voucherRows.slice(0, report.voucherRows.findIndex(row => row.journalSection))
 assert.equal(settlementRows.length, 18, '5 header + 1 allocation + 10 totals + retention heading and row')
 assert.ok(settlementRows.every(row => row.cells.reduce((n, c) => n + (c.span || 1), 0) === 7))
-assert.ok(settlementRows.some(row => row.cells.some(c => c.text === 'Income withheld (5%)')))
+assert.ok(settlementRows.some(row => row.cells.some(c => c.text === 'Withholding Tax (5%)')))
 
 // 4. PDF: the journal starts on its own page, repeats its own header and shows
 // account names rather than IDs.
