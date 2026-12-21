@@ -29,6 +29,11 @@ public:
     static drogon::Task<dto::BaseApiResponse> get(
         const utils::AuditIdentity &identity,
         const std::string &historyId);
+    // Deletes one of the caller's own snapshots. Scoped exactly like get():
+    // another tenant's or another user's activity reads as "not found".
+    static drogon::Task<dto::BaseApiResponse> remove(
+        const utils::AuditIdentity &identity,
+        const std::string &historyId);
 };
 
 } // namespace business_desk::domain_services::reconciliation

@@ -237,3 +237,9 @@ drogon::Task<drogon::HttpResponsePtr> ReconciliationController::getHistory(drogo
     auto response = co_await ReconciliationHistoryService::get(identity, id);
     co_return historyResponse(response);
 }
+
+drogon::Task<drogon::HttpResponsePtr> ReconciliationController::deleteHistory(drogon::HttpRequestPtr req, std::string id) {
+    const auto identity = business_desk::utils::extractAuditIdentity(req);
+    auto response = co_await ReconciliationHistoryService::remove(identity, id);
+    co_return historyResponse(response);
+}
