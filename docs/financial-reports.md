@@ -18,11 +18,13 @@ or unsupported type values are treated as Unknown. Current live chart types are
 used; historical unavailable accounts retain their posted identity/type. A type
 change between the current chart and posted lines generates a review warning.
 
-`/ledger/reports` is the single rendering page. The user selects a
-**Report Type**, then a **Report Option** within that type, then a
-**sub-type** (if the option has any), then configures the **Report Params**
-for the selected option and clicks Generate. The catalogue is data-driven
-(`frontend/app/features/reports/report-structure.ts`):
+`/ledger/reports` is the single rendering page. At the top, in the Report
+Selection card, the user picks **Report Type**, **Report Options** and
+**Sub-type** (if the option has any) from dropdowns; changing a dropdown
+shows/hides the **Report Params** for the newly selected option, then
+Generate runs the report. The last closed period for the selected OU is
+displayed boldly on the same Report Selection card. The catalogue is
+data-driven (`frontend/app/features/reports/report-structure.ts`):
 
 | Report Type | Report Options (sub-types) |
 |---|---|
@@ -30,9 +32,8 @@ for the selected option and clicks Generate. The catalogue is data-driven
 | Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
 
 Params are per report option (OU — accounting unit — account number, plus
-dates/accounting period and include checkboxes as specified for the option),
-with the last closed period for the selected OU displayed at the top of the
-page. The sidebar links to All Reports, not individual report pages. Old
+dates/accounting period and include checkboxes as specified for the option).
+The sidebar links to All Reports, not individual report pages. Old
 financial/chart URLs redirect here.
 
 > UI restructure only: report generation for the new types/sub-types is not

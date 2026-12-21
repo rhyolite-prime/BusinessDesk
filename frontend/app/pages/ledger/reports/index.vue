@@ -12,14 +12,14 @@ definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'General Ledger reports' })
 
 /**
- * Report page layout (UI only for now). The user picks, in order:
- *   1. Report Type    — e.g. Trial Balance, Balance Sheet
- *   2. Report Options — a report within the selected type
- *   3. Sub-type       — if the selected option has sub-types
- *   4. Report Params  — parameters of the selected option, then Generate
+ * Report page layout (UI only for now):
+ *   1. Report Selection card — the last closed period for the selected OU
+ *      (bold, on the same card) plus Report Type / Report Options /
+ *      Sub-type dropdowns. Changing a dropdown shows the params of the
+ *      newly selected option.
+ *   2. Report Params — parameters of the selected option, then Generate.
  * The catalogue lives in `features/reports/report-structure.ts`.
  * Generation is intentionally not connected yet; functionality follows.
- * The last closed period for the selected OU is shown at the top.
  */
 type AccountingPeriod = {
   id: string
@@ -91,6 +91,15 @@ function selectOption(optionId: string) {
 }
 function selectSubtype(subtype: string) {
   selection.subtype = subtype
+}
+function onTypeChange(event: Event) {
+  selectType((event.target as HTMLSelectElement).value)
+}
+function onOptionChange(event: Event) {
+  selectOption((event.target as HTMLSelectElement).value)
+}
+function onSubtypeChange(event: Event) {
+  selectSubtype((event.target as HTMLSelectElement).value)
 }
 // Remember the last option/sub-type chosen per type so switching away and
 // back restores the user's place.
@@ -325,47 +334,98 @@ onBeforeUnmount(() => {
     <PageHeader
       title="General Ledger reports"
       icon="chart-bar-square"
-      subtitle="Select a report type, report option and sub-type, then configure the report params and generate."
+      subtitle="Choose a report type, option and sub-type from the dropdowns, configure the report params, then generate."
     />
 
-    <!-- Last closed period -->
-    <section
-      aria-label="Last closed period"
-      class="flex flex-wrap items-center gap-4 rounded-xl border border-line bg-primary-soft/40 px-5 py-4"
+    <!-- 1. Report Selection: last closed period + Type / Option / Sub-type dropdowns -->
+    <BaseCard
+      title="1 · Report Selection"
+      icon="document-text"
+      subtitle="Select a report type, report option and sub-type. The report params below follow your selection."
     >
-      <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-on-primary">
-        <AppIcon name="calendar-days" :size="20" />
-      </span>
-      <div class="min-w-0 flex-1">
-        <p class="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Last closed period</p>
-        <p v-if="periodsLoading" role="status" class="mt-0.5 text-sm text-ink-soft">Loading accounting periods…</p>
-        <template v-else-if="lastClosedPeriod">
-          <p class="mt-0.5 text-base font-semibold text-ink">
-            {{ periodTitle(lastClosedPeriod) }}
-            <span class="tnum text-sm font-medium text-ink-faint">({{ lastClosedPeriod.period }})</span>
-          </p>
-          <p class="mt-0.5 text-xs text-ink-soft tnum">
-            {{ formatReportDate(lastClosedPeriod.beginDate, 'UTC') }} –
-            {{ formatReportDate(lastClosedPeriod.endDate, 'UTC') }} · {{ selectedUnitLabel }}
-          </p>
-        </template>
-        <p v-else-if="periodsError" role="alert" class="mt-0.5 text-sm text-rose-700 dark:text-rose-300">
-          {{ periodsError }}
-          <button type="button" class="font-medium underline" @click="loadPeriods">Retry</button>
-        </p>
-        <p v-else class="mt-0.5 text-sm text-ink-soft">
-          {{ unitId ? 'No closed period yet for the selected OU.' : 'Select an OU to see its last closed period.' }}
-        </p>
-      </div>
-      <Badge
-        v-if="lastClosedPeriod"
-        :tone="lastClosedPeriod.status === 'locked' ? 'gray' : 'amber'"
-        dot
-        size="sm"
+      <section
+        aria-label="Last closed period"
+        class="flex flex-wrap items-center gap-4 rounded-xl border border-primary/30 bg-primary-soft/50 px-5 py-4"
       >
-        {{ lastClosedPeriod.status }}
-      </Badge>
-    </section>
+        <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary text-on-primary">
+          <AppIcon name="calendar-days" :size="22" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="text-[11px] font-bold uppercase tracking-wide text-ink-faint">Last closed period</p>
+          <p v-if="periodsLoading" role="status" class="mt-1 text-sm text-ink-soft">Loading accounting periods…</p>
+          <template v-else-if="lastClosedPeriod">
+            <p class="mt-0.5 text-xl font-bold text-ink">
+              {{ periodTitle(lastClosedPeriod) }}
+              <span class="tnum text-base font-semibold text-ink-soft">({{ lastClosedPeriod.period }})</span>
+            </p>
+            <p class="mt-0.5 text-sm font-medium text-ink-soft tnum">
+              {{ formatReportDate(lastClosedPeriod.beginDate, 'UTC') }} –
+              {{ formatReportDate(lastClosedPeriod.endDate, 'UTC') }} · {{ selectedUnitLabel }}
+            </p>
+          </template>
+          <p v-else-if="periodsError" role="alert" class="mt-1 text-sm text-rose-700 dark:text-rose-300">
+            {{ periodsError }}
+            <button type="button" class="font-medium underline" @click="loadPeriods">Retry</button>
+          </p>
+          <p v-else class="mt-1 text-sm text-ink-soft">
+            {{ unitId ? 'No closed period yet for the selected OU.' : 'Select an OU to see its last closed period.' }}
+          </p>
+        </div>
+        <Badge
+          v-if="lastClosedPeriod"
+          :tone="lastClosedPeriod.status === 'locked' ? 'gray' : 'amber'"
+          dot
+          size="sm"
+        >
+          {{ lastClosedPeriod.status }}
+        </Badge>
+      </section>
+
+      <div class="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <FormField label="Report Type" required>
+          <select
+            :value="selection.typeId"
+            aria-label="Report Type"
+            class="report-input"
+            @change="onTypeChange"
+          >
+            <option v-for="type in REPORT_STRUCTURE" :key="type.id" :value="type.id">
+              {{ type.label }}
+            </option>
+          </select>
+        </FormField>
+        <FormField label="Report Options" required>
+          <select
+            :value="selection.optionId"
+            aria-label="Report Options"
+            class="report-input"
+            @change="onOptionChange"
+          >
+            <option v-for="option in activeType.options" :key="option.id" :value="option.id">
+              {{ option.label }}
+            </option>
+          </select>
+        </FormField>
+        <FormField
+          label="Sub-type"
+          :hint="activeOption.subtypes.length ? `${activeOption.label} sub-type` : `None — ${activeOption.label} has no sub-types`"
+        >
+          <select
+            :value="selection.subtype"
+            aria-label="Sub-type"
+            :disabled="!activeOption.subtypes.length"
+            class="report-input"
+            @change="onSubtypeChange"
+          >
+            <option v-if="!activeOption.subtypes.length" value="">None</option>
+            <option v-for="subtype in activeOption.subtypes" :key="subtype" :value="subtype">
+              {{ subtype }}
+            </option>
+          </select>
+        </FormField>
+      </div>
+      <p class="mt-3 text-xs text-ink-faint">{{ activeOption.description }}</p>
+    </BaseCard>
 
     <p v-if="error" role="alert" class="report-alert border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
       <AppIcon name="exclamation-triangle" :size="18" /> {{ error }}
@@ -378,103 +438,8 @@ onBeforeUnmount(() => {
       </span>
     </p>
 
-    <!-- 1. Report Type -->
-    <BaseCard title="1 · Report Type" icon="document-text" subtitle="Select a report type.">
-      <fieldset>
-        <legend class="sr-only">Report type</legend>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <label
-            v-for="type in REPORT_STRUCTURE"
-            :key="type.id"
-            class="option-card"
-            :class="{ 'option-card-active': selection.typeId === type.id }"
-          >
-            <input
-              type="radio"
-              name="report-type"
-              :value="type.id"
-              :checked="selection.typeId === type.id"
-              class="mt-0.5 h-4 w-4 shrink-0 accent-brand-700"
-              @change="selectType(type.id)"
-            />
-            <span class="min-w-0">
-              <span class="block text-sm font-semibold text-ink">{{ type.label }}</span>
-              <span class="mt-0.5 block text-xs text-ink-faint">{{ type.description }}</span>
-            </span>
-          </label>
-        </div>
-      </fieldset>
-    </BaseCard>
-
-    <!-- 2. Report Options -->
-    <BaseCard title="2 · Report Options" icon="cog-6-tooth" :subtitle="`${activeType.label} reports — select a report option.`">
-      <fieldset>
-        <legend class="sr-only">Report options for {{ activeType.label }}</legend>
-        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <label
-            v-for="option in activeType.options"
-            :key="option.id"
-            class="option-card"
-            :class="{ 'option-card-active': selection.optionId === option.id }"
-          >
-            <input
-              type="radio"
-              name="report-option"
-              :value="option.id"
-              :checked="selection.optionId === option.id"
-              class="mt-0.5 h-4 w-4 shrink-0 accent-brand-700"
-              @change="selectOption(option.id)"
-            />
-            <span class="min-w-0">
-              <span class="block text-sm font-semibold text-ink">{{ option.label }}</span>
-              <span class="mt-0.5 block text-xs text-ink-faint">{{ option.description }}</span>
-            </span>
-          </label>
-        </div>
-      </fieldset>
-    </BaseCard>
-
-    <!-- 3. Sub-type (if any) -->
-    <BaseCard
-      title="3 · Sub-type"
-      icon="list-bullet"
-      :subtitle="activeOption.subtypes.length ? `${activeOption.label} sub-type` : `${activeOption.label} has no sub-types`"
-    >
-      <fieldset v-if="activeOption.subtypes.length">
-        <legend class="sr-only">Sub-type for {{ activeOption.label }}</legend>
-        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <label
-            v-for="subtype in activeOption.subtypes"
-            :key="subtype"
-            class="option-card"
-            :class="{ 'option-card-active': selection.subtype === subtype }"
-          >
-            <input
-              type="radio"
-              name="report-subtype"
-              :value="subtype"
-              :checked="selection.subtype === subtype"
-              class="mt-0.5 h-4 w-4 shrink-0 accent-brand-700"
-              @change="selectSubtype(subtype)"
-            />
-            <span class="min-w-0">
-              <span class="block text-sm font-semibold text-ink">Sub-type {{ subtype }}</span>
-              <span class="mt-0.5 block text-xs text-ink-faint">{{ activeOption.label }} {{ subtype }}</span>
-            </span>
-          </label>
-        </div>
-      </fieldset>
-      <div
-        v-else
-        class="flex items-center gap-3 rounded-lg border border-dashed border-line bg-canvas/50 px-4 py-5 text-sm text-ink-faint"
-      >
-        <AppIcon name="information-circle" :size="18" class="shrink-0" />
-        <p><span class="font-semibold text-ink-soft">None</span> — {{ activeOption.label }} has no sub-types.</p>
-      </div>
-    </BaseCard>
-
-    <!-- 4. Report Params -->
-    <BaseCard title="4 · Report Params" icon="funnel" :subtitle="`Parameters for ${activeOption.label}.`">
+    <!-- 2. Report Params -->
+    <BaseCard title="2 · Report Params" icon="funnel" :subtitle="`Parameters for ${activeOption.label}.`">
       <form @submit.prevent="generate">
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <!-- OU (shared by all report options) -->
@@ -771,11 +736,5 @@ onBeforeUnmount(() => {
 }
 .param-label {
   @apply block text-xs font-semibold leading-[18px] text-ink-soft;
-}
-.option-card {
-  @apply flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface px-4 py-4 transition hover:border-primary/50 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30;
-}
-.option-card-active {
-  @apply border-primary bg-primary-soft/40 ring-2 ring-primary/30;
 }
 </style>
