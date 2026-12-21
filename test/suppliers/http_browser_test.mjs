@@ -68,7 +68,7 @@ try{
  r=await call('/api/shared/suppliers','POST',{},cookie,'https://attacker.example');check(r.response.status===403,'cross-origin supplier write rejected')
  r=await call('/api/shared/suppliers/not-a-uuid','GET',undefined,cookie);check(r.response.status===400,'proxy rejects invalid record IDs')
  r=await call('/api/shared/suppliers','GET',undefined,cookie);check(r.response.status===200&&r.response.headers.get('cache-control')==='no-store','authenticated list is not cached')
- schemaMissing=true;r=await call('/api/shared/suppliers','GET',undefined,cookie);check(r.response.status===503&&r.body.statusMessage.includes('023_drop_customer_supplier_rates.sql')&&!JSON.stringify(r.body).includes('PRIVATE'),'missing migration returns actionable sanitized message');schemaMissing=false
+ schemaMissing=true;r=await call('/api/shared/suppliers','GET',undefined,cookie);check(r.response.status===503&&r.body.statusMessage.includes('052_shared_config_units.sql')&&!JSON.stringify(r.body).includes('PRIVATE'),'missing migration returns actionable sanitized message');schemaMissing=false
  const require=createRequire((process.env.SUPPLIERS_BROWSER_DEPS||'/tmp/supplier-tools')+'/package.json'),{chromium}=require('playwright-core'),binary=require('@sparticuz/chromium').default||require('@sparticuz/chromium')
  const browser=await chromium.launch({args:binary.args.filter(arg=>arg!=='--single-process'),executablePath:await binary.executablePath(),headless:true})
  try{
