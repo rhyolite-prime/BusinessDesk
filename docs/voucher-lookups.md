@@ -38,7 +38,7 @@ All three voucher forms reuse Journal Entry's `AccountControlPicker` for their
 payee (**Supplier / payee**, **Employee / payee** or **Customer**), **Bank / cash
 G/L**, each allocation G/L and each **Organizational unit**. The allocation is
 called **Debit G/L** on payments and **Credit G/L** on customer receipts. The
-supplier form also uses it for **Income withholding credit account** and **VAT
+supplier form also uses it for **Withholding Tax credit account** and **VAT
 withholding credit account**; other tax and retention controls are unchanged.
 Search matches payee names and supplier/customer numbers or employee identifiers,
 GL number/name, and organization hierarchy. Keyboard navigation, Enter selection,

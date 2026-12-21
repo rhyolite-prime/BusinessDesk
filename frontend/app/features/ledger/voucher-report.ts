@@ -227,7 +227,7 @@ export function voucherReport(voucher: LedgerVoucher, companyInfo: string | Vouc
   ]
   if (voucher.multiCurrency) details.push(['Foreign currency / rate', `${voucher.currencyCode} / ${voucher.exchangeRate}`])
   const taxLabel = (label: string, key: keyof NonNullable<LedgerVoucher['taxes']>) => voucher.taxes?.[key]?.enabled ? `${label} (${voucher.taxes[key].rate}%)` : label
-  const totals: [string, string][] = [['Total invoice amount', summary.gross], [taxLabel('NHIL', 'nhil'), summary.nhil], [taxLabel('GETFund levy', 'getfund'), summary.getfund], [taxLabel('VAT', 'vat'), summary.vat], [taxLabel('CST', 'cst'), summary.cst], [taxLabel('COVID levy', 'covid'), summary.covid], [taxLabel('Income withheld', 'incomeWithholding'), summary.incomeWithholding], [taxLabel('VAT withheld', 'vatWithholding'), summary.vatWithholding], ['Retention', summary.retained], [receipt ? 'Net received' : 'Net amount paid', summary.net]]
+  const totals: [string, string][] = [['Total invoice amount', summary.gross], [taxLabel('NHIL', 'nhil'), summary.nhil], [taxLabel('GETFund levy', 'getfund'), summary.getfund], [taxLabel('VAT', 'vat'), summary.vat], [taxLabel('CST', 'cst'), summary.cst], [taxLabel('COVID levy', 'covid'), summary.covid], [taxLabel('Withholding Tax', 'incomeWithholding'), summary.incomeWithholding], [taxLabel('VAT withheld', 'vatWithholding'), summary.vatWithholding], ['Retention', summary.retained], [receipt ? 'Net received' : 'Net amount paid', summary.net]]
   totals.forEach(([label, value], index) => {
     const detail = details[index]
     rows.push({ cells: [cell(detail ? `${detail[0]}: ${detail[1]}` : '', 4), cell(label, 2, index === totals.length - 1), cell(amount(value), 1, index === totals.length - 1, 'right')] })
