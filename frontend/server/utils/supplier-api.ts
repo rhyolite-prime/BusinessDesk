@@ -116,7 +116,7 @@ export async function supplierRequest(
           : code === 'supplier_numbering'
           ? 'Check the tenant System numbers entry supplier-account-id: exactly one live entry is required, with a valid format, an available next number and an account number no longer than 80 characters.'
           : code === 'schema_not_ready'
-          ? 'Apply migrations through 023_drop_customer_supplier_rates.sql to enable supplier configuration.'
+          ? 'Apply migrations through 052_shared_config_units.sql to enable supplier configuration.'
           : messages[status] || 'Supplier service unavailable. Please retry.',
     })
   }
