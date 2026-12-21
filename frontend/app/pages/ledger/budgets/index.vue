@@ -233,6 +233,19 @@ function allocate() {
     line[allocationTarget.value] = amounts[i];
   });
 }
+function copyBudgetToRevised() {
+  saveError.value = "";
+  copyError.value = "";
+  copyNotice.value = "";
+  if (!lines.value.length) {
+    copyError.value = "Choose a valid begin and end month first.";
+    return;
+  }
+  lines.value.forEach((line) => {
+    line.revisedAmount = line.budgetAmount;
+  });
+  copyNotice.value = `Copied budget amounts to revised amounts for ${lines.value.length} period${lines.value.length === 1 ? "" : "s"}.`;
+}
 function copyPriorYear() {
   copyError.value = "";
   copyNotice.value = "";
@@ -778,7 +791,16 @@ onUnmounted(() => {
               <section
                 class="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-700"
               >
-                <h3 class="text-xs font-semibold">Allocate amounts</h3>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-xs font-semibold">Allocate amounts</h3>
+                  <button
+                    type="button"
+                    class="text-xs font-semibold text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400"
+                    @click="copyBudgetToRevised"
+                  >
+                    Copy budget → revised
+                  </button>
+                </div>
                 <div class="flex flex-wrap items-end gap-3">
                   <label class="text-xs"
                     >Allocation amount<input
@@ -820,7 +842,16 @@ onUnmounted(() => {
                     Apply prior year
                   </button>
                 </div>
-                 
+                <p v-if="copyError" role="alert" class="text-xs text-rose-600">
+                  {{ copyError }}
+                </p>
+                <p
+                  v-else-if="copyNotice"
+                  role="status"
+                  class="text-xs text-slate-500 dark:text-slate-400"
+                >
+                  {{ copyNotice }}
+                </p>
               </section>
               <p v-if="!periodRows.length" class="text-xs text-rose-600">
                 Choose a valid range of 1–60 months.
