@@ -2,6 +2,8 @@
 #include "JournalService.h"
 #include "BatchNumberFormat.h"
 #include "VoucherMath.h"
+#include "domain_services/shared/AccountingUnitGuard.h"
+#include "domain_services/shared/SystemNumberService.h"
 #include "utils/TransactionUtil.h"
 #include <chrono>
 #include <map>
@@ -678,6 +680,11 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       who.tenantId, unit);
   if (units.empty())
     co_return fail("not_found", "Active accounting unit not found.");
+  // Unit-level user permissions (Phase 4): mirror the cost-center rule — a
+  // restricted business only accepts postings from users on its allow-list.
+  if (!(co_await unit_guard::unitPermittedFor(db, who.tenantId, unit, who.userId)))
+    co_return fail("forbidden",
+                   "You do not have permission to post to this business.");
   const std::string base = units[0]["base_currency_id"].as<std::string>();
   if (op != "create" && op != "preview") {
     auto rows = co_await db->execSqlCoro(
@@ -870,37 +877,41 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       if (b["type"] == "supplier-payment") {
         auto settings = co_await db->execSqlCoro(
             "SELECT * FROM core_system_numbers WHERE tenant_id=$1 AND module_id=1 "
-            "AND lower(key)='gl-voucher-batch-id' AND is_deleted=false FOR UPDATE", who.tenantId);
+            "AND lower(key)='gl-voucher-batch-id' AND is_deleted=false", who.tenantId);
         if (settings.size() != 1)
           co_return fail("validation_error", "Configure the General Ledger system number gl-voucher-batch-id before creating supplier vouchers.");
-        const auto last = settings[0]["last_no"].as<int>();
-        if (last >= 2147483647)
-          co_return fail("validation_error", "The gl-voucher-batch-id sequence is exhausted.");
+        // Reserve from this business's own counter row (048).
+        int64_t reserved;
         try {
-          number = batchFormat(settings[0], static_cast<int64_t>(last) + 1);
+          reserved = co_await SystemNumberService::reserveUnitNumber(
+              db.get(), who.tenantId, unit, settings[0]["id"].as<std::string>(), who.userId);
+        } catch (const std::runtime_error &) {
+          co_return fail("validation_error", "The gl-voucher-batch-id sequence is exhausted.");
+        }
+        try {
+          number = batchFormat(settings[0], reserved);
         } catch (const std::invalid_argument &) {
           co_return fail("validation_error", "Check gl-voucher-batch-id numbering tokens, padding and maximum formatted length (40 bytes).");
         }
-        co_await db->execSqlCoro(
-            "UPDATE core_system_numbers SET last_no=last_no+1,last_modified_at=now(),last_modified_by_user_id=$2 WHERE id=$1",
-            settings[0]["id"].as<std::string>(), who.userId);
       } else if (b["type"] == "customer-receipt") {
         auto settings = co_await db->execSqlCoro(
             "SELECT * FROM core_system_numbers WHERE tenant_id=$1 AND module_id=1 "
-            "AND lower(key)='gl-receipt-voucher-id' AND is_deleted=false FOR UPDATE", who.tenantId);
+            "AND lower(key)='gl-receipt-voucher-id' AND is_deleted=false", who.tenantId);
         if (settings.size() != 1)
           co_return fail("validation_error", "Configure the General Ledger system number gl-receipt-voucher-id before creating customer receipt vouchers.");
-        const auto last = settings[0]["last_no"].as<int>();
-        if (last >= 2147483647)
-          co_return fail("validation_error", "The gl-receipt-voucher-id sequence is exhausted.");
+        // Reserve from this business's own counter row (048).
+        int64_t reserved;
         try {
-          number = batchFormat(settings[0], static_cast<int64_t>(last) + 1);
+          reserved = co_await SystemNumberService::reserveUnitNumber(
+              db.get(), who.tenantId, unit, settings[0]["id"].as<std::string>(), who.userId);
+        } catch (const std::runtime_error &) {
+          co_return fail("validation_error", "The gl-receipt-voucher-id sequence is exhausted.");
+        }
+        try {
+          number = batchFormat(settings[0], reserved);
         } catch (const std::invalid_argument &) {
           co_return fail("validation_error", "Check gl-receipt-voucher-id numbering tokens, padding and maximum formatted length (40 bytes).");
         }
-        co_await db->execSqlCoro(
-            "UPDATE core_system_numbers SET last_no=last_no+1,last_modified_at=now(),last_modified_by_user_id=$2 WHERE id=$1",
-            settings[0]["id"].as<std::string>(), who.userId);
         prepared.source["receiptNo"] = number;
         prepared.source["receiptNumber"] = number;
       } else {

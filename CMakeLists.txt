@@ -41,10 +41,12 @@ add_executable(${PROJECT_NAME} main.${DEFAULT_SOURCE_EXTENSION}
         domain_services/shared/SupplierService.cc
         domain_services/shared/BankService.cc
         domain_services/shared/CurrencyService.cc
+        domain_services/shared/AccountingUnitGuard.cc
         domain_services/gl/AccountDetailService.cc
         domain_services/gl/AccountControlService.cc
         domain_services/gl/AccountHeadService.cc
         domain_services/gl/AccountingUnitService.cc
+        domain_services/gl/BusinessProvisioningService.cc
         domain_services/hr/HrService.h
         domain_services/hr/HrService.cc
         domain_services/hr/HrWorkflowService.cc

@@ -39,6 +39,7 @@ const dmActions: Record<string, Set<string>> = {
   'custom-identifiers': new Set(['generate']),
   'legal-holds': new Set(['apply', 'release']),
   audit: new Set(['verify']),
+  ai: new Set(['classify', 'rag']),
 }
 
 export type DmProxyMode =

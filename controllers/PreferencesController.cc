@@ -18,6 +18,7 @@ drogon::Task<drogon::HttpResponsePtr> handle(drogon::HttpRequestPtr req,
       : (code == "unauthorized" || code == "reauthentication_failed")
           ? drogon::k401Unauthorized
       : code == "forbidden"    ? drogon::k403Forbidden
+      : code == "not_found"    ? drogon::k404NotFound
       : code == "conflict"     ? drogon::k409Conflict
       : code == "rate_limited" ? drogon::k429TooManyRequests
                                : drogon::k503ServiceUnavailable);
@@ -34,4 +35,6 @@ PREF_HANDLER(save, "save")
 PREF_HANDLER(preview, "preview")
 PREF_HANDLER(reset, "reset")
 PREF_HANDLER(history, "history")
+PREF_HANDLER(unitPreview, "unit-preview")
+PREF_HANDLER(unitReset, "unit-reset")
 #undef PREF_HANDLER

@@ -5,6 +5,7 @@ import {
 } from '../employees/voucher-options'
 import type { BankAccount } from './bank-account-types'
 import type { SupplierRecord } from './supplier-fields'
+import { isBusinessAllowed } from './unit-permissions'
 export interface VoucherAccount {
   id: string
   accountNumber: string
@@ -30,6 +31,7 @@ interface Unit {
   code: string
   isActive: boolean
   baseCurrencyId: string
+  allowedUserIds?: string[]
 }
 interface Currency {
   id: string
@@ -62,6 +64,9 @@ export function useVoucherLookups(
     error = ref('')
   let generation = 0
   const identity = () => `${user.value?.accountId}:${user.value?.username}`
+  const currentUserId = computed(
+    () => user.value?.id || user.value?.userId || user.value?.accountId || '',
+  )
   async function pages<T>(path: string, query: Record<string, string> = {}) {
     const data: T[] = []
     for (let pageNo = 1; pageNo <= 100; pageNo++) {
@@ -104,7 +109,9 @@ export function useVoucherLookups(
           : Promise.resolve([] as CustomerVoucherOption[]),
       ])
       if (current !== generation || who !== identity()) return
-      units.value = u.filter((x) => x.isActive)
+      units.value = u.filter(
+        (x) => x.isActive && isBusinessAllowed(x, currentUserId.value),
+      )
       currencies.value = c.filter((x) => x.isActive)
       suppliers.value = s.filter((x) => x.statusId !== 'inactive')
       centers.value = o.data

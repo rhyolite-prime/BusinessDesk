@@ -46,10 +46,12 @@ const columns = computed(() => columnsMap[route.params.key as string] ?? [])
 
 const moneyKeys = new Set(['expected', 'collected', 'debit', 'credit', 'balance', 'disbursed', 'outstanding', 'overdue', 'portfolio', 'deposits'])
 
+const typeLabels: Record<string, string> = { ASSET: 'Asset', LIABILITY: 'Liability', EQUITY: 'Equity', INCOME: 'Income', EXPENSE: 'Expense' }
+
 function cellVal(key: string, row: any) {
   if (moneyKeys.has(key)) return money(row[key])
   if (key === 'rate') return (row.rate * 100).toFixed(1) + '%'
-  if (key === 'type') return { ASSET: 'Asset', LIABILITY: 'Liability', EQUITY: 'Equity', INCOME: 'Income', EXPENSE: 'Expense' }[row.type] ?? row.type
+  if (key === 'type') return typeLabels[row.type] ?? row.type
   return row[key]
 }
 </script>

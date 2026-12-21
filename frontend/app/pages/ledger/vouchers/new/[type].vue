@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeft, Calculator, Check, ChevronDown, Plus, Save, Trash2 } from '@lucide/vue'
 import { isCostCenterAllowed } from '../../../../features/ledger/cost-center-permissions'
+import { isBusinessAllowed } from '../../../../features/ledger/unit-permissions'
 import { voucherRateDisplay, voucherRateInput } from '../../../../features/ledger/voucher-rate-input'
 import { employeeLineFlags } from '../../../../features/ledger/employee-line-flags'
 import { useVoucherLookups } from '../../../../features/ledger/useVoucherLookups'
@@ -769,6 +770,9 @@ function isValidDate(value: string) {
 
 const validationErrors = computed(() => {
   const errors: string[] = []
+  const activeUnit = units.value.find((u) => u.id === unitId.value)
+  if (unitId.value && (!activeUnit || !isBusinessAllowed(activeUnit, currentUserId.value)))
+    errors.push('You do not have permission to post to this business.')
   if (!['supplier-payment', 'employee-payment', 'customer-receipt'].includes(type.value))
     errors.push(
       'Unsupported voucher type.',
