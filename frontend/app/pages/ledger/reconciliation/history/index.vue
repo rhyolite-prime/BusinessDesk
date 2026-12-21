@@ -40,6 +40,13 @@ function modeLabel(item: ReconciliationHistoryItem) {
   return item.mode === 'excel-journal' ? 'Excel ↔ Journal' : 'Excel ↔ Excel'
 }
 
+function datasetNamesLabel(item: ReconciliationHistoryItem) {
+  const left = item.leftDatasetName?.trim()
+  const right = item.rightDatasetName?.trim()
+  if (!left && !right) return ''
+  return `A: ${left || 'Dataset A'} · B: ${right || 'Dataset B'}`
+}
+
 function differenceCount(item: ReconciliationHistoryItem) {
   return item.summary.leftOnly + item.summary.rightOnly + item.summary.ambiguous
 }
@@ -132,7 +139,7 @@ onMounted(async () => {
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
             <tr v-for="item in data.items" :key="item.id" class="align-middle hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
               <td class="px-5 py-4"><p class="text-xs font-semibold text-slate-800 dark:text-slate-100">{{ item.name }}</p><p class="mt-1 text-[9px] text-slate-400">Activity {{ item.id.slice(0, 8) }}</p></td>
-              <td class="px-4 py-4 text-[10px] text-slate-500 dark:text-slate-400">{{ modeLabel(item) }}</td>
+              <td class="px-4 py-4 text-[10px] text-slate-500 dark:text-slate-400"><p>{{ modeLabel(item) }}</p><p v-if="datasetNamesLabel(item)" class="mt-1 max-w-[220px] truncate text-[9px] text-slate-400" :title="datasetNamesLabel(item)">{{ datasetNamesLabel(item) }}</p></td>
               <td class="px-4 py-4 text-[10px] text-slate-500 dark:text-slate-400">{{ formatDate(item.createdAt) }}</td>
               <td class="px-4 py-4 text-xs font-semibold tnum text-emerald-700 dark:text-emerald-300">{{ item.summary.matched.toLocaleString() }}</td>
               <td class="px-4 py-4 text-xs font-semibold tnum text-slate-700 dark:text-slate-200">{{ differenceCount(item).toLocaleString() }}</td>
