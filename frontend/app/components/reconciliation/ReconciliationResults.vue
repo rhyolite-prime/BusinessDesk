@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { CheckCircle2, GitCompareArrows, Inbox, Link2, Save } from '@lucide/vue'
 import ReconciliationHistorySaveModal from './ReconciliationHistorySaveModal.vue'
-import type { ReconciliationRecordPayload, ReconciliationResult } from '../../features/reconciliation/types'
+import type { ReconciliationDifference, ReconciliationRecordPayload, ReconciliationResult } from '../../features/reconciliation/types'
 
 const props = withDefaults(defineProps<{
   result: ReconciliationResult
@@ -34,6 +34,19 @@ function differenceValues(record: ReconciliationRecordPayload | undefined) {
   if (!record) return []
   const { rowNumber: _rowNumber, ...values } = record
   return Object.entries(values).filter(([, value]) => value !== '').slice(0, 5)
+}
+
+function differenceBadge(type: ReconciliationDifference['type']) {
+  if (type === 'left_only') return `Only in ${leftDatasetLabel.value}`
+  if (type === 'right_only') return `Only in ${rightDatasetLabel.value}`
+  return 'Ambiguous'
+}
+
+// Engine reasons refer to the sources generically ("dataset B"); swap in the
+// preferred labels at render time so new and legacy snapshots read the same.
+function reasonText(reason: string) {
+  return reason.replace(/dataset ([AB])\b/g, (_match: string, side: string) =>
+    side === 'A' ? leftDatasetLabel.value : rightDatasetLabel.value)
 }
 
 function onSaved() {
@@ -93,10 +106,10 @@ function onSaved() {
           <thead class="bg-slate-50 dark:bg-slate-800/70"><tr><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Type</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400" :title="leftDatasetLabel">{{ leftDatasetLabel }}</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400" :title="rightDatasetLabel">{{ rightDatasetLabel }}</th><th class="px-4 py-2.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Why it needs attention</th></tr></thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
             <tr v-for="(difference, index) in result.differences" :key="index" class="align-top hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-              <td class="px-4 py-3"><span class="inline-flex rounded-full px-2 py-1 text-[9px] font-semibold" :class="difference.type === 'left_only' ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' : difference.type === 'right_only' ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'">{{ difference.type === 'left_only' ? 'Only in A' : difference.type === 'right_only' ? 'Only in B' : 'Ambiguous' }}</span></td>
+              <td class="px-4 py-3"><span class="inline-flex max-w-[220px] truncate rounded-full px-2 py-1 text-[9px] font-semibold" :title="differenceBadge(difference.type)" :class="difference.type === 'left_only' ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' : difference.type === 'right_only' ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'">{{ differenceBadge(difference.type) }}</span></td>
               <td class="max-w-[220px] px-4 py-3"><p class="truncate text-[10px] font-medium text-slate-700 dark:text-slate-200">{{ recordText(difference.left) }}</p><p v-if="difference.left" class="mt-1 truncate text-[9px] text-slate-400">{{ differenceValues(difference.left).map(([, value]) => value).join(' · ') }}</p></td>
               <td class="max-w-[220px] px-4 py-3"><p class="truncate text-[10px] font-medium text-slate-700 dark:text-slate-200">{{ recordText(difference.right) }}</p><p v-if="difference.right" class="mt-1 truncate text-[9px] text-slate-400">{{ differenceValues(difference.right).map(([, value]) => value).join(' · ') }}</p></td>
-              <td class="max-w-[280px] px-4 py-3 text-[10px] leading-4 text-slate-500 dark:text-slate-400">{{ difference.reason }}</td>
+              <td class="max-w-[280px] px-4 py-3 text-[10px] leading-4 text-slate-500 dark:text-slate-400">{{ reasonText(difference.reason) }}</td>
             </tr>
           </tbody>
         </table>
