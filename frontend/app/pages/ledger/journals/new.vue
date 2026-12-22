@@ -364,9 +364,9 @@ function base(l: JournalLine, side: 'debit' | 'credit') {
     ? null
     : convertLedgerAmount(value, rate)
 }
-// Fresh two-row entry: the second line mirrors the first line's balance in
-// local mode, converting through the local currency when rows are foreign
-// and use different currencies/rates.
+// Fresh two-row entry: whichever row the user has not typed by hand mirrors
+// the typed row's balance in local terms, converting through the local
+// currency when rows are foreign and use different currencies/rates.
 watchEffect(() => {
   freshBalanceNotice.value = ''
   if (
@@ -378,7 +378,25 @@ watchEffect(() => {
     return
   const first = lines.value[0]!,
     second = lines.value[1]!
-  if (manualAmounts.has(toRaw(second))) return
+  if (manualAmounts.has(toRaw(second))) {
+    // The typed second row drives the first row's local equivalent, so a
+    // foreign account on row 2 only needs its foreign amount entered once.
+    // A hand-typed amount on the first row always wins.
+    if (manualAmounts.has(toRaw(first))) return
+    const deficit = journalDeficit([second])
+    const suggested =
+      deficit === null
+        ? null
+        : journalBalancingAmounts(deficit, first.exchangeRate)
+    first.debit = suggested?.debit || '0'
+    first.credit = suggested?.credit || '0'
+    freshBalanceNotice.value = !suggested
+      ? 'First-line equivalent is waiting for valid amounts and exchange rates. No rate is assumed.'
+      : !suggested.exact
+        ? 'The first-line equivalent leaves an FX rounding remainder. Review local totals before posting.'
+        : 'First line set to the local equivalent of the second line’s balance. Editing its amount stops automatic suggestions.'
+    return
+  }
   const deficit = journalDeficit([first])
   const suggested =
     deficit === null
