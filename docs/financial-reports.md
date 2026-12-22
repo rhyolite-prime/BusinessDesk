@@ -90,6 +90,7 @@ for the snapshot query to work.
 | Year-to-Date Income Statement | From is replaced by Company Profile's fiscal-year start. |
 | Common-Size Income Statement | Income/expense amounts as a percentage of total revenue; N/A if revenue is zero. |
 
+Chart of Accounts renders the screenshot-style chart: company header, `Account No.` / `Account Name` / `Currency` columns, and nested headings derived from real data — account type → account-head ancestry (via each control's group, following head parents) → control ancestry (following `parentAccountHeaderId`), expanding `/` name segments, merging shared full-path segments once, and suppressing repeated heading prefixes. The page fetches heads through the existing `/api/ledger/account-heads` BFF alongside accounts and controls, scoped to the globally selected accounting unit.
 Chart of Accounts retains its original account/control hierarchy and type, status
 and search filters. It loads all pages of setup accounts and controls, rather
 than posted transactions. Legacy unimplemented Voucher, Imprest, Reconciliation,

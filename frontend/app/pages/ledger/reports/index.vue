@@ -372,9 +372,15 @@ async function generate() {
     notice.value = ''
     const unit = unitId.value
     try {
-      const [accounts, controls, currencies, unitData, company] = await Promise.all([
+      const [accounts, controls, heads, currencies, unitData, company] = await Promise.all([
         allPages<AccountDetail>('accounts', unit, current, () => current === generation),
         allPages<LedgerAccountControl>('account-controls', unit, current, () => current === generation),
+        allPages<{ id: string; name: string; parentId?: string | null }>(
+          'account-heads',
+          unit,
+          current,
+          () => current === generation,
+        ),
         request<{ id: string; name: string; code: string }[]>('/api/ledger/accounting-unit-currencies'),
         request<{ name: string; baseCurrencyId: string; timeZone: string }>(
           `/api/ledger/accounting-units/${unit}`,
@@ -390,6 +396,7 @@ async function generate() {
       report.value = chartOfAccountsReport({
         accounts,
         controls,
+        heads,
         currencies,
         companyName: company?.companyName || '',
         unitName: unitData.name,

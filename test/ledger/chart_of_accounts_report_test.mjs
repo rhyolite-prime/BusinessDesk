@@ -63,3 +63,54 @@ const withUnknown=build({...enumInput,accounts:[{...enumRecords[0],id:'unknown',
 assert.equal(withUnknown.sections.at(-1).path[0],'Unknown')
 assert.deepEqual(build({...enumInput,type:'2'}).sections.map(section=>section.path[0]),['Equity'])
 console.log('5 standard account-type precedence checks passed')
+
+// Screenshot hierarchy: account-head ancestry + parent-control ancestry
+// (flat control names linked by parentAccountHeaderId) nest like
+// Asset / Non Current Assets / accounts and Current Assets / Stocks.
+const shotHeads=[{id:'nca',name:'Non Current Assets',parentId:null},{id:'ca',name:'Current Assets',parentId:null},{id:'stocks',name:'Stocks',parentId:'ca'}]
+const shotControls=[
+ {id:'land',accountHeaderName:'Freehold Land',accountGroupId:'nca',parentAccountHeaderId:null},
+ {id:'cons',accountHeaderName:'Consumable Stocks',accountGroupId:'stocks',parentAccountHeaderId:null},
+ {id:'cashparent',accountHeaderName:'Cash and Bank',accountGroupId:'ca',parentAccountHeaderId:null},
+ {id:'petty',accountHeaderName:'Petty Cash',accountGroupId:'ca',parentAccountHeaderId:'cashparent'},
+]
+const shotAccounts=[
+ {...input.accounts[0],id:'s1',accountHeaderId:'land',accountNumber:'100000',accountName:'Freehold Land'},
+ {...input.accounts[0],id:'s2',accountHeaderId:'cons',accountNumber:'104000',accountName:'Consumable Stocks'},
+ {...input.accounts[0],id:'s3',accountHeaderId:'petty',accountNumber:'104501',accountName:'Petty Cash'},
+]
+const shot=build({...input,heads:shotHeads,controls:shotControls,accounts:shotAccounts})
+assert.deepEqual(shot.sections.map(s=>s.path),[
+ ['Asset','Non Current Assets','Freehold Land'],
+ ['Asset','Current Assets','Stocks','Consumable Stocks'],
+ ['Asset','Current Assets','Cash and Bank','Petty Cash'],
+],'screenshot-style head/control ancestry hierarchy')
+assert.deepEqual(reportHierarchyRows(shot).filter(row=>row.kind==='heading').map(row=>`${row.depth}:${row.label}`),[
+ '0:Asset','1:Non Current Assets','2:Freehold Land','1:Current Assets','2:Stocks','3:Consumable Stocks','2:Cash and Bank','3:Petty Cash',
+],'nested headings rendered once at increasing depth')
+assert.equal(shot.sections[0].rows[0][2],'Ghana Cedi','currency name from base currency')
+assert.equal(shot.sections[0].rows[0][0],'100000')
+console.log('6 screenshot hierarchy checks passed')
+
+// Controls created through the setup form store the full head path in
+// accountHeaderName (e.g. "Assets / Current Assets / Cash and Bank").
+// Merging that with the head ancestry must not repeat the shared segments.
+const fullPathControls=[
+ ...shotControls,
+ {id:'fullStocks',accountHeaderName:'Current Assets / Stocks / Consumable Stocks',accountGroupId:'stocks',parentAccountHeaderId:null},
+ {id:'fullCash',accountHeaderName:'Assets / Current Assets / Cash and Bank',accountGroupId:'ca',parentAccountHeaderId:null},
+ {id:'fullPetty',accountHeaderName:'Assets / Current Assets / Cash and Bank / Petty Cash',accountGroupId:'ca',parentAccountHeaderId:'fullCash'},
+]
+const fullPathAccounts=[
+ ...shotAccounts,
+ {...shotAccounts[1],id:'s4',accountHeaderId:'fullStocks',accountNumber:'104001'},
+ {...shotAccounts[2],id:'s5',accountHeaderId:'fullCash',accountNumber:'104600',accountName:'Bank Account'},
+ {...shotAccounts[2],id:'s6',accountHeaderId:'fullPetty',accountNumber:'104601'},
+]
+const fullShot=build({...input,heads:shotHeads,controls:fullPathControls,accounts:fullPathAccounts})
+assert.ok(fullShot.sections.some(s=>JSON.stringify(s.path)===JSON.stringify(['Asset','Current Assets','Stocks','Consumable Stocks'])),'full head-path control name merges with head ancestry once')
+assert.ok(fullShot.sections.some(s=>JSON.stringify(s.path)===JSON.stringify(['Asset','Current Assets','Cash and Bank'])),'full-path parent control is not duplicated')
+assert.ok(fullShot.sections.some(s=>JSON.stringify(s.path)===JSON.stringify(['Asset','Current Assets','Cash and Bank','Petty Cash'])),'full-path child control extends its parent path once')
+assert.ok(fullShot.sections.every(s=>s.path.slice(1).every((part,index)=>part!==s.path[index]&&part!=='Assets')),'no repeated or root-alias segments in merged paths')
+assert.equal(fullShot.sections.flatMap(s=>s.rows).length,fullPathAccounts.length,'all full-path accounts retained')
+console.log('5 full-path control name checks passed')
