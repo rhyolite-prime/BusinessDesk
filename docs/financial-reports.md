@@ -24,7 +24,17 @@ and **Sub-type** (if the option has any) from dropdowns (with the last
 closed period for the selected OU displayed boldly on the same card), and
 below a divider line configures the **Report Params** for the selected
 option — changing a dropdown shows/hides those params — then Generate runs
-the report into the separate **Report Results** card below. The catalogue
+the report into the separate **Report Results** card below. Once the
+Report Results section is scrolled into view, a floating **Configure
+report** button appears; it opens a small modal containing the same
+report type/option/sub-type dropdowns and params, preselected with the
+current values. Editing the modal only changes a draft — Cancel discards
+it, while submitting commits the draft and regenerates. Selection and
+params are memory-only state: nothing about them is written to the page
+URL, and every Generate call POSTs the accounting unit, report type,
+option, sub-type and params as JSON to `/api/ledger/reports/generate`,
+which validates the whole payload against the catalogue before loading
+data. The catalogue
 is data-driven (`frontend/app/features/reports/report-structure.ts`):
 
 | Report Type | Report Options (sub-types) |
@@ -90,7 +100,7 @@ for the snapshot query to work.
 | Year-to-Date Income Statement | From is replaced by Company Profile's fiscal-year start. |
 | Common-Size Income Statement | Income/expense amounts as a percentage of total revenue; N/A if revenue is zero. |
 
-Chart of Accounts renders the screenshot-style chart: company header, `Account No.` / `Account Name` / `Currency` columns, and nested headings derived from real data — account type → account-head ancestry (via each control's group, following head parents) → control ancestry (following `parentAccountHeaderId`), expanding `/` name segments, merging shared full-path segments once, and suppressing repeated heading prefixes. The page fetches heads through the existing `/api/ledger/account-heads` BFF alongside accounts and controls, scoped to the globally selected accounting unit.
+Chart of Accounts renders the screenshot-style chart: company header, `Account No.` / `Account Name` / `Currency` columns, and nested headings derived from real data — account type → account-head ancestry (via each control's group, following head parents) → control ancestry (following `parentAccountHeaderId`), expanding `/` name segments, merging shared full-path segments once, and suppressing repeated heading prefixes. Generate POSTs the selection to `/api/ledger/reports/generate`, which loads heads, accounts and controls server-side, scoped to the globally selected accounting unit.
 Chart of Accounts retains its original account/control hierarchy and type, status
 and search filters. It loads all pages of setup accounts and controls, rather
 than posted transactions. Legacy unimplemented Voucher, Imprest, Reconciliation,
@@ -181,6 +191,7 @@ node test/reports/financial_reports_test.mjs
 node test/reports/report_timestamp_test.mjs
 node test/reports/export_test.mjs
 node test/ledger/chart_of_accounts_report_test.mjs
+node test/reports/report_generation_post_test.mjs
 node test/ledger/report_export_files_test.mjs
 node test/ledger/report_print_test.mjs
 ```

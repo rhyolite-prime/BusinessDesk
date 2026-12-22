@@ -1,0 +1,246 @@
+import type { AccountDetail } from '../ledger/account-detail-types'
+import type { LedgerAccountControl } from '../ledger/setup-data'
+import type { FinancialSnapshot } from './financial-reports'
+import type { ReportParamsState, TrialBalanceAccountScope } from './report-params'
+import {
+  findReportOption,
+  findReportType,
+  type ReportOptionDef,
+  type ReportTypeDef,
+} from './report-structure'
+
+/**
+ * The single POST contract between the reports page and
+ * `/api/ledger/reports/generate`. Report type, option, sub-type and every
+ * report parameter travel in the request body — never in the page URL.
+ */
+export interface ReportGenerationRequest {
+  accountingUnitId: string
+  reportTypeId: string
+  reportOptionId: string
+  reportSubtype: string
+  params: Record<string, string | boolean>
+}
+
+export interface ReportGenerationParams {
+  startDate?: string
+  endDate?: string
+  accountId?: string
+  costCenterId?: string
+  selectedPeriodId?: string
+  accountScope?: TrialBalanceAccountScope
+  revalue?: boolean
+  gl?: boolean
+  ar?: boolean
+  ap?: boolean
+  withoutTransactions?: boolean
+}
+
+export interface ValidatedReportGenerationRequest {
+  accountingUnitId: string
+  reportType: ReportTypeDef
+  reportOption: ReportOptionDef
+  reportSubtype: string
+  params: ReportGenerationParams
+}
+
+export interface ReportAccountHead {
+  id: string
+  name: string
+  parentId?: string | null
+}
+
+export type ReportGenerationResponse =
+  | {
+      implemented: true
+      kind: 'chart-of-accounts'
+      accounts: AccountDetail[]
+      controls: LedgerAccountControl[]
+      heads: ReportAccountHead[]
+      currencies: { id: string; name: string; code: string }[]
+      unit: { name: string; baseCurrencyId: string; timeZone: string }
+      companyName: string
+    }
+  | {
+      implemented: true
+      kind: 'standard-trial-balance'
+      snapshot: FinancialSnapshot
+      unitTimeZone: string
+    }
+  | {
+      implemented: false
+      reportTypeId: string
+      reportOptionId: string
+      reportSubtype: string
+    }
+
+export function buildReportGenerationRequest(input: {
+  accountingUnitId: string
+  selection: { typeId: string; optionId: string; subtype: string }
+  params: ReportParamsState
+}): ReportGenerationRequest {
+  const { selection, params } = input
+  const type = findReportType(selection.typeId)
+  const option = type ? findReportOption(type, selection.optionId) : undefined
+  let requestParams: Record<string, string | boolean> = {}
+  if (option) {
+    const common = { accountId: params.accountId, costCenterId: params.costCenterId }
+    switch (option.params) {
+      case 'none':
+        requestParams = {}
+        break
+      case 'trial-balance':
+        requestParams = {
+          startDate: params.startDate,
+          endDate: params.endDate,
+          ...common,
+          accountScope: params.trialBalanceAccountScope,
+          revalue: params.tbRevalue,
+          gl: params.tbGl,
+          ar: params.tbAr,
+          ap: params.tbAp,
+        }
+        break
+      case 'prior-period':
+        requestParams = {
+          selectedPeriodId: params.selectedPeriodId,
+          ...common,
+          withoutTransactions: params.priorWithoutTransactions,
+        }
+        break
+      case 'fx-revaluations':
+        requestParams = {
+          startDate: params.startDate,
+          endDate: params.endDate,
+          ...common,
+          gl: params.fxGl,
+          ar: params.fxAr,
+          ap: params.fxAp,
+        }
+        break
+      case 'balance-sheet':
+      case 'comparative-balance-sheet':
+        requestParams = { endDate: params.endDate, ...common }
+        break
+      case 'balance-sheet-prior-period':
+        requestParams = {
+          selectedPeriodId: params.selectedPeriodId,
+          ...common,
+          withoutTransactions: params.bsPriorWithoutTransactions,
+        }
+        break
+    }
+  }
+  return {
+    accountingUnitId: input.accountingUnitId,
+    reportTypeId: selection.typeId,
+    reportOptionId: selection.optionId,
+    reportSubtype: selection.subtype,
+    params: requestParams,
+  }
+}
+
+const uuidPattern = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
+const datePattern = /^\d{4}-\d{2}-\d{2}$/
+const accountScopes: TrialBalanceAccountScope[] = ['all', 'without-transactions', 'with-transactions']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function assertAllowedKeys(record: Record<string, unknown>, allowed: readonly string[], label: string) {
+  const unknown = Object.keys(record).filter((key) => !allowed.includes(key))
+  if (unknown.length) throw new Error(`Unknown ${label}: ${unknown.join(', ')}.`)
+}
+
+function optionalId(value: unknown, label: string, allowUnassigned = false): string {
+  if (value === undefined || value === null || value === '') return ''
+  if (typeof value !== 'string' || !(uuidPattern.test(value) || (allowUnassigned && value === 'unassigned')))
+    throw new Error(`Select a valid ${label}.`)
+  return value
+}
+
+function requiredDate(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !datePattern.test(value)) throw new Error(`Select a valid ${label}.`)
+  const parsed = new Date(`${value}T00:00:00Z`)
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value)
+    throw new Error(`Select a valid ${label}.`)
+  return value
+}
+
+function optionalBoolean(value: unknown, label: string): boolean {
+  if (value === undefined) return false
+  if (typeof value !== 'boolean') throw new Error(`${label} must be true or false.`)
+  return value
+}
+
+export function validateReportGenerationRequest(value: unknown): ValidatedReportGenerationRequest {
+  if (!isRecord(value)) throw new Error('Report request must be an object.')
+  assertAllowedKeys(value, ['accountingUnitId', 'reportTypeId', 'reportOptionId', 'reportSubtype', 'params'], 'report request field')
+  if (typeof value.accountingUnitId !== 'string' || !uuidPattern.test(value.accountingUnitId))
+    throw new Error('Select an accounting unit.')
+  if (typeof value.reportTypeId !== 'string' || typeof value.reportOptionId !== 'string')
+    throw new Error('Select a report type and report option.')
+  const reportType = findReportType(value.reportTypeId)
+  if (!reportType) throw new Error('Unknown report type.')
+  const reportOption = findReportOption(reportType, value.reportOptionId)
+  if (!reportOption) throw new Error('Unknown report option for the selected report type.')
+  const subtype = value.reportSubtype === undefined ? '' : value.reportSubtype
+  if (typeof subtype !== 'string' || (reportOption.subtypes.length ? !reportOption.subtypes.includes(subtype) : subtype !== ''))
+    throw new Error('Select a valid sub-type for the selected report option.')
+  const rawParams = value.params === undefined ? {} : value.params
+  if (!isRecord(rawParams)) throw new Error('Report params must be an object.')
+
+  const params: ReportGenerationParams = {}
+  if (reportOption.params === 'none') {
+    assertAllowedKeys(rawParams, [], 'report parameter')
+    return { accountingUnitId: value.accountingUnitId, reportType, reportOption, reportSubtype: subtype, params }
+  }
+
+  params.accountId = optionalId(rawParams.accountId, 'account')
+  params.costCenterId = optionalId(rawParams.costCenterId, 'cost center', true)
+
+  switch (reportOption.params) {
+    case 'trial-balance': {
+      assertAllowedKeys(rawParams, ['startDate', 'endDate', 'accountId', 'costCenterId', 'accountScope', 'revalue', 'gl', 'ar', 'ap'], 'report parameter')
+      params.startDate = requiredDate(rawParams.startDate, 'start date')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
+      const scope = rawParams.accountScope === undefined ? 'all' : rawParams.accountScope
+      if (typeof scope !== 'string' || !accountScopes.includes(scope as TrialBalanceAccountScope))
+        throw new Error('Select a valid accounts scope.')
+      params.accountScope = scope as TrialBalanceAccountScope
+      params.revalue = optionalBoolean(rawParams.revalue, 'Revalue')
+      params.gl = optionalBoolean(rawParams.gl, 'G/L')
+      params.ar = optionalBoolean(rawParams.ar, 'A/R')
+      params.ap = optionalBoolean(rawParams.ap, 'AP')
+      break
+    }
+    case 'prior-period':
+    case 'balance-sheet-prior-period': {
+      assertAllowedKeys(rawParams, ['selectedPeriodId', 'accountId', 'costCenterId', 'withoutTransactions'], 'report parameter')
+      if (typeof rawParams.selectedPeriodId !== 'string' || !uuidPattern.test(rawParams.selectedPeriodId))
+        throw new Error('Select an accounting period.')
+      params.selectedPeriodId = rawParams.selectedPeriodId
+      params.withoutTransactions = optionalBoolean(rawParams.withoutTransactions, 'Accounts without transactions')
+      break
+    }
+    case 'fx-revaluations': {
+      assertAllowedKeys(rawParams, ['startDate', 'endDate', 'accountId', 'costCenterId', 'gl', 'ar', 'ap'], 'report parameter')
+      params.startDate = requiredDate(rawParams.startDate, 'start date')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
+      params.gl = optionalBoolean(rawParams.gl, 'G/L')
+      params.ar = optionalBoolean(rawParams.ar, 'A/R')
+      params.ap = optionalBoolean(rawParams.ap, 'AP')
+      break
+    }
+    case 'balance-sheet':
+    case 'comparative-balance-sheet': {
+      assertAllowedKeys(rawParams, ['endDate', 'accountId', 'costCenterId'], 'report parameter')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      break
+    }
+  }
+  return { accountingUnitId: value.accountingUnitId, reportType, reportOption, reportSubtype: subtype, params }
+}
