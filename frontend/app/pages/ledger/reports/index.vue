@@ -2,6 +2,8 @@
 import type { AccountDetail } from '../../../features/ledger/account-detail-types'
 import { formatReportDate, formatReportTimestamp } from '../../../features/reports/report-timestamp'
 import { buildStandardTrialBalance } from '../../../features/reports/standard-trial-balance'
+import { chartOfAccountsReport } from '../../../features/reports/chart-of-accounts'
+import type { LedgerAccountControl } from '../../../features/ledger/setup-data'
 import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import type { FinancialSnapshot } from '../../../features/reports/financial-reports'
 import type { EmbeddedReport } from '../../../features/reports/report-types'
@@ -314,6 +316,9 @@ let generation = 0
 const isStandardTrialBalance = computed(
   () => selection.typeId === 'trial-balance' && selection.optionId === 'trial-balance',
 )
+const isChartOfAccounts = computed(
+  () => selection.typeId === 'chart-of-accounts' && selection.optionId === 'chart-of-accounts',
+)
 watch(
   [
     selection,
@@ -354,6 +359,49 @@ async function generate() {
     reportWarnings.value = []
     reportError.value = 'Select an accounting unit first — reports follow the globally selected accounting unit.'
     notice.value = ''
+    return
+  }
+  if (isChartOfAccounts.value) {
+    // Chart of Accounts has no sub-types or params: list the full chart for
+    // the globally selected accounting unit.
+    const current = ++generation
+    generating.value = true
+    report.value = null
+    reportWarnings.value = []
+    reportError.value = ''
+    notice.value = ''
+    const unit = unitId.value
+    try {
+      const [accounts, controls, currencies, unitData, company] = await Promise.all([
+        allPages<AccountDetail>('accounts', unit, current, () => current === generation),
+        allPages<LedgerAccountControl>('account-controls', unit, current, () => current === generation),
+        request<{ id: string; name: string; code: string }[]>('/api/ledger/accounting-unit-currencies'),
+        request<{ name: string; baseCurrencyId: string; timeZone: string }>(
+          `/api/ledger/accounting-units/${unit}`,
+        ),
+        request<{ companyName: string }>('/api/shared/company-profile').catch((e: any) => {
+          if (e?.statusCode === 404 || e?.status === 404) return null
+          throw e
+        }),
+      ])
+      if (current !== generation) return
+      if (!company?.companyName)
+        reportWarnings.value = ['Company profile is not configured. The report header will indicate this.']
+      report.value = chartOfAccountsReport({
+        accounts,
+        controls,
+        currencies,
+        companyName: company?.companyName || '',
+        unitName: unitData.name,
+        baseCurrencyId: unitData.baseCurrencyId,
+        generatedAt: formatReportTimestamp(new Date(), unitData.timeZone),
+      })
+    } catch (e: any) {
+      if (current === generation)
+        reportError.value = e?.data?.statusMessage || e?.message || 'Unable to generate the chart of accounts.'
+    } finally {
+      if (current === generation) generating.value = false
+    }
     return
   }
   if (!isStandardTrialBalance.value) {
@@ -558,6 +606,7 @@ onBeforeUnmount(() => {
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <!-- OU = cost center (shared by all report options), as on the journal entry form -->
           <AccountControlPicker
+            v-if="activeOption.params !== 'none'"
             show-label
             v-model="costCenterId"
             kind="cost-centers"
@@ -567,8 +616,16 @@ onBeforeUnmount(() => {
             :disabled="directoryLoading || !unitId"
           />
 
+          <!-- Chart of Accounts: no parameters -->
+          <template v-if="activeOption.params === 'none'">
+            <p class="flex items-center gap-2 text-sm text-ink-faint sm:col-span-2 xl:col-span-3">
+              <AppIcon name="information-circle" :size="18" class="shrink-0" />
+              Chart of Accounts has no report parameters — it lists every account in the selected accounting unit.
+            </p>
+          </template>
+
           <!-- Trial Balance option -->
-          <template v-if="activeOption.params === 'trial-balance'">
+          <template v-else-if="activeOption.params === 'trial-balance'">
             <FormField label="Start date">
               <input
                 v-model="startDate"

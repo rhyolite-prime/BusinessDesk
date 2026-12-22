@@ -29,6 +29,7 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 
 | Report Type | Report Options (sub-types) |
 |---|---|
+| Chart of Accounts | Chart of Accounts (no sub-types, no parameters) |
 | Trial Balance | Standard Trial Balance (I, II, III) · Prior Period (none) · Fx Revaluations (I, II) |
 | Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
 
@@ -47,8 +48,10 @@ approved-only, voided or unposted entries.
 The sidebar links to All Reports, not individual report pages. Old
 financial/chart URLs redirect here.
 
-> Generation is implemented for **Standard Trial Balance** sub-types I/II/III
-> from the legacy samples in `report-templates/` (type-2.pdf → I,
+> Generation is implemented for **Chart of Accounts** (full chart listing
+> for the selected accounting unit; no sub-types or parameters) and
+> **Standard Trial Balance** sub-types I/II/III from the legacy samples in
+> `report-templates/` (type-2.pdf → I,
 > type-1.pdf → II, type-3.pdf → III; see
 > `frontend/app/features/reports/standard-trial-balance.ts`). Other report
 > options remain UI-only pending their functionality details. Balance

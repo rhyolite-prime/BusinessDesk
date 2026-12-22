@@ -8,6 +8,7 @@
  * structure declares. Params are rendered per `params` key on the page.
  */
 export type ReportParamsKey =
+  | 'none'
   | 'trial-balance'
   | 'prior-period'
   | 'fx-revaluations'
@@ -32,6 +33,20 @@ export interface ReportTypeDef {
 }
 
 export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
+  {
+    id: 'chart-of-accounts',
+    label: 'Chart of Accounts',
+    description: 'Chart of accounts reports.',
+    options: [
+      {
+        id: 'chart-of-accounts',
+        label: 'Chart of Accounts',
+        description: 'List of accounts in the chart of accounts.',
+        subtypes: [],
+        params: 'none',
+      },
+    ],
+  },
   {
     id: 'trial-balance',
     label: 'Trial Balance',
