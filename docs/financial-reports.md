@@ -36,6 +36,14 @@ Params are per report option (OU — the cost-center searchable dropdown, as
 on the journal entry form — account number, plus dates/accounting period
 and include checkboxes as specified for the option). The accounting unit
 itself comes from the shared ledger unit selection.
+All reports are accounting-unit aware: every fetch (accounts, cost
+centers, accounting periods, posted snapshot) follows the globally
+selected accounting unit from the shared ledger selection, and the
+backend re-validates tenant + active unit server-side. Report amounts
+are based solely on posted ledger transactions — posted journal batches
+including voucher, imprest and petty-cash postings — never drafts,
+approved-only, voided or unposted entries.
+
 The sidebar links to All Reports, not individual report pages. Old
 financial/chart URLs redirect here.
 

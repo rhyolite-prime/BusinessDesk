@@ -25,6 +25,9 @@ useHead({ title: 'General Ledger reports' })
  * The catalogue lives in `features/reports/report-structure.ts`.
  * Standard Trial Balance I/II/III generation is implemented from the
  * `report-templates/` samples; other options remain UI-only for now.
+ * All report data follows the globally selected accounting unit (shared
+ * ledger state) and is based on posted ledger transactions only,
+ * including posted vouchers, imprests and petty cash.
  */
 type AccountingPeriod = {
   id: string
@@ -147,7 +150,7 @@ const unitsLoading = ref(false)
 const error = ref('')
 const selectedUnit = computed(() => units.value.find((unit) => unit.id === unitId.value) || null)
 const selectedUnitLabel = computed(() =>
-  selectedUnit.value ? `${selectedUnit.value.code} · ${selectedUnit.value.name}` : 'No OU selected',
+  selectedUnit.value ? `${selectedUnit.value.code} · ${selectedUnit.value.name}` : 'No accounting unit selected',
 )
 
 // --- Account no. directory -------------------------------------------------
@@ -346,6 +349,13 @@ function periodStateFor(end: string): string {
   return 'Unclosed Period'
 }
 async function generate() {
+  if (!unitId.value) {
+    report.value = null
+    reportWarnings.value = []
+    reportError.value = 'Select an accounting unit first — reports follow the globally selected accounting unit.'
+    notice.value = ''
+    return
+  }
   if (!isStandardTrialBalance.value) {
     report.value = null
     reportWarnings.value = []
@@ -409,9 +419,12 @@ onMounted(async () => {
   unitsLoading.value = true
   try {
     units.value = await api.units()
-    if (!units.value.some((unit) => unit.id === unitId.value)) unitId.value = units.value[0]?.id || ''
-    else {
-      // Shared OU already selected elsewhere: load its options and periods.
+    // Respect the globally selected accounting unit exactly (shared ledger
+    // state): never auto-select a different unit here. If the global
+    // selection is unset or no longer available, clear it and prompt —
+    // the same behaviour as Accounting Periods.
+    if (!units.value.some((unit) => unit.id === unitId.value)) unitId.value = ''
+    if (unitId.value) {
       void loadDirectories()
       void loadPeriods()
     }
@@ -466,7 +479,7 @@ onBeforeUnmount(() => {
             <button type="button" class="font-medium underline" @click="loadPeriods">Retry</button>
           </p>
           <p v-else class="mt-1 text-sm text-ink-soft">
-            {{ unitId ? 'No closed period yet for the selected OU.' : 'Select an OU to see its last closed period.' }}
+            {{ unitId ? 'No closed period yet for the selected accounting unit.' : 'Select an accounting unit to see its last closed period.' }}
           </p>
         </div>
         <Badge
@@ -841,7 +854,7 @@ onBeforeUnmount(() => {
         v-else
         icon="document-text"
         title="No report generated yet"
-        message="Your generated report will appear here. Select a report type, option and sub-type, configure the report params above, then click Generate report."
+        message="Reports are based on posted ledger transactions — including posted vouchers, imprests and petty cash — for the globally selected accounting unit. Select a report type, option and sub-type, configure the report params above, then click Generate report."
       />
     </BaseCard>
   </div>

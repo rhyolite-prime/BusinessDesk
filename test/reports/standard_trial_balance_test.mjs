@@ -119,6 +119,8 @@ const unassigned = build('III', { costCenterId: 'unassigned' })
 check(byNumber(unassigned, '3001').join('|') === '3001|Equity|(100.00)|0.00|0.00|(100.00)', 'unassigned keeps opening-only equity')
 check(byNumber(unassigned, '4001').join('|') === '4001|Sales|0.00|0.00|0.00|0.00', 'unassigned excludes tagged sales activity')
 
+check(build('III', { accountId: 'petty' }).warnings.some((w) => w.includes('No posted ledger lines')), 'posted-only basis warning when nothing posted in scope')
+
 assert.throws(() => build('I', { startDate: '2026-02-01' }), /Start date must be on or before/)
 checks++
 assert.throws(() => build('I', { endDate: '2026-02-28' }), /within the loaded snapshot/)

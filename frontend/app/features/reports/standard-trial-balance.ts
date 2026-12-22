@@ -16,8 +16,11 @@ import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types
  * Signed columns (Beginning/Ending) are debit-positive; credit balances are
  * shown in parentheses. Ending = Beginning + Debit − Credit. Grand totals
  * are shown under Beginning and Ending only (transactions columns blank),
- * as in the samples. Classification uses AccountType only (Asset, Liability,
- * Equity, Revenue, Expense, Unknown), as elsewhere in reporting.
+ * as in the samples. Inputs are the posted-ledger snapshot for one
+ * accounting unit (posted journal batches only — including voucher,
+ * imprest and petty-cash postings; drafts/unposted excluded).
+ * Classification uses AccountType only (Asset, Liability, Equity, Revenue,
+ * Expense, Unknown), as elsewhere in reporting.
  *
  * The OU param is a cost-center filter (all centers, one center, or
  * unassigned-only); amounts are computed from lines carrying that center.
@@ -106,9 +109,11 @@ export function buildStandardTrialBalance(
     return row
   }
   const centerFilter = options.costCenterId || ''
+  let matchedLines = 0
   for (const line of snapshot.lines) {
     if (accountFilter && line.accountId !== accountFilter) continue
     if (centerFilter && (centerFilter === 'unassigned' ? line.costCenterId : line.costCenterId !== centerFilter)) continue
+    matchedLines++
     const dr = micros(line.debit)
     const cr = micros(line.credit)
     const row = bucket(line.accountId)
@@ -123,6 +128,8 @@ export function buildStandardTrialBalance(
   for (const row of figures.values()) row.ending = row.beginning + row.debit - row.credit
 
   const warnings: string[] = []
+  if (!matchedLines)
+    warnings.push('No posted ledger lines match this scope. Draft, approved-only, voided and unposted entries are excluded.')
   if (!snapshot.companyName) warnings.push('Company profile is not configured.')
   if (snapshot.lines.some((line) => accounts.get(line.accountId)?.type !== line.type))
     warnings.push('Historical account types differ from the current chart. Statements use the current chart classification; review reclassifications.')
