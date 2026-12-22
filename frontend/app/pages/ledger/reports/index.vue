@@ -429,7 +429,6 @@ async function generate() {
             {
               beginDate: data.period.beginDate,
               endDate: data.period.endDate,
-              status: data.period.status,
               accountId: params.accountId,
               accountLabel,
               costCenterId: params.costCenterId,
