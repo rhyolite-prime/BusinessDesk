@@ -24,9 +24,9 @@ and **Sub-type** (if the option has any) from dropdowns (with the last
 closed period for the selected OU displayed boldly on the same card), and
 below a divider line configures the **Report Params** for the selected
 option — changing a dropdown shows/hides those params — then Generate runs
-the report into the separate **Report Results** card below. Once the
-Report Results section is scrolled into view, a floating **Configure
-report** button appears; it opens a small modal containing the same
+the report into the separate **Report Results** card below. Only once at
+least 80% of the selection card has scrolled out of view does a floating
+**Configure report** button appear; it opens a small modal containing the same
 report type/option/sub-type dropdowns and params, preselected with the
 current values. Editing the modal only changes a draft — Cancel discards
 it, while submitting commits the draft and regenerates. Selection and

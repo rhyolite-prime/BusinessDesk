@@ -26,8 +26,9 @@ useHead({ title: 'General Ledger reports' })
  * Sub-type dropdowns, and — below a divider line — the Report Params of
  * the selected option with Generate. Changing a dropdown shows/hides the
  * params of the newly selected option. Generated reports are displayed in
- * the Report Results card below; once that section is scrolled into view,
- * a floating action button reopens the same configuration in a small modal
+ * the Report Results card below; once at least 80% of the selection card
+ * has scrolled out of view, a floating action button reopens the same
+ * configuration in a small modal
  * prefilled with the current selection and params.
  * The catalogue lives in `features/reports/report-structure.ts`.
  * Selection and params are memory-only state: they are never written to
@@ -303,11 +304,19 @@ watch([selection, params], () => {
   generating.value = false
 })
 
-// --- Report Results FAB -----------------------------------------------------
+// --- Report selection FAB ---------------------------------------------------
+// The FAB activates only after the user has scrolled at least 80% of the
+// Report Selection card above the viewport top. Requiring the card's top
+// to be at or past -80% of its own height (rather than merely not
+// intersecting) also prevents activation while the card is below the fold.
 const configModalOpen = ref(false)
-const reportResultsRef = ref<HTMLElement | null>(null)
-const resultsInView = ref(false)
-let resultsObserver: IntersectionObserver | undefined
+const reportSelectionRef = ref<HTMLElement | null>(null)
+const showConfigFab = ref(false)
+let selectionResizeObserver: ResizeObserver | undefined
+function updateConfigFabVisibility() {
+  const rect = reportSelectionRef.value?.getBoundingClientRect()
+  showConfigFab.value = !!rect && rect.height > 0 && rect.top <= -rect.height * 0.8
+}
 function openConfigModal() {
   Object.assign(draftSelection, selection)
   Object.assign(draftParams, params)
@@ -426,11 +435,12 @@ onMounted(async () => {
   // selection query parameters from old deep links as soon as we mount.
   if (Object.keys(route.query).length)
     void navigateTo({ path: route.path }, { replace: true })
-  if (reportResultsRef.value && typeof IntersectionObserver !== 'undefined') {
-    resultsObserver = new IntersectionObserver(([entry]) => {
-      resultsInView.value = !!entry && (entry.isIntersecting || entry.boundingClientRect.top < 0)
-    })
-    resultsObserver.observe(reportResultsRef.value)
+  updateConfigFabVisibility()
+  window.addEventListener('scroll', updateConfigFabVisibility, { passive: true, capture: true })
+  window.addEventListener('resize', updateConfigFabVisibility)
+  if (reportSelectionRef.value && typeof ResizeObserver !== 'undefined') {
+    selectionResizeObserver = new ResizeObserver(() => updateConfigFabVisibility())
+    selectionResizeObserver.observe(reportSelectionRef.value)
   }
   unitsLoading.value = true
   try {
@@ -453,7 +463,9 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   ++directoryGeneration
   ++periodGeneration
-  resultsObserver?.disconnect()
+  window.removeEventListener('scroll', updateConfigFabVisibility, true)
+  window.removeEventListener('resize', updateConfigFabVisibility)
+  selectionResizeObserver?.disconnect()
 })
 </script>
 
@@ -465,7 +477,8 @@ onBeforeUnmount(() => {
       subtitle="Choose a report type, option and sub-type from the dropdowns, configure the report params, then generate."
     />
 
-    <!-- Report Selection & Params (single card): last closed period + Type / Option / Sub-type dropdowns, then params below a divider line -->
+    <!-- Report Selection & Params (single card): last closed period + Type / Option / Sub-type dropdowns, then params below a divider line. Observed so the FAB activates once 80% of this card is out of view. -->
+    <div ref="reportSelectionRef">
     <BaseCard
       title="Report Selection"
       icon="document-text"
@@ -592,9 +605,10 @@ onBeforeUnmount(() => {
         </form>
       </div>
     </BaseCard>
+    </div>
 
-    <!-- Report Results (observed so the configure FAB appears on scroll) -->
-    <div ref="reportResultsRef" class="scroll-mt-24">
+    <!-- Report Results -->
+    <div class="scroll-mt-24">
     <BaseCard title="Report Results" icon="chart-bar-square" :subtitle="activeLabel">
       <p v-if="generating" role="status" class="flex items-center gap-2 text-sm text-ink-soft">
         <AppIcon name="arrow-path" :size="16" class="animate-spin motion-reduce:animate-none" />
@@ -632,8 +646,8 @@ onBeforeUnmount(() => {
     </BaseCard>
     </div>
 
-    <!-- Floating configure action, shown once Report Results is reached -->
-    <Teleport v-if="resultsInView && !configModalOpen" to="body">
+    <!-- Floating configure action, shown only once at least 80% of the selection card is out of view -->
+    <Teleport v-if="showConfigFab && !configModalOpen" to="body">
       <button
         type="button"
         aria-label="Configure report"
