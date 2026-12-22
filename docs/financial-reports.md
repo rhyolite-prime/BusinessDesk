@@ -29,7 +29,7 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 
 | Report Type | Report Options (sub-types) |
 |---|---|
-| Trial Balance | Trial Balance (I, II, III) · Prior Period (none) · Fx Revaluations (I, II) |
+| Trial Balance | Standard Trial Balance (I, II, III) · Prior Period (none) · Fx Revaluations (I, II) |
 | Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
 
 Params are per report option (OU — accounting unit — account number, plus

@@ -39,8 +39,8 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
     options: [
       {
         id: 'trial-balance',
-        label: 'Trial Balance',
-        description: 'Trial balance for a start and end date.',
+        label: 'Standard Trial Balance',
+        description: 'Standard trial balance for a start and end date.',
         subtypes: ['I', 'II', 'III'],
         params: 'trial-balance',
       },
