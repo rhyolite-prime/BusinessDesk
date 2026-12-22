@@ -12,7 +12,7 @@ export interface EmbeddedReport {
   landscape?: boolean
 }
 export const embeddedReports = {
-  'chart-of-accounts': { title: 'CHART OF ACCOUNTS', route: '/ledger/reports?type=chart-of-accounts' },
+  'chart-of-accounts': { title: 'CHART OF ACCOUNTS', route: '/ledger/reports' },
 } as const
 
 export type ReportColorMode = 'color' | 'monochrome'

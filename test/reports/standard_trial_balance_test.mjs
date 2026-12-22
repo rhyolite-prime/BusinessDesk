@@ -36,19 +36,19 @@ const accounts = [
 ]
 let index = 0
 const lines = []
-function pair(date, debit, credit, amount, opening = false) {
+function pair(date, debit, credit, amount, opening = false, tagged = false) {
   const batchId = String(++index)
   for (const [accountId, dr, cr] of [[debit, amount, '0'], [credit, '0', amount]])
     lines.push({
       id: String(++index), batchId, batchNumber: 'JV-' + batchId, date, batchDate: date,
       accountId, accountName: accountId, type: accounts.find((a) => a.id === accountId).type,
       description: 'Test posting', reference: 'ref', source: 'general_journal',
-      costCenterId: null, costCenter: null, currency: 'GHS', rate: '1',
+      costCenterId: tagged ? 'center-a' : null, costCenter: tagged ? 'Operations' : null, currency: 'GHS', rate: '1',
       debit: dr, credit: cr, transactionDebit: dr, transactionCredit: cr, opening,
     })
 }
 pair('2025-12-31', 'cash', 'equity', '100', true) // opening balances before the period
-pair('2026-01-10', 'cash', 'sales', '50')
+pair('2026-01-10', 'cash', 'sales', '50', false, true)
 pair('2026-01-15', 'expense', 'cash', '20')
 pair('2026-01-20', 'payable', 'bank', '30') // AP payment: payable Dr, bank Cr
 const snapshot = {
@@ -108,6 +108,19 @@ for (const subtype of ['I', 'II', 'III'])
   for (const section of build(subtype).report.sections)
     for (const row of section.rows)
       check(row.length === build(subtype).report.columns.length, `${subtype} export column parity`)
+// Cost-center (OU) filter: only the tagged cash/sales pair counts.
+const centered = build('I', { costCenterId: 'center-a', costCenterName: 'Operations' })
+check(byNumber(centered, '1001').join('|') === '1001|Cash|50.00|0.00', 'center filter cash ending')
+check(byNumber(centered, '4001').join('|') === '4001|Sales|0.00|50.00', 'center filter sales ending')
+check(byNumber(centered, '5001') === undefined, 'center filter excludes untagged expense')
+check(centered.report.subtitle.includes('Cost center: Operations'), 'center filter subtitle')
+check(centered.warnings.some((w) => w.includes('Cost-center-filtered trial balance')), 'center filter warning')
+const unassigned = build('III', { costCenterId: 'unassigned' })
+check(byNumber(unassigned, '3001').join('|') === '3001|Equity|(100.00)|0.00|0.00|(100.00)', 'unassigned keeps opening-only equity')
+check(byNumber(unassigned, '4001').join('|') === '4001|Sales|0.00|0.00|0.00|0.00', 'unassigned excludes tagged sales activity')
+
+check(build('III', { accountId: 'petty' }).warnings.some((w) => w.includes('No posted ledger lines')), 'posted-only basis warning when nothing posted in scope')
+
 assert.throws(() => build('I', { startDate: '2026-02-01' }), /Start date must be on or before/)
 checks++
 assert.throws(() => build('I', { endDate: '2026-02-28' }), /within the loaded snapshot/)

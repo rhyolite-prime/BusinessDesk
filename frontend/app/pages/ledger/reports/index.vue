@@ -2,28 +2,42 @@
 import type { AccountDetail } from '../../../features/ledger/account-detail-types'
 import { formatReportDate, formatReportTimestamp } from '../../../features/reports/report-timestamp'
 import { buildStandardTrialBalance } from '../../../features/reports/standard-trial-balance'
-import type { FinancialSnapshot } from '../../../features/reports/financial-reports'
+import { chartOfAccountsReport } from '../../../features/reports/chart-of-accounts'
+import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import type { EmbeddedReport } from '../../../features/reports/report-types'
 import {
   REPORT_STRUCTURE,
   findReportOption,
   findReportType,
 } from '../../../features/reports/report-structure'
+import { createReportParams } from '../../../features/reports/report-params'
+import {
+  buildReportGenerationRequest,
+  type ReportGenerationResponse,
+} from '../../../features/reports/report-generation'
 import { useJournals } from '../../../features/ledger/useJournals'
 
 definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'General Ledger reports' })
 
 /**
- * Report page layout (UI only for now): a single selection card containing
- * the last closed period for the selected OU (bold) plus Report Type /
- * Report Options / Sub-type dropdowns, and — below a divider line — the
- * Report Params of the selected option with Generate. Changing a dropdown
- * shows/hides the params of the newly selected option. Generated reports
- * are displayed in the Report Results card below.
+ * Report page layout: a single selection card containing the last closed
+ * period for the selected OU (bold) plus Report Type / Report Options /
+ * Sub-type dropdowns, and — below a divider line — the Report Params of
+ * the selected option with Generate. Changing a dropdown shows/hides the
+ * params of the newly selected option. Generated reports are displayed in
+ * the Report Results card below; once that section is scrolled into view,
+ * a floating action button reopens the same configuration in a small modal
+ * prefilled with the current selection and params.
  * The catalogue lives in `features/reports/report-structure.ts`.
+ * Selection and params are memory-only state: they are never written to
+ * the page URL, and every Generate call POSTs them (plus the globally
+ * selected accounting unit) to `/api/ledger/reports/generate`.
  * Standard Trial Balance I/II/III generation is implemented from the
  * `report-templates/` samples; other options remain UI-only for now.
+ * All report data follows the globally selected accounting unit (shared
+ * ledger state) and is based on posted ledger transactions only,
+ * including posted vouchers, imprests and petty cash.
  */
 type AccountingPeriod = {
   id: string
@@ -35,32 +49,22 @@ type AccountingPeriod = {
   lastClosedAt: string | null
   closeReason: string | null
 }
-type TrialBalanceAccountScope = 'all' | 'without-transactions' | 'with-transactions'
-
 const route = useRoute()
 const request = useRequestFetch()
 const api = useJournals()
 const { unitId } = api
 
 // --- Selection: Report Type -> Report Option -> Sub-type -------------------
-const selection = reactive({ typeId: REPORT_STRUCTURE[0]!.id, optionId: '', subtype: '' })
+// Memory-only by design: the selection is never written to the page URL.
+// It is sent to the server in the POST body on Generate instead.
+type SelectionState = { typeId: string; optionId: string; subtype: string }
+const selection = reactive<SelectionState>({
+  typeId: REPORT_STRUCTURE[0]!.id,
+  optionId: REPORT_STRUCTURE[0]!.options[0]!.id,
+  subtype: '',
+})
 const optionMemory = reactive<Record<string, string>>({})
 const subtypeMemory = reactive<Record<string, string>>({})
-
-function resolveSelection(query: Record<string, unknown>): { typeId: string; optionId: string; subtype: string } {
-  const rawType = String(query.type || '')
-  const rawOption = String(query.option || '')
-  const rawSubtype = String(query.subtype || '')
-  // Back-compat: the first layout used ?type=prior-period / ?type=fx-revaluations
-  // for options of the Trial Balance type.
-  const legacyOption =
-    !rawOption && (rawType === 'prior-period' || rawType === 'fx-revaluations') ? rawType : ''
-  const type = findReportType(legacyOption ? 'trial-balance' : rawType) ?? REPORT_STRUCTURE[0]!
-  const option = findReportOption(type, legacyOption || rawOption) ?? type.options[0]!
-  const subtype = option.subtypes.includes(rawSubtype) ? rawSubtype : (option.subtypes[0] ?? '')
-  return { typeId: type.id, optionId: option.id, subtype }
-}
-Object.assign(selection, resolveSelection(route.query as Record<string, unknown>))
 
 const activeType = computed(() => findReportType(selection.typeId) ?? REPORT_STRUCTURE[0]!)
 const activeOption = computed(
@@ -78,20 +82,27 @@ function subtypeFor(typeId: string, optionId: string): string {
   const remembered = subtypeMemory[`${typeId}/${optionId}`]
   return option.subtypes.includes(remembered || '') ? remembered! : option.subtypes[0]!
 }
-function selectType(typeId: string) {
+function applyTypeSelection(target: SelectionState, typeId: string) {
   const type = findReportType(typeId)
-  if (!type || type.id === selection.typeId) return
+  if (!type || type.id === target.typeId) return
   const option =
     findReportOption(type, optionMemory[type.id]) ?? type.options[0]!
-  selection.typeId = type.id
-  selection.optionId = option.id
-  selection.subtype = subtypeFor(type.id, option.id)
+  target.typeId = type.id
+  target.optionId = option.id
+  target.subtype = subtypeFor(type.id, option.id)
+}
+function applyOptionSelection(target: SelectionState, optionId: string) {
+  const type = findReportType(target.typeId) ?? REPORT_STRUCTURE[0]!
+  const option = findReportOption(type, optionId)
+  if (!option) return
+  target.optionId = option.id
+  target.subtype = subtypeFor(type.id, option.id)
+}
+function selectType(typeId: string) {
+  applyTypeSelection(selection, typeId)
 }
 function selectOption(optionId: string) {
-  const option = findReportOption(activeType.value, optionId)
-  if (!option) return
-  selection.optionId = option.id
-  selection.subtype = subtypeFor(activeType.value.id, option.id)
+  applyOptionSelection(selection, optionId)
 }
 function selectSubtype(subtype: string) {
   selection.subtype = subtype
@@ -111,34 +122,29 @@ watch(selection, () => {
   optionMemory[selection.typeId] = selection.optionId
   if (selection.subtype) subtypeMemory[`${selection.typeId}/${selection.optionId}`] = selection.subtype
 })
-// Keep the URL (?type=&option=&subtype=) and the selection in sync both ways.
-watch(
-  () => route.query,
-  (query) => {
-    const resolved = resolveSelection(query as Record<string, unknown>)
-    if (
-      resolved.typeId !== selection.typeId ||
-      resolved.optionId !== selection.optionId ||
-      resolved.subtype !== selection.subtype
-    )
-      Object.assign(selection, resolved)
-  },
-)
-watch(selection, () => {
-  const query: Record<string, string> = { type: selection.typeId, option: selection.optionId }
-  if (selection.subtype) query.subtype = selection.subtype
-  if (
-    String(route.query.type || '') !== query.type ||
-    String(route.query.option || '') !== query.option ||
-    String(route.query.subtype || '') !== (query.subtype || '')
-  )
-    void navigateTo({ path: '/ledger/reports', query: { ...route.query, ...query } }, { replace: true })
-})
 
 // Dates default to the current month, as on the previous report page.
 const today = new Date().toISOString().slice(0, 10)
-const startDate = ref(`${today.slice(0, 7)}-01`)
-const endDate = ref(today)
+const params = reactive(createReportParams(today))
+
+// --- Results FAB configuration modal ---------------------------------------
+// The modal edits a cloned draft; nothing is committed to the live
+// selection/params until the user submits, which also regenerates.
+const draftSelection = reactive<SelectionState>({ ...selection })
+const draftParams = reactive(createReportParams(today))
+const draftActiveType = computed(() => findReportType(draftSelection.typeId) ?? REPORT_STRUCTURE[0]!)
+const draftActiveOption = computed(
+  () => findReportOption(draftActiveType.value, draftSelection.optionId) ?? draftActiveType.value.options[0]!,
+)
+function onDraftTypeChange(event: Event) {
+  applyTypeSelection(draftSelection, (event.target as HTMLSelectElement).value)
+}
+function onDraftOptionChange(event: Event) {
+  applyOptionSelection(draftSelection, (event.target as HTMLSelectElement).value)
+}
+function onDraftSubtypeChange(event: Event) {
+  draftSelection.subtype = (event.target as HTMLSelectElement).value
+}
 
 // --- OU (accounting unit) -------------------------------------------------
 const units = ref<Awaited<ReturnType<typeof api.units>>>([])
@@ -146,11 +152,10 @@ const unitsLoading = ref(false)
 const error = ref('')
 const selectedUnit = computed(() => units.value.find((unit) => unit.id === unitId.value) || null)
 const selectedUnitLabel = computed(() =>
-  selectedUnit.value ? `${selectedUnit.value.code} · ${selectedUnit.value.name}` : 'No OU selected',
+  selectedUnit.value ? `${selectedUnit.value.code} · ${selectedUnit.value.name}` : 'No accounting unit selected',
 )
 
 // --- Account no. directory -------------------------------------------------
-const accountId = ref('')
 const directoryAccounts = ref<AccountDetail[]>([])
 const directoryLoading = ref(false)
 const directoryError = ref('')
@@ -162,6 +167,14 @@ const accountChoices = computed(() =>
     type: 'GL accounts',
   })),
 )
+// The "OU" report param is the cost-center searchable dropdown, as on the
+// journal entry form (accounting unit itself comes from the shared ledger
+// unit selection). Centers are scoped to that accounting unit.
+const directoryCenters = ref<{ id: string; name: string; parentId?: string | null }[]>([])
+const centerChoices = computed(() => [
+  { id: 'unassigned', label: 'Unassigned only', type: 'Scope', groupKey: 'scope' },
+  ...costCenterOptions(directoryCenters.value),
+])
 async function allPages<T>(resource: string, unit: string, current: number, valid: () => boolean): Promise<T[]> {
   const rows: T[] = []
   for (let pageNo = 1; ; pageNo++) {
@@ -179,16 +192,20 @@ async function loadDirectories() {
   const current = ++directoryGeneration
   const unit = unitId.value
   directoryAccounts.value = []
+  directoryCenters.value = []
   directoryError.value = ''
   directoryLoading.value = !!unit
   if (!unit) return
   try {
-    directoryAccounts.value = await allPages<AccountDetail>(
-      'accounts',
-      unit,
-      current,
-      () => current === directoryGeneration,
-    )
+    const [accounts, centers] = await Promise.all([
+      allPages<AccountDetail>('accounts', unit, current, () => current === directoryGeneration),
+      request<{ data: { id: string; name: string; parentId?: string | null }[] }>('/api/shared/cost-centers', {
+        query: { accountingUnitId: unit },
+      }),
+    ])
+    if (current !== directoryGeneration) return
+    directoryAccounts.value = accounts
+    directoryCenters.value = centers.data
   } catch (e: any) {
     if (current === directoryGeneration)
       directoryError.value = e?.data?.statusMessage || 'Unable to load account options.'
@@ -201,7 +218,6 @@ async function loadDirectories() {
 const periods = ref<AccountingPeriod[]>([])
 const periodsLoading = ref(false)
 const periodsError = ref('')
-const selectedPeriodId = ref('')
 let periodGeneration = 0
 async function loadPeriods() {
   const current = ++periodGeneration
@@ -254,75 +270,65 @@ function periodTitle(period: AccountingPeriod): string {
   )
   return `${monthName} ${year}`
 }
-function periodOptionLabel(period: AccountingPeriod): string {
-  return `${period.period} · ${periodTitle(period)} (${formatReportDate(period.beginDate, 'UTC')} – ${formatReportDate(period.endDate, 'UTC')})`
-}
-
 // Set by the Generate stub below; cleared whenever a selection changes.
 const notice = ref('')
 watch(unitId, () => {
-  accountId.value = ''
-  selectedPeriodId.value = ''
+  params.accountId = ''
+  params.costCenterId = ''
+  params.selectedPeriodId = ''
   notice.value = ''
   void loadDirectories()
   void loadPeriods()
 })
 
-// --- Report params ----------------------------------------------------------
-// Trial Balance option
-const trialBalanceAccountScope = ref<TrialBalanceAccountScope>('all')
-const tbRevalue = ref(false)
-const tbGl = ref(false)
-const tbAr = ref(false)
-const tbAp = ref(false)
-// Prior Period option (Trial Balance type)
-const priorWithoutTransactions = ref(false)
-// Fx Revaluations option
-const fxGl = ref(false)
-const fxAr = ref(false)
-const fxAp = ref(false)
-// Prior Period option (Balance Sheet type)
-const bsPriorWithoutTransactions = ref(false)
-
 // --- Generate -----------------------------------------------------------------
-// Standard Trial Balance (sub-types I/II/III) generates from the posted-ledger
-// snapshot. Other report options keep the UI-only notice until their
-// functionality step. Any selection/param change invalidates the last report.
+// Every Generate (from the inline card or the Results FAB modal) POSTs the
+// full selection + params to /api/ledger/reports/generate. Any direct
+// selection/param change invalidates the last report; submitting the FAB
+// modal suppresses that invalidation while it commits its draft, then
+// regenerates explicitly.
 const report = shallowRef<EmbeddedReport | null>(null)
 const reportWarnings = ref<string[]>([])
 const reportError = ref('')
 const generating = ref(false)
 let generation = 0
-const isStandardTrialBalance = computed(
-  () => selection.typeId === 'trial-balance' && selection.optionId === 'trial-balance',
-)
-watch(
-  [
-    selection,
-    startDate,
-    endDate,
-    accountId,
-    selectedPeriodId,
-    trialBalanceAccountScope,
-    tbRevalue,
-    tbGl,
-    tbAr,
-    tbAp,
-    priorWithoutTransactions,
-    fxGl,
-    fxAr,
-    fxAp,
-    bsPriorWithoutTransactions,
-  ],
-  () => {
-    notice.value = ''
-    report.value = null
-    reportWarnings.value = []
-    reportError.value = ''
-    ++generation
-    generating.value = false
-  },
-)
+let suppressReportInvalidation = false
+watch([selection, params], () => {
+  if (suppressReportInvalidation) return
+  notice.value = ''
+  report.value = null
+  reportWarnings.value = []
+  reportError.value = ''
+  ++generation
+  generating.value = false
+})
+
+// --- Report Results FAB -----------------------------------------------------
+const configModalOpen = ref(false)
+const reportResultsRef = ref<HTMLElement | null>(null)
+const resultsInView = ref(false)
+let resultsObserver: IntersectionObserver | undefined
+function openConfigModal() {
+  Object.assign(draftSelection, selection)
+  Object.assign(draftParams, params)
+  configModalOpen.value = true
+}
+function closeConfigModal() {
+  configModalOpen.value = false
+}
+async function submitConfigModal() {
+  suppressReportInvalidation = true
+  try {
+    Object.assign(selection, draftSelection)
+    Object.assign(params, draftParams)
+    configModalOpen.value = false
+    await nextTick()
+  } finally {
+    suppressReportInvalidation = false
+  }
+  await generate()
+}
+
 function periodStateFor(end: string): string {
   const covering = periods.value.find((p) => p.beginDate <= end && end <= p.endDate)
   if (covering && covering.status !== 'open') return 'Closed Period'
@@ -330,39 +336,78 @@ function periodStateFor(end: string): string {
   return 'Unclosed Period'
 }
 async function generate() {
-  if (!isStandardTrialBalance.value) {
+  if (!unitId.value) {
     report.value = null
     reportWarnings.value = []
-    reportError.value = ''
-    notice.value = `${activeLabel.value} — report generation will be connected here once the functionality details are confirmed.`
+    reportError.value = 'Select an accounting unit first — reports follow the globally selected accounting unit.'
+    notice.value = ''
     return
   }
+  // One POST carries the report type, option, sub-type and params; nothing
+  // about the selection is placed in the page URL.
   const current = ++generation
   generating.value = true
   report.value = null
   reportWarnings.value = []
   reportError.value = ''
   notice.value = ''
-  const unit = unitId.value
   try {
-    const [data, unitData] = await Promise.all([
-      request<FinancialSnapshot>('/api/ledger/financial-reports', {
-        query: { accountingUnitId: unit, through: endDate.value },
+    const data = await request<ReportGenerationResponse>('/api/ledger/reports/generate', {
+      method: 'POST',
+      body: buildReportGenerationRequest({
+        accountingUnitId: unitId.value,
+        selection,
+        params,
       }),
-      request<{ timeZone: string }>(`/api/ledger/accounting-units/${unit}`).catch(() => null),
-    ])
+    })
     if (current !== generation) return
+    if (!data.implemented) {
+      notice.value = `${activeLabel.value} — report generation will be connected here once the functionality details are confirmed.`
+      return
+    }
+    if (data.kind === 'chart-of-accounts') {
+      // Chart of Accounts has no sub-types or params: the POST returns the
+      // full chart for the globally selected accounting unit.
+      if (!data.companyName)
+        reportWarnings.value = ['Company profile is not configured. The report header will indicate this.']
+      report.value = chartOfAccountsReport({
+        accounts: data.accounts,
+        controls: data.controls,
+        heads: data.heads,
+        currencies: data.currencies,
+        companyName: data.companyName,
+        unitName: data.unit.name,
+        baseCurrencyId: data.unit.baseCurrencyId,
+        generatedAt: formatReportTimestamp(new Date(), data.unit.timeZone),
+      })
+      return
+    }
+    // Standard Trial Balance from the posted-ledger snapshot.
+    const snapshot = data.snapshot
+    // Retain historical cost centers from the snapshot for the picker.
+    for (const line of snapshot.lines)
+      if (line.costCenterId && !directoryCenters.value.some((c) => c.id === line.costCenterId))
+        directoryCenters.value.push({
+          id: line.costCenterId,
+          name: line.costCenter || 'Unavailable cost center',
+          parentId: null,
+        })
     const result = buildStandardTrialBalance(
-      { ...data, generatedAt: formatReportTimestamp(data.generatedAt, unitData?.timeZone || 'UTC') },
+      { ...snapshot, generatedAt: formatReportTimestamp(snapshot.generatedAt, data.unitTimeZone || 'UTC') },
       {
         subtype: selection.subtype as 'I' | 'II' | 'III',
-        startDate: startDate.value,
-        endDate: endDate.value,
-        accountId: accountId.value,
-        accountLabel: accountChoices.value.find((a) => a.id === accountId.value)?.label || '',
-        scope: trialBalanceAccountScope.value,
-        ledgerFilters: { revalue: tbRevalue.value, gl: tbGl.value, ar: tbAr.value, ap: tbAp.value },
-        periodState: periodStateFor(endDate.value),
+        startDate: params.startDate,
+        endDate: params.endDate,
+        accountId: params.accountId,
+        accountLabel: accountChoices.value.find((a) => a.id === params.accountId)?.label || '',
+        scope: params.trialBalanceAccountScope,
+        costCenterId: params.costCenterId,
+        costCenterName:
+          params.costCenterId === 'unassigned'
+            ? 'Unassigned cost center'
+            : directoryCenters.value.find((c) => c.id === params.costCenterId)?.name || '',
+        ledgerFilters: { revalue: params.tbRevalue, gl: params.tbGl, ar: params.tbAr, ap: params.tbAp },
+        periodState: periodStateFor(params.endDate),
       },
     )
     if (current !== generation) return
@@ -370,19 +415,32 @@ async function generate() {
     reportWarnings.value = result.warnings
   } catch (e: any) {
     if (current === generation)
-      reportError.value = e?.data?.statusMessage || e?.message || 'Unable to generate the trial balance.'
+      reportError.value = e?.data?.statusMessage || e?.message || 'Unable to generate the report.'
   } finally {
     if (current === generation) generating.value = false
   }
 }
 
 onMounted(async () => {
+  // Selection/params are never carried in the page URL: strip any legacy
+  // selection query parameters from old deep links as soon as we mount.
+  if (Object.keys(route.query).length)
+    void navigateTo({ path: route.path }, { replace: true })
+  if (reportResultsRef.value && typeof IntersectionObserver !== 'undefined') {
+    resultsObserver = new IntersectionObserver(([entry]) => {
+      resultsInView.value = !!entry && (entry.isIntersecting || entry.boundingClientRect.top < 0)
+    })
+    resultsObserver.observe(reportResultsRef.value)
+  }
   unitsLoading.value = true
   try {
     units.value = await api.units()
-    if (!units.value.some((unit) => unit.id === unitId.value)) unitId.value = units.value[0]?.id || ''
-    else {
-      // Shared OU already selected elsewhere: load its options and periods.
+    // Respect the globally selected accounting unit exactly (shared ledger
+    // state): never auto-select a different unit here. If the global
+    // selection is unset or no longer available, clear it and prompt —
+    // the same behaviour as Accounting Periods.
+    if (!units.value.some((unit) => unit.id === unitId.value)) unitId.value = ''
+    if (unitId.value) {
       void loadDirectories()
       void loadPeriods()
     }
@@ -395,6 +453,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   ++directoryGeneration
   ++periodGeneration
+  resultsObserver?.disconnect()
 })
 </script>
 
@@ -437,7 +496,7 @@ onBeforeUnmount(() => {
             <button type="button" class="font-medium underline" @click="loadPeriods">Retry</button>
           </p>
           <p v-else class="mt-1 text-sm text-ink-soft">
-            {{ unitId ? 'No closed period yet for the selected OU.' : 'Select an OU to see its last closed period.' }}
+            {{ unitId ? 'No closed period yet for the selected accounting unit.' : 'Select an accounting unit to see its last closed period.' }}
           </p>
         </div>
         <Badge
@@ -513,266 +572,16 @@ onBeforeUnmount(() => {
           <p class="text-xs text-ink-faint">Parameters for {{ activeOption.label }}.</p>
         </div>
         <form class="mt-4" @submit.prevent="generate">
-        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <!-- OU (shared by all report options) -->
-          <FormField label="OU" required hint="Accounting unit">
-            <select
-              v-model="unitId"
-              required
-              aria-label="OU"
-              :disabled="unitsLoading"
-              class="report-input"
-            >
-              <option value="" disabled>{{ unitsLoading ? 'Loading OUs…' : 'Select an OU' }}</option>
-              <option v-for="unit in units" :key="unit.id" :value="unit.id">
-                {{ unit.code }} · {{ unit.name }}
-              </option>
-            </select>
-          </FormField>
-
-          <!-- Trial Balance option -->
-          <template v-if="activeOption.params === 'trial-balance'">
-            <FormField label="Start date">
-              <input
-                v-model="startDate"
-                required
-                type="date"
-                min="1900-01-01"
-                :max="endDate"
-                class="report-input tnum"
-              />
-            </FormField>
-            <FormField label="End date">
-              <input
-                v-model="endDate"
-                required
-                type="date"
-                :min="startDate"
-                max="2999-12-31"
-                class="report-input tnum"
-              />
-            </FormField>
-            <AccountControlPicker
-              show-label
-              v-model="accountId"
-              kind="accounts"
-              label="Account no."
-              empty-label="All accounts"
-              :options="accountChoices"
-              :disabled="directoryLoading || !unitId"
-            />
-            <FormField label="Accounts">
-              <select
-                v-model="trialBalanceAccountScope"
-                aria-label="Accounts"
-                class="report-input"
-              >
-                <option value="all">All</option>
-                <option value="without-transactions">Accounts without transactions</option>
-                <option value="with-transactions">Accounts with transactions</option>
-              </select>
-            </FormField>
-            <fieldset class="sm:col-span-2 xl:col-span-3">
-              <legend class="param-label">Include</legend>
-              <div
-                class="mt-1.5 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-canvas/50 px-3 py-2"
-              >
-                <label class="flex items-center gap-2 text-sm text-ink">
-                  <input v-model="tbRevalue" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-                  Revalue
-                </label>
-                <label class="flex items-center gap-2 text-sm text-ink">
-                  <input v-model="tbGl" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-                  G/L
-                </label>
-                <label class="flex items-center gap-2 text-sm text-ink">
-                  <input v-model="tbAr" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-                  A/R
-                </label>
-                <label class="flex items-center gap-2 text-sm text-ink">
-                  <input v-model="tbAp" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-                  AP
-                </label>
-              </div>
-            </fieldset>
-          </template>
-
-          <!-- Prior Period option (Trial Balance type) -->
-          <template v-else-if="activeOption.params === 'prior-period'">
-            <FormField label="Accounting period" required>
-              <select
-                v-model="selectedPeriodId"
-                required
-                aria-label="Accounting period"
-                :disabled="periodsLoading || !unitId"
-                class="report-input"
-              >
-                <option value="" disabled>
-                  {{ periodsLoading ? 'Loading periods…' : 'Select an accounting period' }}
-                </option>
-                <option v-for="period in periods" :key="period.id" :value="period.id">
-                  {{ periodOptionLabel(period) }}
-                </option>
-              </select>
-            </FormField>
-            <AccountControlPicker
-              show-label
-              v-model="accountId"
-              kind="accounts"
-              label="Account no."
-              empty-label="All accounts"
-              :options="accountChoices"
-              :disabled="directoryLoading || !unitId"
-            />
-            <FormField label="Options">
-              <label class="flex h-10 items-center gap-2 text-sm text-ink">
-                <input
-                  v-model="priorWithoutTransactions"
-                  type="checkbox"
-                  class="h-4 w-4 rounded border-line accent-brand-700"
-                />
-                Accounts without transactions
-              </label>
-            </FormField>
-          </template>
-
-          <!-- Fx Revaluations option -->
-          <template v-else-if="activeOption.params === 'fx-revaluations'">
-            <FormField label="Start date">
-              <input
-                v-model="startDate"
-                required
-                type="date"
-                min="1900-01-01"
-                :max="endDate"
-                class="report-input tnum"
-              />
-            </FormField>
-            <FormField label="End date">
-              <input
-                v-model="endDate"
-                required
-                type="date"
-                :min="startDate"
-                max="2999-12-31"
-                class="report-input tnum"
-              />
-            </FormField>
-            <AccountControlPicker
-              show-label
-              v-model="accountId"
-              kind="accounts"
-              label="Account no."
-              empty-label="All accounts"
-              :options="accountChoices"
-              :disabled="directoryLoading || !unitId"
-            />
-            <fieldset class="sm:col-span-2 xl:col-span-3">
-              <legend class="param-label">Include</legend>
-              <div
-                class="mt-1.5 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-canvas/50 px-3 py-2"
-              >
-                <label class="flex items-center gap-2 text-sm text-ink">
-                  <input v-model="fxGl" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-                  G/L
-                </label>
-                <label class="flex items-center gap-2 text-sm text-ink">
-                  <input v-model="fxAr" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-                  A/R
-                </label>
-                <label class="flex items-center gap-2 text-sm text-ink">
-                  <input v-model="fxAp" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-                  AP
-                </label>
-              </div>
-            </fieldset>
-          </template>
-
-          <!-- Balance Sheet option (params provisional, pending specification) -->
-          <template v-else-if="activeOption.params === 'balance-sheet'">
-            <FormField label="End date">
-              <input
-                v-model="endDate"
-                required
-                type="date"
-                min="1900-01-01"
-                max="2999-12-31"
-                class="report-input tnum"
-              />
-            </FormField>
-            <AccountControlPicker
-              show-label
-              v-model="accountId"
-              kind="accounts"
-              label="Account no."
-              empty-label="All accounts"
-              :options="accountChoices"
-              :disabled="directoryLoading || !unitId"
-            />
-          </template>
-
-          <!-- Prior Period option (Balance Sheet type; params provisional) -->
-          <template v-else-if="activeOption.params === 'balance-sheet-prior-period'">
-            <FormField label="Accounting period" required>
-              <select
-                v-model="selectedPeriodId"
-                required
-                aria-label="Accounting period"
-                :disabled="periodsLoading || !unitId"
-                class="report-input"
-              >
-                <option value="" disabled>
-                  {{ periodsLoading ? 'Loading periods…' : 'Select an accounting period' }}
-                </option>
-                <option v-for="period in periods" :key="period.id" :value="period.id">
-                  {{ periodOptionLabel(period) }}
-                </option>
-              </select>
-            </FormField>
-            <AccountControlPicker
-              show-label
-              v-model="accountId"
-              kind="accounts"
-              label="Account no."
-              empty-label="All accounts"
-              :options="accountChoices"
-              :disabled="directoryLoading || !unitId"
-            />
-            <FormField label="Options">
-              <label class="flex h-10 items-center gap-2 text-sm text-ink">
-                <input
-                  v-model="bsPriorWithoutTransactions"
-                  type="checkbox"
-                  class="h-4 w-4 rounded border-line accent-brand-700"
-                />
-                Accounts without transactions
-              </label>
-            </FormField>
-          </template>
-
-          <!-- Comparative Balance Sheet option (params provisional) -->
-          <template v-else>
-            <FormField label="End date">
-              <input
-                v-model="endDate"
-                required
-                type="date"
-                min="1900-01-01"
-                max="2999-12-31"
-                class="report-input tnum"
-              />
-            </FormField>
-            <AccountControlPicker
-              show-label
-              v-model="accountId"
-              kind="accounts"
-              label="Account no."
-              empty-label="All accounts"
-              :options="accountChoices"
-              :disabled="directoryLoading || !unitId"
-            />
-          </template>
-        </div>
+        <ReportParamsForm
+          :params="params"
+          :option="activeOption"
+          :account-options="accountChoices"
+          :center-options="centerChoices"
+          :periods="periods"
+          :periods-loading="periodsLoading"
+          :directory-loading="directoryLoading"
+          :has-unit="!!unitId"
+        />
 
         <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
           <p class="text-xs text-ink-faint">
@@ -784,7 +593,8 @@ onBeforeUnmount(() => {
       </div>
     </BaseCard>
 
-    <!-- Report Results -->
+    <!-- Report Results (observed so the configure FAB appears on scroll) -->
+    <div ref="reportResultsRef" class="scroll-mt-24">
     <BaseCard title="Report Results" icon="chart-bar-square" :subtitle="activeLabel">
       <p v-if="generating" role="status" class="flex items-center gap-2 text-sm text-ink-soft">
         <AppIcon name="arrow-path" :size="16" class="animate-spin motion-reduce:animate-none" />
@@ -817,9 +627,90 @@ onBeforeUnmount(() => {
         v-else
         icon="document-text"
         title="No report generated yet"
-        message="Your generated report will appear here. Select a report type, option and sub-type, configure the report params above, then click Generate report."
+        message="Reports are based on posted ledger transactions — including posted vouchers, imprests and petty cash — for the globally selected accounting unit. Select a report type, option and sub-type, configure the report params above, then click Generate report."
       />
     </BaseCard>
+    </div>
+
+    <!-- Floating configure action, shown once Report Results is reached -->
+    <Teleport v-if="resultsInView && !configModalOpen" to="body">
+      <button
+        type="button"
+        aria-label="Configure report"
+        title="Configure report"
+        class="fixed right-5 z-40 inline-flex h-12 items-center gap-2 rounded-full bg-brand-700 px-4 text-sm font-semibold text-white shadow-lg ring-1 ring-black/5 hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-300 sm:right-8"
+        style="bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px))"
+        @click="openConfigModal"
+      >
+        <AppIcon name="funnel" :size="20" aria-hidden="true" />
+        Configure report
+      </button>
+    </Teleport>
+
+    <!-- Configuration modal: current type/option/sub-type and params, preselected -->
+    <ModalShell
+      :open="configModalOpen"
+      title="Configure report"
+      :subtitle="`${draftActiveType.label} · ${draftActiveOption.label}${draftSelection.subtype ? ` ${draftSelection.subtype}` : ''} · ${selectedUnitLabel}`"
+      width="max-w-2xl"
+      @close="closeConfigModal"
+    >
+      <form @submit.prevent="submitConfigModal">
+        <div class="grid gap-4 sm:grid-cols-3">
+          <FormField label="Report Type" required>
+            <select :value="draftSelection.typeId" aria-label="Report Type" class="report-input" @change="onDraftTypeChange">
+              <option v-for="type in REPORT_STRUCTURE" :key="type.id" :value="type.id">{{ type.label }}</option>
+            </select>
+          </FormField>
+          <FormField label="Report Options" required>
+            <select :value="draftSelection.optionId" aria-label="Report Options" class="report-input" @change="onDraftOptionChange">
+              <option v-for="option in draftActiveType.options" :key="option.id" :value="option.id">{{ option.label }}</option>
+            </select>
+          </FormField>
+          <FormField
+            label="Sub-type"
+            :hint="draftActiveOption.subtypes.length ? `${draftActiveOption.label} sub-type` : `None — ${draftActiveOption.label} has no sub-types`"
+          >
+            <select
+              :value="draftSelection.subtype"
+              aria-label="Sub-type"
+              :disabled="!draftActiveOption.subtypes.length"
+              class="report-input"
+              @change="onDraftSubtypeChange"
+            >
+              <option v-if="!draftActiveOption.subtypes.length" value="">None</option>
+              <option v-for="subtype in draftActiveOption.subtypes" :key="subtype" :value="subtype">{{ subtype }}</option>
+            </select>
+          </FormField>
+        </div>
+        <p class="mt-3 text-xs text-ink-faint">{{ draftActiveOption.description }}</p>
+
+        <div class="mt-5 border-t border-line pt-5">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 class="text-sm font-semibold text-ink">Report Params</h3>
+            <p class="text-xs text-ink-faint">Parameters for {{ draftActiveOption.label }}.</p>
+          </div>
+          <div class="mt-4">
+            <ReportParamsForm
+              compact
+              :params="draftParams"
+              :option="draftActiveOption"
+              :account-options="accountChoices"
+              :center-options="centerChoices"
+              :periods="periods"
+              :periods-loading="periodsLoading"
+              :directory-loading="directoryLoading"
+              :has-unit="!!unitId"
+            />
+          </div>
+        </div>
+
+        <div class="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-line pt-4">
+          <BaseButton type="button" variant="secondary" :disabled="generating" @click="closeConfigModal">Cancel</BaseButton>
+          <BaseButton type="submit" icon="document-text" :disabled="!unitId || generating" :loading="generating">Generate report</BaseButton>
+        </div>
+      </form>
+    </ModalShell>
   </div>
 </template>
 
