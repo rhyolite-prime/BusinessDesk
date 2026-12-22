@@ -143,7 +143,8 @@ watch(() => header.documentType, (type) => {
 })
 
 async function loadCustomers() {
-  const r = await request<{ data: { id: string; name: string }[] }>('/api/shared/customers', { query: { pageNo: 1, pageSize: 200 } }).catch(() => ({ data: [] as { id: string; name: string }[] }))
+  if (!unitId.value) return
+  const r = await request<{ data: { id: string; name: string }[] }>('/api/shared/customers', { query: { pageNo: 1, pageSize: 200, accountingUnitId: unitId.value } }).catch(() => ({ data: [] as { id: string; name: string }[] }))
   customers.value = r.data.map((c) => ({ value: c.id, label: c.name }))
 }
 

@@ -37,20 +37,20 @@ export async function supplierRequest(
       statusMessage: 'Supplier API is not configured.',
     })
   const q = getQuery(event)
-  const query =
-    method === 'GET' && (mode === 'list' || mode === 'options')
+  const unit = typeof q.accountingUnitId === 'string' ? q.accountingUnitId : ''
+  const query = {
+    ...(method === 'GET' && (mode === 'list' || mode === 'options')
       ? {
           pageNo: q.pageNo || 1,
           pageSize: q.pageSize || 20,
           query: q.query || '',
-          ...(mode === 'options'
-            ? {
-                kind: q.kind || 'groups',
-                accountingUnitId: q.accountingUnitId || '',
-              }
-            : {}),
+          ...(mode === 'options' ? { kind: q.kind || 'groups' } : {}),
         }
-      : undefined
+      : {}),
+    // The active business travels as a query parameter on every method: the
+    // service takes it from the body, which the controller fills from here.
+    ...(unit ? { accountingUnitId: unit } : {}),
+  }
   const body =
     method !== 'GET' ? await readBody(event) : undefined
   try {
@@ -116,7 +116,7 @@ export async function supplierRequest(
           : code === 'supplier_numbering'
           ? 'Check the tenant System numbers entry supplier-account-id: exactly one live entry is required, with a valid format, an available next number and an account number no longer than 80 characters.'
           : code === 'schema_not_ready'
-          ? 'Apply migrations through 023_drop_customer_supplier_rates.sql to enable supplier configuration.'
+          ? 'Apply migrations through 052_shared_config_units.sql to enable supplier configuration.'
           : messages[status] || 'Supplier service unavailable. Please retry.',
     })
   }

@@ -9,7 +9,9 @@ import {
   Loader2,
   Printer,
   RefreshCw,
+  Trash2,
 } from '@lucide/vue'
+import ReconciliationHistoryDeleteModal from '../../../../components/reconciliation/ReconciliationHistoryDeleteModal.vue'
 import type { ReconciliationHistoryPage, ReconciliationHistoryItem } from '../../../../features/reconciliation/types'
 
 definePageMeta({ layout: 'admin-ledger' })
@@ -22,6 +24,7 @@ const error = ref('')
 const page = ref(1)
 const pageSize = 20
 const data = ref<ReconciliationHistoryPage>({ items: [], total: 0, pageNo: 1, pageSize, totalPages: 0 })
+const deleteTarget = ref<ReconciliationHistoryItem | null>(null)
 
 function message(cause: any, fallback: string) {
   return cause?.data?.statusMessage || cause?.statusMessage || cause?.message || fallback
@@ -35,6 +38,13 @@ function formatDate(value: string) {
 
 function modeLabel(item: ReconciliationHistoryItem) {
   return item.mode === 'excel-journal' ? 'Excel ↔ Journal' : 'Excel ↔ Excel'
+}
+
+function datasetNamesLabel(item: ReconciliationHistoryItem) {
+  const left = item.leftDatasetName?.trim()
+  const right = item.rightDatasetName?.trim()
+  if (!left && !right) return ''
+  return `A: ${left || 'Dataset A'} · B: ${right || 'Dataset B'}`
 }
 
 function differenceCount(item: ReconciliationHistoryItem) {
@@ -60,6 +70,13 @@ async function load() {
   }
 }
 
+async function handleDeleted() {
+  deleteTarget.value = null
+  // Deleting the only row on a later page would leave an empty page behind.
+  if (data.value.items.length <= 1 && page.value > 1) page.value -= 1
+  await load()
+}
+
 function changePage(next: number) {
   if (next < 1 || (data.value.totalPages > 0 && next > data.value.totalPages)) return
   page.value = next
@@ -68,6 +85,7 @@ function changePage(next: number) {
 
 // Switching business switches the history view.
 watch(businessId, () => {
+  deleteTarget.value = null
   page.value = 1
   void load()
 })
@@ -90,7 +108,7 @@ onMounted(async () => {
           <p class="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-700 dark:text-brand-300">General Ledger</p>
         </div>
         <h1 class="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">Reconciliation history</h1>
-        <p class="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">Reopen saved differences or prepare a printable statement for any activity you saved.</p>
+        <p class="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">Reopen saved differences, prepare a printable statement, or delete an activity you no longer need.</p>
       </div>
       <button type="button" class="inline-flex h-10 w-fit items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-brand-300 hover:text-brand-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300" :disabled="loading" @click="load">
         <RefreshCw :size="14" :class="loading ? 'animate-spin' : ''" /> Refresh
@@ -116,18 +134,19 @@ onMounted(async () => {
         <NuxtLink to="/ledger/reconciliation" class="mt-5 inline-flex h-9 items-center rounded-lg bg-brand-700 px-4 text-[10px] font-semibold text-white">Start a reconciliation</NuxtLink>
       </div>
       <div v-else class="overflow-x-auto">
-        <table class="w-full min-w-[850px] text-left">
+        <table class="w-full min-w-[980px] text-left">
           <thead class="bg-slate-50 dark:bg-slate-800/70"><tr><th class="px-5 py-3 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Activity</th><th class="px-4 py-3 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Sources</th><th class="px-4 py-3 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Saved</th><th class="px-4 py-3 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Matched</th><th class="px-4 py-3 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Differences</th><th class="px-5 py-3 text-right text-[9px] font-semibold uppercase tracking-wide text-slate-400">Actions</th></tr></thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
             <tr v-for="item in data.items" :key="item.id" class="align-middle hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
               <td class="px-5 py-4"><p class="text-xs font-semibold text-slate-800 dark:text-slate-100">{{ item.name }}</p><p class="mt-1 text-[9px] text-slate-400">Activity {{ item.id.slice(0, 8) }}</p></td>
-              <td class="px-4 py-4 text-[10px] text-slate-500 dark:text-slate-400">{{ modeLabel(item) }}</td>
+              <td class="px-4 py-4 text-[10px] text-slate-500 dark:text-slate-400"><p>{{ modeLabel(item) }}</p><p v-if="datasetNamesLabel(item)" class="mt-1 max-w-[220px] truncate text-[9px] text-slate-400" :title="datasetNamesLabel(item)">{{ datasetNamesLabel(item) }}</p></td>
               <td class="px-4 py-4 text-[10px] text-slate-500 dark:text-slate-400">{{ formatDate(item.createdAt) }}</td>
               <td class="px-4 py-4 text-xs font-semibold tnum text-emerald-700 dark:text-emerald-300">{{ item.summary.matched.toLocaleString() }}</td>
               <td class="px-4 py-4 text-xs font-semibold tnum text-slate-700 dark:text-slate-200">{{ differenceCount(item).toLocaleString() }}</td>
               <td class="px-5 py-4"><div class="flex justify-end gap-2">
                 <NuxtLink :to="`/ledger/reconciliation/history/${item.id}`" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-[10px] font-semibold text-slate-600 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:text-slate-300"><Eye :size="12" /> View differences</NuxtLink>
                 <NuxtLink :to="`/ledger/reconciliation/history/${item.id}/statement`" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-800 px-2.5 text-[10px] font-semibold text-white hover:bg-slate-900 dark:bg-slate-700"><Printer :size="12" /> View & print statement</NuxtLink>
+                <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-200 px-2.5 text-[10px] font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-rose-900/60 dark:text-rose-300 dark:hover:bg-rose-950/30" :disabled="loading" :aria-label="`Delete ${item.name}`" :title="`Delete ${item.name}`" @click="deleteTarget = item"><Trash2 :size="12" /> Delete</button>
               </div></td>
             </tr>
           </tbody>
@@ -138,5 +157,12 @@ onMounted(async () => {
         <div class="flex gap-2"><button type="button" class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-3 text-[10px] font-semibold text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300" :disabled="data.pageNo <= 1 || loading" @click="changePage(data.pageNo - 1)"><ChevronLeft :size="13" /> Previous</button><button type="button" class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-3 text-[10px] font-semibold text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300" :disabled="data.pageNo >= data.totalPages || loading" @click="changePage(data.pageNo + 1)">Next <ChevronRight :size="13" /></button></div>
       </div>
     </section>
+
+    <ReconciliationHistoryDeleteModal
+      v-if="deleteTarget"
+      :item="deleteTarget"
+      @cancel="deleteTarget = null"
+      @deleted="handleDeleted"
+    />
   </div>
 </template>

@@ -18,11 +18,57 @@ or unsupported type values are treated as Unknown. Current live chart types are
 used; historical unavailable accounts retain their posted identity/type. A type
 change between the current chart and posted lines generates a review warning.
 
-`/ledger/reports` is the single rendering page. The grouped Report dropdown
-contains Chart of Accounts plus the 15 financial variants below. The sidebar
-links to All Reports, not individual report pages. Old financial/chart URLs
-redirect here. Switching report/filter invalidates the previous report and
-in-flight generation; exports always represent the generated snapshot.
+`/ledger/reports` is the single rendering page. Selection and params live
+in one card: at the top the user picks **Report Type**, **Report Options**
+and **Sub-type** (if the option has any) from dropdowns (with the last
+closed period for the selected OU displayed boldly on the same card), and
+below a divider line configures the **Report Params** for the selected
+option — changing a dropdown shows/hides those params — then Generate runs
+the report into the separate **Report Results** card below. Only once at
+least 80% of the selection card has scrolled out of view does a floating
+**Configure report** button appear; it opens a small modal containing the same
+report type/option/sub-type dropdowns and params, preselected with the
+current values. Editing the modal only changes a draft — Cancel discards
+it, while submitting commits the draft and regenerates. Selection and
+params are memory-only state: nothing about them is written to the page
+URL, and every Generate call POSTs the accounting unit, report type,
+option, sub-type and params as JSON to `/api/ledger/reports/generate`,
+which validates the whole payload against the catalogue before loading
+data. The catalogue
+is data-driven (`frontend/app/features/reports/report-structure.ts`):
+
+| Report Type | Report Options (sub-types) |
+|---|---|
+| Chart of Accounts | Chart of Accounts (no sub-types, no parameters) |
+| Trial Balance | Standard Trial Balance (I, II, III) · Prior Period (none) · Fx Revaluations (I, II) |
+| Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
+
+Params are per report option (OU — the cost-center searchable dropdown, as
+on the journal entry form — account number, plus dates/accounting period
+and include checkboxes as specified for the option). The accounting unit
+itself comes from the shared ledger unit selection.
+All reports are accounting-unit aware: every fetch (accounts, cost
+centers, accounting periods, posted snapshot) follows the globally
+selected accounting unit from the shared ledger selection, and the
+backend re-validates tenant + active unit server-side. Report amounts
+are based solely on posted ledger transactions — posted journal batches
+including voucher, imprest and petty-cash postings — never drafts,
+approved-only, voided or unposted entries.
+
+The sidebar links to All Reports, not individual report pages. Old
+financial/chart URLs redirect here.
+
+> Generation is implemented for **Chart of Accounts** (full chart listing
+> for the selected accounting unit; no sub-types or parameters) and
+> **Standard Trial Balance** sub-types I/II/III from the legacy samples in
+> `report-templates/` (type-2.pdf → I,
+> type-1.pdf → II, type-3.pdf → III; see
+> `frontend/app/features/reports/standard-trial-balance.ts`). Other report
+> options remain UI-only pending their functionality details. Balance
+> Sheet-type params and Comparative Balance Sheet sub-types are provisional
+> pending specification. The AccountType engine and variants documented
+> below are retained in code pending that step; they are not currently
+> selectable on the page.
 
 Financial Report Mappings has been removed from the workflow and navigation.
 Its old page redirects to All Reports. Its old Nuxt PUT endpoint requires the
@@ -54,6 +100,7 @@ for the snapshot query to work.
 | Year-to-Date Income Statement | From is replaced by Company Profile's fiscal-year start. |
 | Common-Size Income Statement | Income/expense amounts as a percentage of total revenue; N/A if revenue is zero. |
 
+Chart of Accounts renders the screenshot-style chart: company header, `Account No.` / `Account Name` / `Currency` columns, and nested headings derived from real data — account type → account-head ancestry (via each control's group, following head parents) → control ancestry (following `parentAccountHeaderId`), expanding `/` name segments, merging shared full-path segments once, and suppressing repeated heading prefixes. Generate POSTs the selection to `/api/ledger/reports/generate`, which loads heads, accounts and controls server-side, scoped to the globally selected accounting unit.
 Chart of Accounts retains its original account/control hierarchy and type, status
 and search filters. It loads all pages of setup accounts and controls, rather
 than posted transactions. Legacy unimplemented Voucher, Imprest, Reconciliation,
@@ -144,6 +191,7 @@ node test/reports/financial_reports_test.mjs
 node test/reports/report_timestamp_test.mjs
 node test/reports/export_test.mjs
 node test/ledger/chart_of_accounts_report_test.mjs
+node test/reports/report_generation_post_test.mjs
 node test/ledger/report_export_files_test.mjs
 node test/ledger/report_print_test.mjs
 ```

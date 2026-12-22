@@ -164,7 +164,7 @@ export function useSupplyChain() {
       list: (query = '') =>
         request<{ data: { id: string; name: string; accountNumber?: string; status?: string }[] }>(
           '/api/shared/suppliers',
-          { query: { pageNo: 1, pageSize: 100, query } },
+          { query: { pageNo: 1, pageSize: 100, query, accountingUnitId: unitId.value } },
         ),
     },
     items: {

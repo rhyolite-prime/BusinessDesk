@@ -162,6 +162,11 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       who.userId, who.tenantId);
   if (actor.empty())
     co_return fail("forbidden", "Live tenant user required.");
+  const std::string unit = b.get("accountingUnitId", "").asString();
+  const bool unitless =
+      op == "options" && b.get("kind", "").asString() == "currencies";
+  if (!unitless && !uuid(unit))
+    co_return fail("validation_error", "Accounting unit scope is required.");
   const bool write = op == "create" || op == "update" || op == "delete";
   if (write && !actor[0]["is_tenant_admin_user"].as<bool>())
     co_return fail(
@@ -181,7 +186,8 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
     if (page < 1 || page > 100000 || size < 1 || size > 100)
       throw std::invalid_argument("Invalid pagination.");
     std::string base = projection(group),
-                filter = " WHERE c.tenant_id=$1 AND c.is_deleted=false AND "
+                filter = " WHERE c.tenant_id=$1 AND c.accounting_unit_id=$3 "
+                         "AND c.is_deleted=false AND "
                          "(strpos(lower(c.name),lower($2))>0";
     if (!group)
       filter += " OR strpos(lower(c.account_number),lower($2))>0 OR "
@@ -195,7 +201,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       std::string source, where, label, unitColumn = "''::text";
       if (kind == "groups") {
         source = "core_customer_groups x";
-        where = "x.tenant_id=$1 AND x.is_deleted=false";
+        where = "x.tenant_id=$1 AND x.is_deleted=false AND x.accounting_unit_id::text=$3";
         label = "x.name";
       } else if (kind == "currencies") {
         source = "core_currencies x";
@@ -219,7 +225,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       const bool accounts = kind == "accounts" || kind == "receivables";
       const std::string f =
           " WHERE " + where + " AND strpos(lower(" + label + "),lower($2))>0" +
-          (accounts ? " AND ($3::text='' OR x.accounting_unit_id::text=$3)"
+          (accounts ? " AND x.accounting_unit_id::text=$3"
                     : " AND $3::text IS NOT NULL");
       auto count =
           co_await db->execSqlCoro("SELECT count(*)::int n FROM " + source + f,
@@ -236,11 +242,11 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
     } else {
       auto count = co_await db->execSqlCoro("SELECT count(*)::int n FROM " +
                                                 table + " c" + filter,
-                                            who.tenantId, search);
+                                            who.tenantId, search, unit);
       auto rows = co_await db->execSqlCoro(
           base + filter +
-              " ORDER BY lower(c.name),c.id LIMIT $3::int OFFSET $4::int",
-          who.tenantId, search, size, (page - 1) * size);
+              " ORDER BY lower(c.name),c.id LIMIT $4::int OFFSET $5::int",
+          who.tenantId, search, unit, size, (page - 1) * size);
       result.result["data"] = Json::arrayValue;
       for (auto &r : rows)
         result.result["data"].append(parse(r["record"].as<std::string>()));
@@ -253,8 +259,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
   } else if (op == "get") {
     auto rows = co_await db->execSqlCoro(
         projection(group) +
-            " WHERE c.tenant_id=$1 AND c.id=$2 AND c.is_deleted=false",
-        who.tenantId, id);
+            " WHERE c.tenant_id=$1 AND c.id=$2 AND c.accounting_unit_id=$3 AND "
+            "c.is_deleted=false",
+        who.tenantId, id, unit);
     if (rows.empty())
       co_return fail("not_found", "Customer record not found.");
     result.result = parse(rows[0]["record"].as<std::string>());
@@ -264,6 +271,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
     std::set<std::string> allowed;
     if (op != "create")
       allowed.insert("version");
+    allowed.insert("accountingUnitId");
     if (op != "delete") {
       allowed.insert("name");
       if (!group)
@@ -280,8 +288,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
         throw std::invalid_argument("Current version required.");
       auto rows = co_await db->execSqlCoro(
           projection(group) + " WHERE c.tenant_id=$1 AND c.id=$2 AND "
-                              "c.is_deleted=false FOR UPDATE OF c",
-          who.tenantId, id);
+                              "c.accounting_unit_id=$3 AND c.is_deleted=false "
+                              "FOR UPDATE OF c",
+          who.tenantId, id, unit);
       if (rows.empty())
         co_return fail("not_found", "Customer record not found.");
       current = parse(rows[0]["record"].as<std::string>());
@@ -321,8 +330,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       if (group) {
         auto linked = co_await db->execSqlCoro(
             "SELECT id FROM core_customers WHERE tenant_id=$1 AND "
-            "customer_group_id=$2 AND is_deleted=false LIMIT 1",
-            who.tenantId, id);
+            "customer_group_id=$2 AND accounting_unit_id=$3 AND "
+            "is_deleted=false LIMIT 1",
+            who.tenantId, id, unit);
         if (!linked.empty())
           co_return fail("conflict",
                          "Move or archive the group's customers first.");
@@ -338,6 +348,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       result.result["deleted"] = true;
     } else {
       validate(b, group);
+      if (!group && b["accountingUnitId"].asString() != unit)
+        co_return fail("validation_error",
+                       "Accounting unit scope does not match.");
       Json::Value snapshots(Json::objectValue);
       if (!group) {
         auto mapping = co_await db->execSqlCoro(
@@ -400,8 +413,10 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
         values += value;
         assign += column + "=" + value;
       };
-      if (group)
+      if (group) {
         add("name", "$3::jsonb->>'name'");
+        add("accounting_unit_id", "($3::jsonb->>'accountingUnitId')::uuid");
+      }
       else {
         for (auto &f : fields)
           add(f.column,
@@ -427,8 +442,9 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
             who.tenantId, id, payload, who.userId);
       auto saved = co_await db->execSqlCoro(
           projection(group) +
-              " WHERE c.tenant_id=$1 AND c.id=$2 AND c.is_deleted=false",
-          who.tenantId, id);
+              " WHERE c.tenant_id=$1 AND c.id=$2 AND c.accounting_unit_id=$3 "
+              "AND c.is_deleted=false",
+          who.tenantId, id, unit);
       result.result = parse(saved[0]["record"].as<std::string>());
     }
   }

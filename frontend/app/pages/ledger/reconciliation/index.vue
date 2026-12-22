@@ -64,6 +64,8 @@ const dateTo = ref('')
 const journalLoading = ref(false)
 const accountsLoading = ref(false)
 
+const leftDatasetName = ref('')
+const rightDatasetName = ref('')
 const processing = ref(false)
 const job = ref<ReconciliationJob | null>(null)
 const jobId = ref('')
@@ -93,8 +95,24 @@ const sourcesReady = computed(() => Boolean(
   (mode.value === 'excel-excel' ? rightDataset.value?.headers.length : rightDataset.value?.kind === 'journal'),
 ))
 const canMap = computed(() => sourcesReady.value && pairs.value.length > 0)
+// Preferred labels entered on the Run & monitor step. Blank falls back to the
+// source's own name (workbook file or journal account), then the generic label.
+// Fallbacks are capped at the 120-char name limit so a long file name can
+// never make an otherwise-valid run fail validation.
+function datasetLabel(preferred: string, source: string | undefined, fallback: string) {
+  if (preferred.trim()) return preferred.trim()
+  const name = source?.trim() || fallback
+  return name.length > 120 ? name.slice(0, 117).trimEnd() + '…' : name
+}
+const leftDatasetLabel = computed(() => datasetLabel(leftDatasetName.value, leftDataset.value?.fileName, 'Dataset A'))
+const rightDatasetLabel = computed(() => datasetLabel(rightDatasetName.value, rightDataset.value?.fileName, 'Dataset B'))
+const datasetNamesInvalid = computed(() => {
+  const left = leftDatasetName.value.trim()
+  const right = rightDatasetName.value.trim()
+  return Boolean(left && right && left.toLocaleLowerCase() === right.toLocaleLowerCase())
+})
 const canProcess = computed(() => {
-  if (!canMap.value || processing.value) return false
+  if (!canMap.value || processing.value || datasetNamesInvalid.value) return false
   if (mode.value === 'excel-excel') return Boolean(leftDataset.value?.file && rightDataset.value?.file)
   return Boolean(
     leftDataset.value?.file && selectedAccountId.value && unitId.value && dateFrom.value && dateTo.value && !dateRangeInvalid.value,
@@ -133,6 +151,8 @@ function resetWizard() {
   accountSearch.value = ''
   dateFrom.value = ''
   dateTo.value = ''
+  leftDatasetName.value = ''
+  rightDatasetName.value = ''
   processing.value = false
   error.value = ''
   notice.value = ''
@@ -177,6 +197,8 @@ async function selectMode(value: ReconciliationMode) {
   pairs.value = []
   selectedAccountId.value = ''
   accountSearch.value = ''
+  leftDatasetName.value = ''
+  rightDatasetName.value = ''
   resetResult()
   error.value = ''
   notice.value = ''
@@ -414,6 +436,9 @@ async function processReconciliation() {
     left: { sheet: leftDataset.value.sheetName },
     right: mode.value === 'excel-excel' && rightDataset.value ? { sheet: rightDataset.value.sheetName } : undefined,
     pairs: pairs.value.map(pair => ({ left: pair.left, right: pair.right, algorithm: pair.algorithm, reversed: pair.reversed === true })),
+    // Preferred A/B labels (effective names, so blanks send the source name).
+    leftDatasetName: leftDatasetLabel.value,
+    rightDatasetName: rightDatasetLabel.value,
     accountingUnitId: mode.value === 'excel-journal' ? unitId.value : undefined,
     accountId: mode.value === 'excel-journal' ? selectedAccountId.value : undefined,
     dateFrom: mode.value === 'excel-journal' ? dateFrom.value : undefined,
@@ -437,6 +462,11 @@ async function processReconciliation() {
     error.value = cause?.data?.statusMessage || cause?.statusMessage || cause?.message || 'The reconciliation job could not be started.'
   }
 }
+
+// A preferred name belongs to the source it was typed for: replacing or
+// clearing that source drops its name so it cannot label a different file.
+watch(leftDataset, () => { leftDatasetName.value = '' })
+watch(rightDataset, () => { rightDatasetName.value = '' })
 
 watch(unitId, value => {
   if (mode.value === 'excel-journal' && value) {
@@ -642,6 +672,38 @@ onBeforeUnmount(closeProgress)
           <div class="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/50"><p class="text-[10px] text-slate-400">Dataset B</p><p class="mt-2 truncate text-[11px] font-semibold text-slate-700 dark:text-slate-200">{{ rightDataset?.fileName }}</p><p class="mt-1 text-[10px] text-slate-400">{{ rightDataset?.totalRows.toLocaleString() }} records</p></div>
           <div class="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/50"><p class="text-[10px] text-slate-400">Comparison rules</p><p class="mt-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200">{{ pairs.length }} field {{ pairs.length === 1 ? 'pair' : 'pairs' }}</p><p class="mt-1 text-[10px] text-slate-400">All rules must pass</p></div>
         </div>
+
+        <section class="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/50" aria-labelledby="dataset-names-title">
+          <h3 id="dataset-names-title" class="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Name your datasets</h3>
+          <p class="mt-1 text-[10px] leading-4 text-slate-400">These preferred names label Dataset A and Dataset B in the Differences step and are saved with the activity when you save it to history. Leave a name blank to use its source name.</p>
+          <div class="mt-3 grid gap-3 sm:grid-cols-2">
+            <label class="block">
+              <span class="mb-1.5 block text-[10px] font-semibold text-slate-600 dark:text-slate-300">Dataset A name</span>
+              <input
+                v-model="leftDatasetName"
+                type="text"
+                maxlength="120"
+                :placeholder="leftDataset?.fileName || 'Dataset A'"
+                :disabled="processing"
+                class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-[11px] text-slate-700 outline-none placeholder:text-slate-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+              <span class="mt-1 block truncate text-[9px] text-slate-400">Source: {{ leftDataset?.fileName || 'Dataset A' }}</span>
+            </label>
+            <label class="block">
+              <span class="mb-1.5 block text-[10px] font-semibold text-slate-600 dark:text-slate-300">Dataset B name</span>
+              <input
+                v-model="rightDatasetName"
+                type="text"
+                maxlength="120"
+                :placeholder="rightDataset?.fileName || 'Dataset B'"
+                :disabled="processing"
+                class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-[11px] text-slate-700 outline-none placeholder:text-slate-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+              <span class="mt-1 block truncate text-[9px] text-slate-400">Source: {{ rightDataset?.fileName || 'Dataset B' }}</span>
+            </label>
+          </div>
+          <p v-if="datasetNamesInvalid" class="mt-2 text-[10px] text-rose-600 dark:text-rose-300" role="alert">Dataset A and Dataset B names must be different so the results stay unambiguous.</p>
+        </section>
 
         <div v-if="mode === 'excel-journal'" class="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/25">
           <CalendarDays :size="16" class="mt-0.5 shrink-0 text-blue-600 dark:text-blue-300" /><div><p class="text-[11px] font-semibold text-blue-900 dark:text-blue-200">Journal scope</p><p class="mt-1 text-[10px] leading-4 text-blue-700 dark:text-blue-300">{{ selectedAccount?.accountNumber }} · {{ selectedAccount?.accountName }} &nbsp;|&nbsp; {{ dateFrom }} to {{ dateTo }}</p></div>

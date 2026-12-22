@@ -1,0 +1,107 @@
+// Report generation POST contract: selection/params travel in the request
+// body (never the page URL), and the server validates the whole payload
+// against the report catalogue before loading any data.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import ts from '../../frontend/node_modules/typescript/lib/typescript.js'
+
+const transpile = (file) =>
+  ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+const dataUrl = (js) => `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`
+const rewrite = (js, map) => {
+  let out = js
+  for (const [spec, url] of Object.entries(map))
+    out = out.split(`'${spec}'`).join(JSON.stringify(url)).split(`"${spec}"`).join(JSON.stringify(url))
+  return out
+}
+const structureUrl = dataUrl(transpile('frontend/app/features/reports/report-structure.ts'))
+const { buildReportGenerationRequest, validateReportGenerationRequest } = await import(
+  dataUrl(rewrite(transpile('frontend/app/features/reports/report-generation.ts'), { './report-structure': structureUrl }))
+)
+const { createReportParams } = await import(dataUrl(transpile('frontend/app/features/reports/report-params.ts')))
+
+let checks = 0
+const check = (condition, label) => { assert.ok(condition, label); checks++ }
+const throws = (fn, label) => { assert.throws(fn, Error, label); checks++ }
+
+const unit = '92000000-0000-4000-8000-000000000100'
+const center = '92000000-0000-4000-8000-000000000700'
+const account = '92000000-0000-4000-8000-000000000300'
+const period = '92000000-0000-4000-8000-000000000900'
+const params = {
+  ...createReportParams('2026-10-15'),
+  accountId: account,
+  costCenterId: center,
+  tbRevalue: true,
+  trialBalanceAccountScope: 'with-transactions',
+}
+
+// Chart of Accounts: parameter-free body regardless of stale form state.
+const chartPayload = buildReportGenerationRequest({
+  accountingUnitId: unit,
+  selection: { typeId: 'chart-of-accounts', optionId: 'chart-of-accounts', subtype: '' },
+  params,
+})
+check(chartPayload.reportTypeId === 'chart-of-accounts' && chartPayload.reportSubtype === '', 'chart payload selection')
+check(Object.keys(chartPayload.params).length === 0, 'chart payload has no params')
+
+// Standard Trial Balance: every param rides in the POST body.
+const tbPayload = buildReportGenerationRequest({
+  accountingUnitId: unit,
+  selection: { typeId: 'trial-balance', optionId: 'trial-balance', subtype: 'II' },
+  params,
+})
+check(tbPayload.reportSubtype === 'II', 'trial balance subtype in body')
+check(tbPayload.params.startDate === '2026-10-01' && tbPayload.params.endDate === '2026-10-15', 'trial balance dates in body')
+check(tbPayload.params.accountScope === 'with-transactions' && tbPayload.params.revalue === true, 'trial balance scope/flags in body')
+check(tbPayload.params.costCenterId === center && tbPayload.params.accountId === account, 'trial balance OU/account in body')
+
+// Validation accepts the built payloads and normalizes defaults.
+const chart = validateReportGenerationRequest(chartPayload)
+check(chart.reportOption.id === 'chart-of-accounts' && Object.keys(chart.params).length === 0, 'chart request validates')
+const tb = validateReportGenerationRequest({
+  ...tbPayload,
+  params: { startDate: '2026-10-01', endDate: '2026-10-31', costCenterId: 'unassigned' },
+})
+check(tb.params.accountScope === 'all' && tb.params.gl === false && tb.params.costCenterId === 'unassigned', 'trial balance defaults + unassigned center')
+check(tb.reportSubtype === 'II', 'validated subtype retained')
+const prior = validateReportGenerationRequest(buildReportGenerationRequest({
+  accountingUnitId: unit,
+  selection: { typeId: 'balance-sheet', optionId: 'prior-period', subtype: 'I' },
+  params: { ...params, selectedPeriodId: period },
+}))
+check(prior.params.selectedPeriodId === period && prior.params.withoutTransactions === false, 'balance-sheet prior period validates')
+
+// Validation rejects anything outside the catalogue contract.
+throws(() => validateReportGenerationRequest(null), 'non-object rejected')
+throws(() => validateReportGenerationRequest({ ...tbPayload, url: 'x' }), 'unknown top-level field rejected')
+throws(() => validateReportGenerationRequest({ ...tbPayload, accountingUnitId: 'not-a-uuid' }), 'invalid unit rejected')
+throws(() => validateReportGenerationRequest({ ...chartPayload, reportSubtype: 'I' }), 'subtype on parameter-free option rejected')
+throws(() => validateReportGenerationRequest({ ...tbPayload, reportSubtype: 'IV' }), 'unknown subtype rejected')
+throws(() => validateReportGenerationRequest({ ...tbPayload, params: { ...tbPayload.params, evil: true } }), 'unknown param rejected')
+throws(() => validateReportGenerationRequest({ ...tbPayload, params: { ...tbPayload.params, endDate: '2026-09-30' } }), 'end before start rejected')
+throws(() => validateReportGenerationRequest({ ...tbPayload, params: { ...tbPayload.params, accountId: 'cash' } }), 'invalid account id rejected')
+throws(() => validateReportGenerationRequest({
+  accountingUnitId: unit,
+  reportTypeId: 'trial-balance',
+  reportOptionId: 'prior-period',
+  reportSubtype: '',
+  params: { accountId: '', costCenterId: '' },
+}), 'prior period without selected period rejected')
+
+// Page contract: POST generation, memory-only selection, FAB + modal.
+const page = fs.readFileSync('frontend/app/pages/ledger/reports/index.vue', 'utf8')
+check(page.includes("method: 'POST'") && page.includes("'/api/ledger/reports/generate'"), 'page generates via POST')
+check(!page.includes('?type=') && !page.includes('query: { ...route.query'), 'page never writes selection to the URL')
+check(page.includes('aria-label="Configure report"'), 'configure FAB present')
+check(page.includes('v-if="showConfigFab && !configModalOpen"'), 'FAB gated on selection-card visibility state')
+check(page.includes('ref="reportSelectionRef"') && page.includes('rect.top <= -rect.height * 0.8'), 'FAB activates only once selection card is 80% out of view')
+check(!page.includes('resultsInView') && !page.includes('reportResultsRef'), 'FAB no longer triggered by the results section')
+check(page.includes('<ModalShell') && page.includes('openConfigModal') && page.includes('submitConfigModal'), 'configure modal wired')
+check(page.includes('Object.assign(draftSelection, selection)') && page.includes('Object.assign(draftParams, params)'), 'modal preselected from current selection/params')
+check(fs.existsSync('frontend/server/api/ledger/reports/generate.post.ts'), 'POST BFF endpoint exists')
+check(fs.readFileSync('frontend/server/api/ledger/reports/generate.post.ts', 'utf8').includes('reportGenerationRequest'), 'POST endpoint delegates to generation service')
+
+console.log(`${checks} report generation POST checks passed`)

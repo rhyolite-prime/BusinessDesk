@@ -2,7 +2,7 @@
 
 ## Deployment
 
-Apply migrations in order through **028_supplier_optional_gl_defaults.sql** to the backend database/schema,
+Apply migrations in order through **052_shared_config_units.sql** to the backend database/schema,
 then rebuild/restart C++ and Nuxt. Apply migrations in order, using an explicit
 matching `search_path` for custom schemas. The API fails closed with
 `schema_not_ready` / 503 if prerequisite tables are missing, or
@@ -11,7 +11,7 @@ Nuxt displays the migration to apply.
 No runtime table creation or demo persistence is used.
 
 ```sh
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f database/migrations/028_supplier_optional_gl_defaults.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f database/migrations/052_shared_config_units.sql
 ```
 
 The **016** down migration drops supplier data, indexes, triggers, voucher FK and reset

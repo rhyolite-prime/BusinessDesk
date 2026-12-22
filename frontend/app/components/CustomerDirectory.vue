@@ -37,6 +37,8 @@ const endpoint = computed(
   () => `/api/shared/${props.group ? 'customer-groups' : 'customers'}`,
 )
 const identity = () => `${user.value?.accountId}:${user.value?.username}`
+const { businessId, ensureBusiness } = useActiveBusiness()
+const unitQuery = () => ({ accountingUnitId: businessId.value })
 const detail = computed(() => editing.value as CustomerRecord | null)
 const message = (e: any) =>
   e?.data?.statusMessage || 'Request failed. Please retry.'
@@ -53,7 +55,7 @@ async function load(nextPage = page.value) {
       data: (CustomerRecord | Group)[]
       totalCount: number
     }>(endpoint.value, {
-      query: { pageNo: page.value, pageSize: 20, query: search.value },
+      query: { pageNo: page.value, pageSize: 20, query: search.value, ...unitQuery() },
     })
     if (current !== generation || who !== identity()) return
     rows.value = r.data
@@ -82,7 +84,7 @@ async function open(row?: CustomerRecord | Group, view = false) {
   formError.value = ''
   try {
     const result = row
-      ? await request<CustomerRecord | Group>(`${endpoint.value}/${row.id}`)
+      ? await request<CustomerRecord | Group>(`${endpoint.value}/${row.id}`, { query: unitQuery() })
       : null
     if (current !== generation || who !== identity()) return
     editing.value = result
@@ -126,7 +128,7 @@ async function save() {
     if (editing.value) Object.assign(body, { version: editing.value.version })
     await request(
       `${endpoint.value}${editing.value ? `/${editing.value.id}` : ''}`,
-      { method: editing.value ? 'PUT' : 'POST', body },
+      { method: editing.value ? 'PUT' : 'POST', body, query: unitQuery() },
     )
     if (current !== generation || who !== identity()) return
     dialog.value = false
@@ -154,6 +156,7 @@ async function remove() {
     await request(`${endpoint.value}/${deletion.value.id}`, {
       method: 'DELETE',
       body: { version: deletion.value.version },
+      query: unitQuery(),
     })
     if (current !== generation || who !== identity()) return
     deletion.value = null
@@ -181,7 +184,8 @@ watch(identity, () => {
   Object.assign(form, blankCustomer())
   if (user.value) void load(1)
 })
-onMounted(() => load())
+onMounted(async () => { await ensureBusiness(); await load() })
+watch(businessId, () => { void load() })
 onUnmounted(() => {
   generation++
   lifecycle++
