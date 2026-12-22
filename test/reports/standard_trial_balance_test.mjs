@@ -66,6 +66,7 @@ const check = (condition, label) => { assert.ok(condition, label); checks++ }
 // Sub-type I (type-2.pdf): closing Debit/Credit, non-zero ending balances only.
 const one = build('I')
 check(one.report.id === 'standard-trial-balance-i', 'I id')
+check(one.report.title === 'STANDARD TRIAL BALANCE — CLOSING BALANCES ONLY', 'I descriptive title')
 check(one.report.columns.map((c) => c.title).join('|') === 'General Ledger #||Debit|Credit', 'I columns')
 check(byNumber(one, '1001').join('|') === '1001|Cash|130.00|0.00', 'I cash closing debit')
 check(byNumber(one, '1002').join('|') === '1002|Bank|0.00|30.00', 'I bank closing credit')
@@ -78,6 +79,7 @@ check(!one.warnings.some((w) => w.includes('does not balance')), 'I balanced: no
 
 // Sub-type II (type-1.pdf): Beginning | Transactions Dr/Cr | Ending, transacting accounts only.
 const two = build('II')
+check(two.report.title === 'STANDARD TRIAL BALANCE — ACTIVITY DETAIL — ACCOUNTS WITH TRANSACTIONS', 'II descriptive title')
 check(two.report.landscape === true, 'II landscape')
 check(byNumber(two, '1001').join('|') === '1001|Cash|100.00|50.00|20.00|130.00', 'II cash movement')
 check(byNumber(two, '1002').join('|') === '1002|Bank|0.00|0.00|30.00|(30.00)', 'II bank credit ending in parentheses')
@@ -88,6 +90,7 @@ check(grand2.join('|') === '|GRAND TOTAL|100.00|||100.00', 'II grand total under
 
 // Sub-type III (type-3.pdf): same columns, full chart including zero rows.
 const three = build('III')
+check(three.report.title === 'STANDARD TRIAL BALANCE — FULL ACCOUNT LISTING — ALL ACCOUNTS', 'III descriptive title')
 check(byNumber(three, '1003').join('|') === '1003|Petty Cash|0.00|0.00|0.00|0.00', 'III includes zero accounts')
 check(byNumber(three, '3001').join('|') === '3001|Equity|(100.00)|0.00|0.00|(100.00)', 'III equity beginning credit')
 check(three.report.sections.at(-1).rows[0].join('|') === '|GRAND TOTAL|0.00|||0.00', 'III grand total nets to zero')

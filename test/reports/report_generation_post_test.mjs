@@ -21,6 +21,7 @@ const { buildReportGenerationRequest, validateReportGenerationRequest } = await 
   dataUrl(rewrite(transpile('frontend/app/features/reports/report-generation.ts'), { './report-structure': structureUrl }))
 )
 const { createReportParams } = await import(dataUrl(transpile('frontend/app/features/reports/report-params.ts')))
+const { findReportOption, findReportType, reportSubtypeLabel } = await import(structureUrl)
 
 let checks = 0
 const check = (condition, label) => { assert.ok(condition, label); checks++ }
@@ -54,6 +55,14 @@ const tbPayload = buildReportGenerationRequest({
   params,
 })
 check(tbPayload.reportSubtype === 'II', 'trial balance subtype in body')
+const standardOption = findReportOption(findReportType('trial-balance'), 'trial-balance')
+check(standardOption.subtypes.map((s) => s.value).join('|') === 'I|II|III', 'standard subtype stable values retained')
+check(
+  standardOption.subtypes.map((s) => s.label).join('|') ===
+    'Closing Balances Only|Activity Detail — Accounts with Transactions|Full Account Listing — All Accounts',
+  'standard subtype descriptive labels',
+)
+check(reportSubtypeLabel(standardOption, 'II') === 'Activity Detail — Accounts with Transactions', 'standard subtype label lookup')
 check(tbPayload.params.startDate === '2026-10-01' && tbPayload.params.endDate === '2026-10-15', 'trial balance dates in body')
 check(tbPayload.params.accountScope === 'with-transactions' && tbPayload.params.revalue === true, 'trial balance scope/flags in body')
 check(tbPayload.params.costCenterId === center && tbPayload.params.accountId === account, 'trial balance OU/account in body')
@@ -112,6 +121,7 @@ check(!page.includes('resultsInView'), 'FAB no longer triggered by the results s
 check(page.includes('ref="reportResultsRef"') && page.includes('scrollReportResultsIntoView()'), 'results card referenced for scroll-into-view on generate')
 check(page.includes("behavior: reduceMotion ? 'auto' : 'smooth'") && page.includes("block: 'start'"), 'generate smooth-scrolls results card to the top (reduced-motion aware)')
 check(page.includes('<ModalShell') && page.includes('openConfigModal') && page.includes('submitConfigModal'), 'configure modal wired')
+check(page.includes('{{ subtype.label }}') && page.includes('reportSubtypeLabel(activeOption.value, selection.subtype)'), 'subtype dropdowns and summaries use descriptive labels')
 check(page.includes('Object.assign(draftSelection, selection)') && page.includes('Object.assign(draftParams, params)'), 'modal preselected from current selection/params')
 check(fs.existsSync('frontend/server/api/ledger/reports/generate.post.ts'), 'POST BFF endpoint exists')
 check(fs.readFileSync('frontend/server/api/ledger/reports/generate.post.ts', 'utf8').includes('reportGenerationRequest'), 'POST endpoint delegates to generation service')
