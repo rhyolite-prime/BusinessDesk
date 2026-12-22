@@ -2,6 +2,7 @@
 import type { AccountDetail } from '../../../features/ledger/account-detail-types'
 import { formatReportDate, formatReportTimestamp } from '../../../features/reports/report-timestamp'
 import { buildStandardTrialBalance } from '../../../features/reports/standard-trial-balance'
+import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import type { FinancialSnapshot } from '../../../features/reports/financial-reports'
 import type { EmbeddedReport } from '../../../features/reports/report-types'
 import {
@@ -162,6 +163,15 @@ const accountChoices = computed(() =>
     type: 'GL accounts',
   })),
 )
+// The "OU" report param is the cost-center searchable dropdown, as on the
+// journal entry form (accounting unit itself comes from the shared ledger
+// unit selection). Centers are scoped to that accounting unit.
+const costCenterId = ref('')
+const directoryCenters = ref<{ id: string; name: string; parentId?: string | null }[]>([])
+const centerChoices = computed(() => [
+  { id: 'unassigned', label: 'Unassigned only', type: 'Scope', groupKey: 'scope' },
+  ...costCenterOptions(directoryCenters.value),
+])
 async function allPages<T>(resource: string, unit: string, current: number, valid: () => boolean): Promise<T[]> {
   const rows: T[] = []
   for (let pageNo = 1; ; pageNo++) {
@@ -179,16 +189,20 @@ async function loadDirectories() {
   const current = ++directoryGeneration
   const unit = unitId.value
   directoryAccounts.value = []
+  directoryCenters.value = []
   directoryError.value = ''
   directoryLoading.value = !!unit
   if (!unit) return
   try {
-    directoryAccounts.value = await allPages<AccountDetail>(
-      'accounts',
-      unit,
-      current,
-      () => current === directoryGeneration,
-    )
+    const [accounts, centers] = await Promise.all([
+      allPages<AccountDetail>('accounts', unit, current, () => current === directoryGeneration),
+      request<{ data: { id: string; name: string; parentId?: string | null }[] }>('/api/shared/cost-centers', {
+        query: { accountingUnitId: unit },
+      }),
+    ])
+    if (current !== directoryGeneration) return
+    directoryAccounts.value = accounts
+    directoryCenters.value = centers.data
   } catch (e: any) {
     if (current === directoryGeneration)
       directoryError.value = e?.data?.statusMessage || 'Unable to load account options.'
@@ -262,6 +276,7 @@ function periodOptionLabel(period: AccountingPeriod): string {
 const notice = ref('')
 watch(unitId, () => {
   accountId.value = ''
+  costCenterId.value = ''
   selectedPeriodId.value = ''
   notice.value = ''
   void loadDirectories()
@@ -302,6 +317,7 @@ watch(
     startDate,
     endDate,
     accountId,
+    costCenterId,
     selectedPeriodId,
     trialBalanceAccountScope,
     tbRevalue,
@@ -352,6 +368,14 @@ async function generate() {
       request<{ timeZone: string }>(`/api/ledger/accounting-units/${unit}`).catch(() => null),
     ])
     if (current !== generation) return
+    // Retain historical cost centers from the snapshot for the picker.
+    for (const line of data.lines)
+      if (line.costCenterId && !directoryCenters.value.some((c) => c.id === line.costCenterId))
+        directoryCenters.value.push({
+          id: line.costCenterId,
+          name: line.costCenter || 'Unavailable cost center',
+          parentId: null,
+        })
     const result = buildStandardTrialBalance(
       { ...data, generatedAt: formatReportTimestamp(data.generatedAt, unitData?.timeZone || 'UTC') },
       {
@@ -361,6 +385,11 @@ async function generate() {
         accountId: accountId.value,
         accountLabel: accountChoices.value.find((a) => a.id === accountId.value)?.label || '',
         scope: trialBalanceAccountScope.value,
+        costCenterId: costCenterId.value,
+        costCenterName:
+          costCenterId.value === 'unassigned'
+            ? 'Unassigned cost center'
+            : directoryCenters.value.find((c) => c.id === costCenterId.value)?.name || '',
         ledgerFilters: { revalue: tbRevalue.value, gl: tbGl.value, ar: tbAr.value, ap: tbAp.value },
         periodState: periodStateFor(endDate.value),
       },
@@ -514,21 +543,16 @@ onBeforeUnmount(() => {
         </div>
         <form class="mt-4" @submit.prevent="generate">
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <!-- OU (shared by all report options) -->
-          <FormField label="OU" required hint="Accounting unit">
-            <select
-              v-model="unitId"
-              required
-              aria-label="OU"
-              :disabled="unitsLoading"
-              class="report-input"
-            >
-              <option value="" disabled>{{ unitsLoading ? 'Loading OUs…' : 'Select an OU' }}</option>
-              <option v-for="unit in units" :key="unit.id" :value="unit.id">
-                {{ unit.code }} · {{ unit.name }}
-              </option>
-            </select>
-          </FormField>
+          <!-- OU = cost center (shared by all report options), as on the journal entry form -->
+          <AccountControlPicker
+            show-label
+            v-model="costCenterId"
+            kind="cost-centers"
+            label="Cost center"
+            empty-label="All cost centers"
+            :options="centerChoices"
+            :disabled="directoryLoading || !unitId"
+          />
 
           <!-- Trial Balance option -->
           <template v-if="activeOption.params === 'trial-balance'">

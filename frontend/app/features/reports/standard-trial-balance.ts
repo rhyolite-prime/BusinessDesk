@@ -19,6 +19,8 @@ import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types
  * as in the samples. Classification uses AccountType only (Asset, Liability,
  * Equity, Revenue, Expense, Unknown), as elsewhere in reporting.
  *
+ * The OU param is a cost-center filter (all centers, one center, or
+ * unassigned-only); amounts are computed from lines carrying that center.
  * The Accounts scope dropdown (All / with / without transactions) further
  * filters the sub-type's base rows by period activity. The Revalue and
  * G/L · A/R · AP ledger-type checkboxes are accepted here but do not yet
@@ -34,6 +36,9 @@ export interface StandardTrialBalanceOptions {
   endDate: string
   accountId?: string
   accountLabel?: string
+  /** Cost-center (OU) filter; 'unassigned' means lines with no cost center. */
+  costCenterId?: string
+  costCenterName?: string
   scope?: TrialBalanceAccountScope
   ledgerFilters?: { revalue: boolean; gl: boolean; ar: boolean; ap: boolean }
   /** 'Closed Period' when the end date falls in a closed accounting period. */
@@ -100,8 +105,10 @@ export function buildStandardTrialBalance(
     }
     return row
   }
+  const centerFilter = options.costCenterId || ''
   for (const line of snapshot.lines) {
     if (accountFilter && line.accountId !== accountFilter) continue
+    if (centerFilter && (centerFilter === 'unassigned' ? line.costCenterId : line.costCenterId !== centerFilter)) continue
     const dr = micros(line.debit)
     const cr = micros(line.credit)
     const row = bucket(line.accountId)
@@ -121,6 +128,8 @@ export function buildStandardTrialBalance(
     warnings.push('Historical account types differ from the current chart. Statements use the current chart classification; review reclassifications.')
   if (snapshot.lines.some((l) => !snapshot.accounts.some((a) => a.id === l.accountId)))
     warnings.push('Historical deleted/unavailable accounts are included using their posted line identity; review their AccountType in the Chart of Accounts.')
+  if (centerFilter)
+    warnings.push('Cost-center-filtered trial balance may not balance if only one side of a journal carries this cost center.')
   const filters = options.ledgerFilters
   if (filters && (filters.revalue || filters.gl || filters.ar || filters.ap))
     warnings.push('Revalue and ledger-type (G/L, A/R, AP) filters are not applied yet; amounts include all posted accounts.')
@@ -145,6 +154,13 @@ export function buildStandardTrialBalance(
           return a ? `${a.number} · ${a.name}` : ''
         })()
       : '')
+  const centerName = !centerFilter
+    ? ''
+    : centerFilter === 'unassigned'
+      ? 'Unassigned cost center'
+      : options.costCenterName?.trim() ||
+        snapshot.lines.find((l) => l.costCenterId === centerFilter && l.costCenter)?.costCenter ||
+        'Unavailable cost center'
   const scopeLabel =
     scope === 'with-transactions'
       ? ' · Accounts with transactions'
@@ -251,7 +267,7 @@ export function buildStandardTrialBalance(
       title: `STANDARD TRIAL BALANCE ${subtype}`,
       companyName: snapshot.companyName || 'Company profile not configured',
       generatedAt: snapshot.generatedAt,
-      subtitle: `${snapshot.unitName} · ${snapshot.currencyCode} (base) · Trial Balance for the Period ${formatReportDate(startDate)} to ${formatReportDate(endDate)} (${periodState})${accountLabel ? ` · Account: ${accountLabel}` : ''}${scopeLabel}`,
+      subtitle: `${snapshot.unitName} · ${snapshot.currencyCode} (base) · Trial Balance for the Period ${formatReportDate(startDate)} to ${formatReportDate(endDate)} (${periodState})${centerName ? ` · Cost center: ${centerName}` : ''}${accountLabel ? ` · Account: ${accountLabel}` : ''}${scopeLabel}`,
       columns,
       sections,
       landscape: subtype !== 'I',

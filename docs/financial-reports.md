@@ -32,8 +32,10 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 | Trial Balance | Standard Trial Balance (I, II, III) · Prior Period (none) · Fx Revaluations (I, II) |
 | Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
 
-Params are per report option (OU — accounting unit — account number, plus
-dates/accounting period and include checkboxes as specified for the option).
+Params are per report option (OU — the cost-center searchable dropdown, as
+on the journal entry form — account number, plus dates/accounting period
+and include checkboxes as specified for the option). The accounting unit
+itself comes from the shared ledger unit selection.
 The sidebar links to All Reports, not individual report pages. Old
 financial/chart URLs redirect here.
 
