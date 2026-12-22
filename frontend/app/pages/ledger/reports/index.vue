@@ -311,11 +311,22 @@ watch([selection, params], () => {
 // intersecting) also prevents activation while the card is below the fold.
 const configModalOpen = ref(false)
 const reportSelectionRef = ref<HTMLElement | null>(null)
+const reportResultsRef = ref<HTMLElement | null>(null)
 const showConfigFab = ref(false)
 let selectionResizeObserver: ResizeObserver | undefined
 function updateConfigFabVisibility() {
   const rect = reportSelectionRef.value?.getBoundingClientRect()
   showConfigFab.value = !!rect && rect.height > 0 && rect.top <= -rect.height * 0.8
+}
+function scrollReportResultsIntoView() {
+  // Align the results card's top (below the fixed header, via scroll-mt-24)
+  // with the viewport top: that shows the whole card whenever it fits, and
+  // its top otherwise. Respect reduced-motion preferences.
+  const reduceMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  reportResultsRef.value?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
 }
 function openConfigModal() {
   Object.assign(draftSelection, selection)
@@ -345,6 +356,9 @@ function periodStateFor(end: string): string {
   return 'Unclosed Period'
 }
 async function generate() {
+  // On Generate, bring the Report Results card into view (smoothly) so the
+  // generating status, result, or error is immediately visible.
+  scrollReportResultsIntoView()
   if (!unitId.value) {
     report.value = null
     reportWarnings.value = []
@@ -608,7 +622,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Report Results -->
-    <div class="scroll-mt-24">
+    <div ref="reportResultsRef" class="scroll-mt-24">
     <BaseCard title="Report Results" icon="chart-bar-square" :subtitle="activeLabel">
       <p v-if="generating" role="status" class="flex items-center gap-2 text-sm text-ink-soft">
         <AppIcon name="arrow-path" :size="16" class="animate-spin motion-reduce:animate-none" />

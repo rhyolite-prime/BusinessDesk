@@ -23,8 +23,9 @@ in one card: at the top the user picks **Report Type**, **Report Options**
 and **Sub-type** (if the option has any) from dropdowns (with the last
 closed period for the selected OU displayed boldly on the same card), and
 below a divider line configures the **Report Params** for the selected
-option — changing a dropdown shows/hides those params — then Generate runs
-the report into the separate **Report Results** card below. Only once at
+option — changing a dropdown shows/hides those params — then Generate
+smooth-scrolls the separate **Report Results** card below into view and
+runs the report into it. Only once at
 least 80% of the selection card has scrolled out of view does a floating
 **Configure report** button appear; it opens a small modal containing the same
 report type/option/sub-type dropdowns and params, preselected with the
