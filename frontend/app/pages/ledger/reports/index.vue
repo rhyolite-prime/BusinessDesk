@@ -580,9 +580,7 @@ onBeforeUnmount(() => {
           </select>
         </FormField>
         <FormField
-          label="Sub-type"
-          :hint="activeOption.subtypes.length ? `${activeOption.label} sub-type` : `None — ${activeOption.label} has no sub-types`"
-        >
+          label="Sub-type">
           <select
             :value="selection.subtype"
             aria-label="Sub-type"
@@ -597,7 +595,7 @@ onBeforeUnmount(() => {
           </select>
         </FormField>
       </div>
-      <p class="mt-3 text-xs text-ink-faint">{{ activeOption.description }}</p>
+       
 
       <div class="mt-6 border-t border-line pt-5">
 
