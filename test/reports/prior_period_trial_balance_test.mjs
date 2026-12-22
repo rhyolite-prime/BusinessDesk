@@ -64,7 +64,7 @@ const snapshot = {
   companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
   generatedAt: '2022-02-01T10:00:00Z', through: '2022-01-31', accounts, lines, budgets: [],
 }
-const period = { beginDate: '2021-12-01', endDate: '2021-12-31', status: 'closed' }
+const period = { beginDate: '2021-12-01', endDate: '2021-12-31' }
 const build = (extra = {}, data = snapshot) => buildPriorPeriodTrialBalance(data, { ...period, ...extra })
 const rowsOf = (result) => result.report.sections.flatMap((s) => s.rows)
 const byNumber = (result, number) => rowsOf(result).find((r) => r[0] === number)
@@ -106,9 +106,9 @@ check(rowsOf(inactive).filter((r) => r[0]).length === 2, 'without-transactions r
 check(inactive.report.sections.at(-1).rows[0].join('|') === '|GRAND TOTAL|0.00|100.00', 'without-transactions grand total')
 check(inactive.report.subtitle.includes('Accounts without transactions'), 'without-transactions subtitle')
 
-// Period status, account filter and cost-center filter.
-check(build({ status: 'open' }).report.subtitle.includes('(Unclosed Period)'), 'open period qualifier')
-check(build({ status: 'locked' }).report.subtitle.includes('(Closed Period)'), 'locked period qualifier')
+// Closed-period heading, account filter and cost-center filter.
+check(build().report.subtitle.includes('(Closed Period)'), 'prior period always marked closed')
+check(!build().report.subtitle.includes('(Unclosed Period)'), 'prior period never marked unclosed')
 const single = build({ accountId: 'cash', accountLabel: '1001 · Cash' })
 check(rowsOf(single).filter((r) => r[0] === '1001').length === 1, 'account filter single row')
 check(single.report.subtitle.includes('Account: 1001 · Cash'), 'account filter subtitle')

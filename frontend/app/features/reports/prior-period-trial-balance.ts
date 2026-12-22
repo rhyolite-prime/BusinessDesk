@@ -5,9 +5,10 @@ import { buildStandardTrialBalance } from './standard-trial-balance'
 /**
  * Prior Period Trial Balance, built to `report-templates/prior-period.pdf`:
  * a closing Debit/Credit trial balance as of the selected accounting
- * period's end date ("Trial Balance for the Period Ending: ..."), using
- * subtype-I closing-balance rows from Standard Trial Balance (accounts with
- * a non-zero closing balance through the period end).
+ * period's end date ("Trial Balance for the Period Ending: ... (Closed
+ * Period)"), using subtype-I closing-balance rows from Standard Trial
+ * Balance (accounts with a non-zero closing balance through the period end).
+ * The heading always marks a Prior Period report as a Closed Period.
  *
  * The selected period bounds the optional "without transactions" scope:
  * when enabled, only accounts with a non-zero closing balance and no posted
@@ -18,8 +19,6 @@ import { buildStandardTrialBalance } from './standard-trial-balance'
 export interface PriorPeriodTrialBalanceOptions {
   beginDate: string
   endDate: string
-  /** Accounting-period status; anything other than 'open' is shown closed. */
-  status?: string
   accountId?: string
   accountLabel?: string
   /** Cost-center (OU) filter; 'unassigned' means lines with no cost center. */
@@ -32,7 +31,7 @@ export function buildPriorPeriodTrialBalance(
   snapshot: FinancialSnapshot,
   options: PriorPeriodTrialBalanceOptions,
 ): { report: ReturnType<typeof buildStandardTrialBalance>['report']; warnings: string[] } {
-  const periodState = options.status === 'open' ? 'Unclosed Period' : 'Closed Period'
+  const periodState = 'Closed Period'
   const result = buildStandardTrialBalance(snapshot, {
     subtype: 'I',
     startDate: options.beginDate,

@@ -69,8 +69,8 @@ financial/chart URLs redirect here.
 > (see `frontend/app/features/reports/prior-period-trial-balance.ts`). For
 > Prior Period, the server resolves the selected accounting period by ID and
 > loads the posted snapshot through that period's end date; the report shows
-> closing Debit/Credit balances as of the period ending, with the period
-> state (Closed/Unclosed) in the heading. The "Accounts without
+> closing Debit/Credit balances as of the period ending, with the heading
+> always marked "(Closed Period)". The "Accounts without
 > transactions" option further limits it to accounts with a non-zero closing
 > balance and no posted transactions dated inside the selected period. Other report
 > options remain UI-only pending their functionality details. Balance
