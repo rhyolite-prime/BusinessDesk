@@ -50,6 +50,14 @@ export interface ReportAccountHead {
   parentId?: string | null
 }
 
+export interface ReportGenerationPeriod {
+  id: string
+  period: number
+  beginDate: string
+  endDate: string
+  status: string
+}
+
 export type ReportGenerationResponse =
   | {
       implemented: true
@@ -66,6 +74,13 @@ export type ReportGenerationResponse =
       kind: 'standard-trial-balance'
       snapshot: FinancialSnapshot
       unitTimeZone: string
+    }
+  | {
+      implemented: true
+      kind: 'prior-period-trial-balance'
+      snapshot: FinancialSnapshot
+      unitTimeZone: string
+      period: ReportGenerationPeriod
     }
   | {
       implemented: false

@@ -63,6 +63,106 @@ async function financialSnapshot(event: H3Event, accountingUnitId: string, throu
   }
 }
 
+interface ReportAccountingPeriod {
+  id: string
+  period: number
+  beginDate: string
+  endDate: string
+  status: string
+}
+
+function isValidReportDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const parsed = new Date(`${value}T00:00:00Z`)
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
+/**
+ * Resolve the selected accounting period server-side from its ID. The
+ * period list API is year-scoped, so search the same window offered by the
+ * reports page (with one future year for timezone/new-year edge cases).
+ */
+async function accountingPeriodForReport(
+  event: H3Event,
+  accountingUnitId: string,
+  periodId: string,
+): Promise<ReportAccountingPeriod> {
+  const { accessToken } = await requireBusinessDeskSession(event)
+  const config = useRuntimeConfig(event)
+  const base = String(config.ledgerApiBaseUrl || config.authApiBaseUrl || '').replace(/\/$/, '')
+  if (!base) throw createError({ statusCode: 503, statusMessage: 'Accounting period API is not configured.' })
+
+  const currentYear = new Date().getUTCFullYear()
+  const years = [currentYear + 1, currentYear, currentYear - 1, currentYear - 2]
+  const settled = await Promise.allSettled(
+    years.map((year) =>
+      $fetch<{ success: boolean; result: any; error?: { code?: string; message?: string } }>(
+        `${base}/api/v1/ledger/accounting-periods`,
+        {
+          method: 'GET',
+          query: { accountingUnitId, year },
+          headers: { authorization: `Bearer ${accessToken}` },
+          retry: 0,
+          timeout: 15000,
+        },
+      ),
+    ),
+  )
+
+  let sawSuccessfulList = false
+  let firstError: any
+  for (const result of settled) {
+    if (result.status === 'rejected') {
+      firstError ||= result.reason
+      continue
+    }
+    if (!result.value?.success || !Array.isArray(result.value.result?.items)) continue
+    sawSuccessfulList = true
+    const found = result.value.result.items.find(
+      (item: any) => item && typeof item === 'object' && item.id === periodId,
+    )
+    if (!found) continue
+    if (
+      found.accountingUnitId !== accountingUnitId ||
+      !Number.isInteger(found.period) ||
+      !isValidReportDate(found.beginDate) ||
+      !isValidReportDate(found.endDate) ||
+      found.beginDate > found.endDate ||
+      typeof found.status !== 'string' ||
+      !found.status.trim()
+    )
+      throw createError({ statusCode: 503, statusMessage: 'Accounting period service returned an invalid period.' })
+    return {
+      id: periodId,
+      period: found.period,
+      beginDate: found.beginDate,
+      endDate: found.endDate,
+      status: found.status,
+    }
+  }
+
+  if (sawSuccessfulList)
+    throw createError({ statusCode: 400, statusMessage: 'Selected accounting period is no longer available for this accounting unit.' })
+
+  const code = firstError?.data?.error?.code || firstError?.response?._data?.error?.code
+  if (code === 'schema_not_ready')
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'Apply migration 013_accounting_period_management.sql to manage accounting periods.',
+    })
+  const status = firstError?.response?.status || firstError?.statusCode
+  const messages: Record<number, string> = {
+    400: 'Check the selected accounting unit and accounting period.',
+    401: 'Sign in again.',
+    403: 'Tenant access required.',
+    404: 'Active accounting unit not found.',
+  }
+  throw createError({
+    statusCode: messages[status] ? status : 503,
+    statusMessage: messages[status] || 'Accounting period service unavailable. Please retry.',
+  })
+}
+
 /**
  * POST-only report generation. The browser sends report type, option,
  * sub-type and params in the JSON body; this handler validates that whole
@@ -120,6 +220,22 @@ export async function reportGenerationRequest(event: H3Event): Promise<ReportGen
       kind: 'standard-trial-balance',
       snapshot,
       unitTimeZone: String(unit?.timeZone || 'UTC'),
+    }
+  }
+
+  if (reportType.id === 'trial-balance' && reportOption.id === 'prior-period') {
+    const period = await accountingPeriodForReport(event, accountingUnitId, params.selectedPeriodId!)
+    const [snapshot, unit] = await Promise.all([
+      financialSnapshot(event, accountingUnitId, period.endDate),
+      ledgerSetupRequest(event, `accounting-units/${accountingUnitId}`, 'GET', undefined, undefined, 'accounting-units')
+        .catch(() => null),
+    ])
+    return {
+      implemented: true,
+      kind: 'prior-period-trial-balance',
+      snapshot,
+      unitTimeZone: String(unit?.timeZone || 'UTC'),
+      period,
     }
   }
 

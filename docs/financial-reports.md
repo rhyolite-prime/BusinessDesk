@@ -60,11 +60,19 @@ The sidebar links to All Reports, not individual report pages. Old
 financial/chart URLs redirect here.
 
 > Generation is implemented for **Chart of Accounts** (full chart listing
-> for the selected accounting unit; no sub-types or parameters) and
+> for the selected accounting unit; no sub-types or parameters),
 > **Standard Trial Balance** sub-types I/II/III from the legacy samples in
 > `report-templates/` (type-2.pdf → I,
 > type-1.pdf → II, type-3.pdf → III; see
-> `frontend/app/features/reports/standard-trial-balance.ts`). Other report
+> `frontend/app/features/reports/standard-trial-balance.ts`), and
+> **Prior Period Trial Balance** from `report-templates/prior-period.pdf`
+> (see `frontend/app/features/reports/prior-period-trial-balance.ts`). For
+> Prior Period, the server resolves the selected accounting period by ID and
+> loads the posted snapshot through that period's end date; the report shows
+> closing Debit/Credit balances as of the period ending, with the period
+> state (Closed/Unclosed) in the heading. The "Accounts without
+> transactions" option further limits it to accounts with a non-zero closing
+> balance and no posted transactions dated inside the selected period. Other report
 > options remain UI-only pending their functionality details. Balance
 > Sheet-type params and Comparative Balance Sheet sub-types are provisional
 > pending specification. The AccountType engine and variants documented

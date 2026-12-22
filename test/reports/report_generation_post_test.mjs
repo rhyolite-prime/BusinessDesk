@@ -73,6 +73,16 @@ const prior = validateReportGenerationRequest(buildReportGenerationRequest({
   params: { ...params, selectedPeriodId: period },
 }))
 check(prior.params.selectedPeriodId === period && prior.params.withoutTransactions === false, 'balance-sheet prior period validates')
+const tbPriorPayload = buildReportGenerationRequest({
+  accountingUnitId: unit,
+  selection: { typeId: 'trial-balance', optionId: 'prior-period', subtype: '' },
+  params: { ...params, selectedPeriodId: period, priorWithoutTransactions: true },
+})
+check(tbPriorPayload.reportSubtype === '', 'trial-balance prior period has no subtype')
+check(tbPriorPayload.params.selectedPeriodId === period && tbPriorPayload.params.withoutTransactions === true, 'trial-balance prior period params in body')
+check(tbPriorPayload.params.accountId === account && tbPriorPayload.params.costCenterId === center, 'trial-balance prior period account/center in body')
+const tbPrior = validateReportGenerationRequest(tbPriorPayload)
+check(tbPrior.reportSubtype === '' && tbPrior.params.selectedPeriodId === period && tbPrior.params.withoutTransactions === true, 'trial-balance prior period validates')
 
 // Validation rejects anything outside the catalogue contract.
 throws(() => validateReportGenerationRequest(null), 'non-object rejected')
@@ -105,5 +115,9 @@ check(page.includes('<ModalShell') && page.includes('openConfigModal') && page.i
 check(page.includes('Object.assign(draftSelection, selection)') && page.includes('Object.assign(draftParams, params)'), 'modal preselected from current selection/params')
 check(fs.existsSync('frontend/server/api/ledger/reports/generate.post.ts'), 'POST BFF endpoint exists')
 check(fs.readFileSync('frontend/server/api/ledger/reports/generate.post.ts', 'utf8').includes('reportGenerationRequest'), 'POST endpoint delegates to generation service')
+check(page.includes("data.kind === 'prior-period-trial-balance'") && page.includes('buildPriorPeriodTrialBalance'), 'page builds prior period trial balance')
+const server = fs.readFileSync('frontend/server/utils/report-generation-api.ts', 'utf8')
+check(server.includes("reportOption.id === 'prior-period'") && server.includes('kind: \'prior-period-trial-balance\''), 'server implements prior period trial balance')
+check(server.includes('accountingPeriodForReport') && server.includes('financialSnapshot(event, accountingUnitId, period.endDate)'), 'server resolves selected period and loads snapshot through its end date')
 
 console.log(`${checks} report generation POST checks passed`)

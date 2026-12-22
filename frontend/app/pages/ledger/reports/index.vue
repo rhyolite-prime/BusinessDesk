@@ -2,6 +2,7 @@
 import type { AccountDetail } from '../../../features/ledger/account-detail-types'
 import { formatReportDate, formatReportTimestamp } from '../../../features/reports/report-timestamp'
 import { buildStandardTrialBalance } from '../../../features/reports/standard-trial-balance'
+import { buildPriorPeriodTrialBalance } from '../../../features/reports/prior-period-trial-balance'
 import { chartOfAccountsReport } from '../../../features/reports/chart-of-accounts'
 import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import type { EmbeddedReport } from '../../../features/reports/report-types'
@@ -34,8 +35,9 @@ useHead({ title: 'General Ledger reports' })
  * Selection and params are memory-only state: they are never written to
  * the page URL, and every Generate call POSTs them (plus the globally
  * selected accounting unit) to `/api/ledger/reports/generate`.
- * Standard Trial Balance I/II/III generation is implemented from the
- * `report-templates/` samples; other options remain UI-only for now.
+ * Standard Trial Balance I/II/III and Prior Period Trial Balance generation
+ * are implemented from the `report-templates/` samples; other options remain
+ * UI-only for now.
  * All report data follows the globally selected accounting unit (shared
  * ledger state) and is based on posted ledger transactions only,
  * including posted vouchers, imprests and petty cash.
@@ -405,7 +407,7 @@ async function generate() {
       })
       return
     }
-    // Standard Trial Balance from the posted-ledger snapshot.
+    // Trial Balance reports from the posted-ledger snapshot.
     const snapshot = data.snapshot
     // Retain historical cost centers from the snapshot for the picker.
     for (const line of snapshot.lines)
@@ -415,24 +417,41 @@ async function generate() {
           name: line.costCenter || 'Unavailable cost center',
           parentId: null,
         })
-    const result = buildStandardTrialBalance(
-      { ...snapshot, generatedAt: formatReportTimestamp(snapshot.generatedAt, data.unitTimeZone || 'UTC') },
-      {
-        subtype: selection.subtype as 'I' | 'II' | 'III',
-        startDate: params.startDate,
-        endDate: params.endDate,
-        accountId: params.accountId,
-        accountLabel: accountChoices.value.find((a) => a.id === params.accountId)?.label || '',
-        scope: params.trialBalanceAccountScope,
-        costCenterId: params.costCenterId,
-        costCenterName:
-          params.costCenterId === 'unassigned'
-            ? 'Unassigned cost center'
-            : directoryCenters.value.find((c) => c.id === params.costCenterId)?.name || '',
-        ledgerFilters: { revalue: params.tbRevalue, gl: params.tbGl, ar: params.tbAr, ap: params.tbAp },
-        periodState: periodStateFor(params.endDate),
-      },
-    )
+    const accountLabel = accountChoices.value.find((a) => a.id === params.accountId)?.label || ''
+    const costCenterName =
+      params.costCenterId === 'unassigned'
+        ? 'Unassigned cost center'
+        : directoryCenters.value.find((c) => c.id === params.costCenterId)?.name || ''
+    const result =
+      data.kind === 'prior-period-trial-balance'
+        ? buildPriorPeriodTrialBalance(
+            { ...snapshot, generatedAt: formatReportTimestamp(snapshot.generatedAt, data.unitTimeZone || 'UTC') },
+            {
+              beginDate: data.period.beginDate,
+              endDate: data.period.endDate,
+              status: data.period.status,
+              accountId: params.accountId,
+              accountLabel,
+              costCenterId: params.costCenterId,
+              costCenterName,
+              withoutTransactions: params.priorWithoutTransactions,
+            },
+          )
+        : buildStandardTrialBalance(
+            { ...snapshot, generatedAt: formatReportTimestamp(snapshot.generatedAt, data.unitTimeZone || 'UTC') },
+            {
+              subtype: selection.subtype as 'I' | 'II' | 'III',
+              startDate: params.startDate,
+              endDate: params.endDate,
+              accountId: params.accountId,
+              accountLabel,
+              scope: params.trialBalanceAccountScope,
+              costCenterId: params.costCenterId,
+              costCenterName,
+              ledgerFilters: { revalue: params.tbRevalue, gl: params.tbGl, ar: params.tbAr, ap: params.tbAp },
+              periodState: periodStateFor(params.endDate),
+            },
+          )
     if (current !== generation) return
     report.value = result.report
     reportWarnings.value = result.warnings
