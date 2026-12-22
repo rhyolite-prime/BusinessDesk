@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { AccountDetail } from '../../../features/ledger/account-detail-types'
-import { formatReportDate } from '../../../features/reports/report-timestamp'
+import { formatReportDate, formatReportTimestamp } from '../../../features/reports/report-timestamp'
+import { buildStandardTrialBalance } from '../../../features/reports/standard-trial-balance'
+import type { FinancialSnapshot } from '../../../features/reports/financial-reports'
+import type { EmbeddedReport } from '../../../features/reports/report-types'
 import {
   REPORT_STRUCTURE,
   findReportOption,
@@ -19,7 +22,8 @@ useHead({ title: 'General Ledger reports' })
  * shows/hides the params of the newly selected option. Generated reports
  * are displayed in the Report Results card below.
  * The catalogue lives in `features/reports/report-structure.ts`.
- * Generation is intentionally not connected yet; functionality follows.
+ * Standard Trial Balance I/II/III generation is implemented from the
+ * `report-templates/` samples; other options remain UI-only for now.
  */
 type AccountingPeriod = {
   id: string
@@ -280,7 +284,18 @@ const fxAp = ref(false)
 // Prior Period option (Balance Sheet type)
 const bsPriorWithoutTransactions = ref(false)
 
-// --- Generate (UI only: generation is connected in the functionality step) --
+// --- Generate -----------------------------------------------------------------
+// Standard Trial Balance (sub-types I/II/III) generates from the posted-ledger
+// snapshot. Other report options keep the UI-only notice until their
+// functionality step. Any selection/param change invalidates the last report.
+const report = shallowRef<EmbeddedReport | null>(null)
+const reportWarnings = ref<string[]>([])
+const reportError = ref('')
+const generating = ref(false)
+let generation = 0
+const isStandardTrialBalance = computed(
+  () => selection.typeId === 'trial-balance' && selection.optionId === 'trial-balance',
+)
 watch(
   [
     selection,
@@ -301,10 +316,64 @@ watch(
   ],
   () => {
     notice.value = ''
+    report.value = null
+    reportWarnings.value = []
+    reportError.value = ''
+    ++generation
+    generating.value = false
   },
 )
-function generate() {
-  notice.value = `${activeLabel.value} — report generation will be connected here once the functionality details are confirmed.`
+function periodStateFor(end: string): string {
+  const covering = periods.value.find((p) => p.beginDate <= end && end <= p.endDate)
+  if (covering && covering.status !== 'open') return 'Closed Period'
+  if (lastClosedPeriod.value && end <= lastClosedPeriod.value.endDate) return 'Closed Period'
+  return 'Unclosed Period'
+}
+async function generate() {
+  if (!isStandardTrialBalance.value) {
+    report.value = null
+    reportWarnings.value = []
+    reportError.value = ''
+    notice.value = `${activeLabel.value} — report generation will be connected here once the functionality details are confirmed.`
+    return
+  }
+  const current = ++generation
+  generating.value = true
+  report.value = null
+  reportWarnings.value = []
+  reportError.value = ''
+  notice.value = ''
+  const unit = unitId.value
+  try {
+    const [data, unitData] = await Promise.all([
+      request<FinancialSnapshot>('/api/ledger/financial-reports', {
+        query: { accountingUnitId: unit, through: endDate.value },
+      }),
+      request<{ timeZone: string }>(`/api/ledger/accounting-units/${unit}`).catch(() => null),
+    ])
+    if (current !== generation) return
+    const result = buildStandardTrialBalance(
+      { ...data, generatedAt: formatReportTimestamp(data.generatedAt, unitData?.timeZone || 'UTC') },
+      {
+        subtype: selection.subtype as 'I' | 'II' | 'III',
+        startDate: startDate.value,
+        endDate: endDate.value,
+        accountId: accountId.value,
+        accountLabel: accountChoices.value.find((a) => a.id === accountId.value)?.label || '',
+        scope: trialBalanceAccountScope.value,
+        ledgerFilters: { revalue: tbRevalue.value, gl: tbGl.value, ar: tbAr.value, ap: tbAp.value },
+        periodState: periodStateFor(endDate.value),
+      },
+    )
+    if (current !== generation) return
+    report.value = result.report
+    reportWarnings.value = result.warnings
+  } catch (e: any) {
+    if (current === generation)
+      reportError.value = e?.data?.statusMessage || e?.message || 'Unable to generate the trial balance.'
+  } finally {
+    if (current === generation) generating.value = false
+  }
 }
 
 onMounted(async () => {
@@ -709,7 +778,7 @@ onBeforeUnmount(() => {
           <p class="text-xs text-ink-faint">
             {{ activeLabel }}<span v-if="selectedUnit"> · {{ selectedUnitLabel }}</span>
           </p>
-          <BaseButton type="submit" icon="document-text" :disabled="!unitId">Generate report</BaseButton>
+          <BaseButton type="submit" icon="document-text" :disabled="!unitId || generating" :loading="generating">Generate report</BaseButton>
         </div>
         </form>
       </div>
@@ -717,8 +786,28 @@ onBeforeUnmount(() => {
 
     <!-- Report Results -->
     <BaseCard title="Report Results" icon="chart-bar-square" :subtitle="activeLabel">
+      <p v-if="generating" role="status" class="flex items-center gap-2 text-sm text-ink-soft">
+        <AppIcon name="arrow-path" :size="16" class="animate-spin motion-reduce:animate-none" />
+        Generating report…
+      </p>
+      <template v-else-if="report">
+        <ul
+          v-if="reportWarnings.length"
+          class="mb-4 list-inside list-disc rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          <li v-for="warning in reportWarnings" :key="warning">{{ warning }}</li>
+        </ul>
+        <ReportViewer :report="report" />
+      </template>
       <div
-        v-if="notice"
+        v-else-if="reportError"
+        role="alert"
+        class="report-alert border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300"
+      >
+        <AppIcon name="exclamation-triangle" :size="18" class="shrink-0" /> {{ reportError }}
+      </div>
+      <div
+        v-else-if="notice"
         role="status"
         class="report-alert border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
       >
