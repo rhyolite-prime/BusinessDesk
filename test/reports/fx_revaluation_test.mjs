@@ -40,8 +40,12 @@ async function loadTsModule(rel) {
 
 const fxMod = await import(await loadTsModule('frontend/app/features/reports/fx-revaluation.ts'))
 const { foreignCurrenciesForReport, computeFxRevaluation, fxAccountDefaultName, findFxAccounts, buildFxJournalProposal } = fxMod
-const { parseLedgerAmount, convertBaseToTransactionAmount, convertLedgerAmount, parseLedgerRate } = await import(
+const { parseLedgerAmount, formatLedgerAmount, convertBaseToTransactionAmount, convertLedgerAmount, parseLedgerRate } = await import(
   await loadTsModule('frontend/app/features/ledger/money.ts')
+)
+
+const { buildStandardTrialBalance } = await import(
+  await loadTsModule('frontend/app/features/reports/standard-trial-balance.ts')
 )
 
 // --- Sample transactions (each pairs a foreign cash line with the local
@@ -230,6 +234,37 @@ const localLineIds = lines.filter((l) => l.currency === 'GHS').map((l) => l.id)
   const amount = convertBaseToTransactionAmount(3040000000n, rate13)
   const back = convertLedgerAmount(amount, rate13)
   check(back >= 3040000000n && back - 3040000000n <= 10n, 'round trip preserves the base amount within dust')
+}
+
+// --- Signed amounts with a fractional part: the sign belongs in front only.
+for (const [units, text] of [
+  [-1375500000n, '-1375.500000'], [-500000n, '-0.500000'], [-1n, '-0.000001'],
+  [-16000000n, '-16.000000'], [0n, '0.000000'], [1375500000n, '1375.500000'],
+]) check(formatLedgerAmount(units) === text, `formats ${units} as ${text}`)
+
+// --- An edited rate producing a fractional net loss renders and is proposed
+// in full (regression: "Invalid ledger decimal in report snapshot.").
+for (const [rate, total] of [['10.6501', '-150.350000'], ['10.6073', '-0.550000']]) {
+  const usd = { ...snapshot, lines: lines.filter((l) => ['2026-01-05', '2026-01-20'].includes(l.date)) }
+  const plan = computeFxRevaluation(usd, fullPeriod, { USD: rate })
+  check(plan.total === total && plan.accountDeltas[0].delta === total, `fractional loss at ${rate}`)
+  check(fxAccountDefaultName(plan.total) === 'Unrealized Foreign Exchange Loss', 'fractional loss is named a loss')
+  const fxAccount = { id: 'acc-fx', number: '9101', name: 'Unrealized Foreign Exchange Loss' }
+  for (const subtype of ['I', 'II', 'III']) {
+    const { report, warnings } = buildStandardTrialBalance(
+      { ...usd, accounts: accounts.map((a) => ({ id: a.id, number: a.accountNumber, name: a.accountName, type: a.type })) },
+      { subtype, ...fullPeriod, revalue: { lineAdjustments: plan.lineAdjustments, total, fxAccount, sectionTitle: 'Other Income' } },
+    )
+    const row = report.sections.find((s) => s.title === 'Other Income').rows[0]
+    check(row[subtype === 'I' ? 2 : 3] === total.slice(1, -4), `type ${subtype} presents the loss as a debit`)
+    check(!warnings.some((w) => w.includes('does not balance')), `type ${subtype} still balances`)
+  }
+  const proposal = buildFxJournalProposal({
+    accountDeltas: plan.accountDeltas, accounts, baseCurrencyId: 'cur-ghs', baseCurrencyCode: 'GHS',
+    fxAccount: { id: 'acc-fx', accountNumber: '9101', accountName: fxAccount.name }, rates: { USD: rate }, date: '2026-02-28',
+  })
+  check(proposal.lines.length === 2, 'fractional loss is not dropped from the journal proposal')
+  check(proposal.lines[0].credit !== '0.000000' && proposal.lines[1].debit !== '0.000000', 'loss sides are correct')
 }
 
 console.log(`${checks} fx revaluation checks passed`)

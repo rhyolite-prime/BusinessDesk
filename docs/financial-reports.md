@@ -181,9 +181,8 @@ gains/losses in exact BigInt arithmetic, and renders the restated report:
 - A checked Revalue without a provisioned account keeps the
   "not applied yet" warning (also emitted when A/R or AP is checked —
   neither changes amounts yet; G/L is applied by the database snapshot
-  query instead). Applied runs carry an informational note
-  (`Revalued at the entered exchange rates; unrealized FX gains and losses
-  are presented under Other Income.`).
+  query instead). Applied runs add no report note; the
+  subtitle's `· Revalued` marker identifies them.
 
 ## Accounting and display rules
 

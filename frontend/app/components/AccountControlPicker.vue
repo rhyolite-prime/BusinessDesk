@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check, ChevronDown, Search } from '@lucide/vue'
 interface ControlOption { id: string; label: string; type: string; groupKey?: string; min?: number; max?: number }
-const props = defineProps<{ modelValue: string; options: ControlOption[]; disabled?: boolean; kind?: 'controls' | 'heads' | 'parents' | 'cost-centers' | 'accounts' | 'suppliers' | 'employees' | 'customers'; portal?: boolean; showLabel?: boolean; label?: string; unavailableText?: string; emptyLabel?: string }>()
+const props = defineProps<{ modelValue: string; options: ControlOption[]; disabled?: boolean; kind?: 'controls' | 'heads' | 'parents' | 'cost-centers' | 'accounts' | 'banks' | 'categories' | 'suppliers' | 'employees' | 'customers'; portal?: boolean; showLabel?: boolean; label?: string; unavailableText?: string; emptyLabel?: string }>()
 const copy = computed(() => props.kind === 'suppliers' ? {
   label: 'Supplier / payee', plural: 'suppliers', search: 'Search suppliers',
   placeholder: 'Select a supplier', unavailable: 'Unavailable supplier (replace)',
@@ -18,6 +18,14 @@ const copy = computed(() => props.kind === 'suppliers' ? {
   label: 'GL account', plural: 'accounts', search: 'Search GL accounts',
   placeholder: 'Select a GL account', unavailable: 'Unavailable account (replace)',
   hint: 'Search account number or name…', empty: 'No matching GL accounts.',
+} : props.kind === 'banks' ? {
+  label: 'Bank account', plural: 'bank accounts', search: 'Search bank accounts',
+  placeholder: 'Select a bank account', unavailable: 'Unavailable bank account (replace)',
+  hint: 'Search bank name or account number…', empty: 'No matching bank accounts.',
+} : props.kind === 'categories' ? {
+  label: 'Imprest category', plural: 'imprest categories', search: 'Search imprest categories',
+  placeholder: 'Select an imprest category', unavailable: 'Unavailable imprest category (replace)',
+  hint: 'Search imprest category name…', empty: 'No matching imprest categories.',
 } : props.kind === 'cost-centers' ? {
   label: 'Cost center', plural: 'cost centers', search: 'Search cost centers',
   placeholder: 'Not configured', unavailable: 'Unavailable cost center (replace)',
@@ -41,7 +49,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const id = useId(), root = ref<HTMLElement | null>(null), trigger = ref<HTMLButtonElement | null>(null), searchInput = ref<HTMLInputElement | null>(null), clearButton = ref<HTMLButtonElement | null>(null)
 // Voucher and account selectors float over the surrounding form. Table-cell
 // menus use a portal to escape overflow containers without changing row layout.
-const floatingKinds = ['cost-centers', 'accounts', 'suppliers', 'employees', 'customers']
+const floatingKinds = ['cost-centers', 'accounts', 'banks', 'categories', 'suppliers', 'employees', 'customers']
 const floating = computed(() => !props.portal && floatingKinds.includes(props.kind || ''))
 const open = ref(false), query = ref(''), active = ref(-1)
 const panel = ref<HTMLElement | null>(null)
@@ -175,7 +183,7 @@ onBeforeUnmount(() => {
         <Search :size="15" class="pointer-events-none absolute left-5 top-5 text-slate-400" />
         <input ref="searchInput" v-model="query" type="search" role="combobox" :aria-label="copy.search" aria-autocomplete="list" :aria-expanded="open" :aria-controls="`${id}-list`" :aria-activedescendant="filtered[active] ? `${id}-option-${active}` : undefined" :placeholder="copy.hint" class="h-10 w-full rounded-lg bg-slate-50 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800" @keydown="keydown" />
       </div>
-      <div :id="`${id}-list`" role="listbox" :aria-label="kind === 'suppliers' ? 'Suppliers' : kind === 'employees' ? 'Employees' : kind === 'customers' ? 'Customers' : kind === 'accounts' ? 'GL accounts' : kind === 'cost-centers' ? 'Cost centers' : kind === 'parents' ? 'Parent heads' : kind === 'heads' ? 'Chart heads' : 'Account controls'" class="min-h-0 max-h-64 overflow-y-auto overscroll-contain">
+      <div :id="`${id}-list`" role="listbox" :aria-label="kind === 'suppliers' ? 'Suppliers' : kind === 'employees' ? 'Employees' : kind === 'customers' ? 'Customers' : kind === 'accounts' ? 'GL accounts' : kind === 'banks' ? 'Bank accounts' : kind === 'categories' ? 'Imprest categories' : kind === 'cost-centers' ? 'Cost centers' : kind === 'parents' ? 'Parent heads' : kind === 'heads' ? 'Chart heads' : 'Account controls'" class="min-h-0 max-h-64 overflow-y-auto overscroll-contain">
         <div v-for="group in groups" :key="group.key" role="group" :aria-label="group.type">
           <div class="sticky top-0 z-10 flex justify-between bg-slate-100 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-300"><span>{{ group.type }}</span><span>{{ group.options.length }}</span></div>
           <div v-for="option in group.options" :id="`${id}-option-${filtered.indexOf(option)}`" :key="option.id" role="option" :aria-selected="modelValue === option.id" :data-index="filtered.indexOf(option)"

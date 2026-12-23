@@ -190,8 +190,6 @@ export function buildStandardTrialBalance(
     warnings.push(
       `${pendingFilters.join(' and ')} ledger-type filter${pendingFilters.length > 1 ? 's' : ''} not applied yet; G/L transaction-source filtering is applied by the database snapshot query.`,
     )
-  if (revalue)
-    warnings.push(`Revalued at the entered exchange rates; unrealized FX gains and losses are presented under ${revalue.sectionTitle}.`)
 
   const included = (account: ReportAccount): AccountFigures | null => {
     if (accountFilter && account.id !== accountFilter) return null
