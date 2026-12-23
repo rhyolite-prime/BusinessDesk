@@ -178,11 +178,12 @@ gains/losses in exact BigInt arithmetic, and renders the restated report:
 - Revalue runs are transient: nothing is persisted to `gl_fx_revaluation_*`
   tables — the saved journal batch is the system of record. Cancel, or
   unchecking Revalue, tears the flow down.
-- A checked Revalue without a provisioned account keeps the legacy
-  "not applied yet" warning. Applied runs warn which filters were applied
+- A checked Revalue without a provisioned account keeps the
+  "not applied yet" warning (also emitted when A/R or AP is checked —
+  neither changes amounts yet; G/L is applied by the database snapshot
+  query instead). Applied runs carry an informational note
   (`Revalued at the entered exchange rates; unrealized FX gains and losses
-  are presented under Other Income.`) alongside any G/L, A/R, AP filter
-  warnings.
+  are presented under Other Income.`).
 
 ## Accounting and display rules
 

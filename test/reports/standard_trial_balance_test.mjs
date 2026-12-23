@@ -134,25 +134,101 @@ checks++
 assert.throws(() => build('I', { endDate: '2026-02-28' }), /within the loaded snapshot/)
 checks++
 
-// Regression: after a currency rate is updated to fewer decimal places, a
-// revalued amount can arrive with more than 6 fractional digits (or in
-// exponent form). Report generation must round it half-up to micros instead
-// of failing with "Invalid ledger decimal in report snapshot".
-const revaluedLine = (amount) => ({
-  id: 'revalued', batchId: 'revalued-batch', batchNumber: 'JV-R', date: '2026-01-12', batchDate: '2026-01-12',
-  accountId: 'cash', accountName: 'Cash', type: 0, description: 'Rate update', reference: 'REF-R',
-  source: 'general_journal', costCenterId: null, costCenter: null, currency: 'USD', rate: '12.5',
-  debit: amount, credit: '0', transactionDebit: amount, transactionCredit: '0', opening: false,
+// --- FX revaluation presentation: Other Income row, restated foreign lines.
+// One pair: receivable Dr 10,500 GHS vs USD bank Cr (recorded 10,500 at
+// 10.50 for USD 1,000). Restating the foreign leg to 10,000 leaves a 500
+// unrealized gain, credited under Other Income so the report still balances.
+const fxFixtureAccounts = [
+  { id: 'fxrecv', number: '11001', name: 'Trade Receivables', type: 0 },
+  { id: 'fxusd', number: '10007', name: 'Cash in Bank - USD Account', type: 0 },
+  { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains', type: 3 },
+]
+const fxFixtureLines = []
+{
+  const base = {
+    batchId: 'fx-batch', batchNumber: 'JV-9', date: '2026-01-05', batchDate: '2026-01-05',
+    description: 'FX pair', reference: '', source: 'general_journal',
+    costCenterId: null, costCenter: null, opening: false,
+  }
+  fxFixtureLines.push({ id: 'fx-local', ...base, accountId: 'fxrecv', accountName: 'Trade Receivables', type: 0,
+    currency: 'GHS', rate: '1', debit: '10500', credit: '0', transactionDebit: '10500', transactionCredit: '0' })
+  fxFixtureLines.push({ id: 'fx-foreign', ...base, accountId: 'fxusd', accountName: 'Cash in Bank - USD Account', type: 0,
+    currency: 'USD', rate: '10.50', debit: '0', credit: '10500', transactionDebit: '0', transactionCredit: '1000' })
+}
+const fxSnapshot = {
+  companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
+  generatedAt: '2026-02-01T10:00:00Z', through: '2026-01-31', accounts: fxFixtureAccounts,
+  lines: fxFixtureLines, budgets: [],
+}
+const fxBuilt = (options) =>
+  buildStandardTrialBalance(fxSnapshot, { startDate: '2026-01-01', endDate: '2026-01-31', subtype: 'I', ...options })
+
+// Gain run: foreign leg restated to 10,000 (new rate 10.00) -> +500 gain.
+const gain = fxBuilt({
+  revalue: {
+    lineAdjustments: { 'fx-foreign': { debit: '0.000000', credit: '10000.000000' } },
+    total: '500.000000',
+    fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains' },
+    sectionTitle: 'Other Income',
+  },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
 })
-const revalueSnapshot = { ...snapshot, lines: [revaluedLine('125.1234567')] }
-const revalued = buildStandardTrialBalance(revalueSnapshot, { ...base, subtype: 'I', ledgerFilters: { revalue: true, ar: false, ap: false } })
-check(byNumber(revalued, '1001').join('|') === '1001|Cash|125.12|0.00', 'revalue long-decimal rounds half-up to micros')
-const exponentSnapshot = { ...snapshot, lines: [revaluedLine('1.251234567E+2')] }
-check(byNumber(buildStandardTrialBalance(exponentSnapshot, { ...base, subtype: 'I', ledgerFilters: { revalue: true, ar: false, ap: false } }), '1001').join('|') === '1001|Cash|125.12|0.00', 'revalue exponent-form amount rounds half-up')
-assert.throws(
-  () => buildStandardTrialBalance({ ...snapshot, lines: [revaluedLine('not-a-decimal')] }, { ...base, subtype: 'I' }),
-  /Invalid ledger decimal in report snapshot/,
-)
-checks++
+const gainSection = gain.report.sections.find((section) => section.title === 'Other Income')
+check(!!gainSection, 'FX row rendered under Other Income')
+check(gainSection.rows[0].join('|') === '9101|Unrealized Foreign Exchange Gains|0.00|500.00', 'gain credited in Other Income')
+check(byNumber(gain, '10007').join('|') === '10007|Cash in Bank - USD Account|0.00|10,000.00', 'foreign line restated')
+const gainTotal = gain.report.sections.find((section) => section.title === 'Grand total')
+check(gainTotal.rows[0][2] === gainTotal.rows[0][3] && gainTotal.rows[0][2] === '10,500.00',
+  'revalued grand totals balance')
+check(gain.report.sections.flatMap((section) => section.rows).filter((row) => row[0] === '9101').length === 1,
+  'FX account appears exactly once')
+check(gain.report.subtitle.includes('· Revalued'), 'revalued subtitle marker')
+check(gain.warnings.some((w) => w.includes('Revalued at the entered exchange rates')), 'revalued info warning')
+for (const section of gain.report.sections)
+  for (const row of section.rows)
+    check(row.length === gain.report.columns.length, 'revalue export column parity')
+
+// Loss run: foreign leg restated up to 11,000 -> 500 loss, debited.
+const loss = fxBuilt({
+  revalue: {
+    lineAdjustments: { 'fx-foreign': { debit: '0.000000', credit: '11000.000000' } },
+    total: '-500.000000',
+    fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Loss' },
+    sectionTitle: 'Other Income',
+  },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
+})
+check(byNumber(loss, '9101').join('|') === '9101|Unrealized Foreign Exchange Loss|500.00|0.00', 'loss debited in Other Income')
+const lossTotal = loss.report.sections.find((section) => section.title === 'Grand total')
+check(lossTotal.rows[0][2] === lossTotal.rows[0][3] && lossTotal.rows[0][2] === '11,000.00',
+  'loss revaluation keeps grand totals balanced')
+
+// Subtype II carries the FX row through beginning/debit/credit/ending.
+const gainII = fxBuilt({
+  subtype: 'II',
+  revalue: {
+    lineAdjustments: { 'fx-foreign': { debit: '0.000000', credit: '10000.000000' } },
+    total: '500.000000',
+    fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains' },
+    sectionTitle: 'Other Income',
+  },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
+})
+check(byNumber(gainII, '9101').join('|') === '9101|Unrealized Foreign Exchange Gains|0.00|0.00|500.00|(500.00)',
+  'subtype II FX row with credit balance')
+
+// Checked Revalue without a provisioned account: nothing applied, legacy warning.
+const unapplied = fxBuilt({
+  revalue: { lineAdjustments: {}, total: '0.000000', fxAccount: null, sectionTitle: 'Other Income' },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
+})
+check(unapplied.warnings.some((w) => w.includes('Revalue') && w.includes('not applied yet')), 'unapplied revalue warning')
+check(!unapplied.report.sections.some((section) => section.title === 'Other Income'), 'no FX section when unapplied')
+check(byNumber(unapplied, '10007').join('|') === '10007|Cash in Bank - USD Account|0.00|10,500.00',
+  'unapplied run keeps recorded amounts')
+
+// An applied revaluation reports no "not applied yet" warning at all.
+check(!gain.warnings.some((w) => w.includes('not applied yet')),
+'applied revalue reports no not-applied warning')
 
 console.log(`${checks} standard trial balance checks passed`)

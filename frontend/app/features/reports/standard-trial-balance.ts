@@ -36,9 +36,12 @@ import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types
  * batches whose transaction_source is `gl`, `general_journal`, or
  * `general`) when G/L is selected — the default — before these lines reach
  * the builder; clearing G/L makes the snapshot include all posted sources.
- * The Revalue and A/R · AP checkboxes are not applied yet (no
- * revaluation/subledger split in the snapshot); a warning is emitted when
- * any of them is selected.
+ * The Revalue option restates in-scope foreign lines' local equivalents at
+ * user-entered rates and presents the signed gain/loss as an "Other Income"
+ * section row when the caller supplies the revaluation (see
+ * `fx-revaluation.ts`); a warning is emitted when Revalue is selected but
+ * not applied, or when the A/R · AP checkboxes are selected (no subledger
+ * split in the snapshot).
  */
 export type StandardTrialBalanceSubtype = 'I' | 'II' | 'III'
 export type TrialBalanceAccountScope = 'all' | 'without-transactions' | 'with-transactions'
@@ -48,6 +51,18 @@ export const standardTrialBalanceSubtypeLabels: Record<StandardTrialBalanceSubty
   I: 'Closing Balances Only',
   II: 'Activity Detail — Accounts with Transactions',
   III: 'Full Account Listing — All Accounts',
+}
+
+/** User-driven FX revaluation applied to the report (from fx-revaluation.ts). */
+export interface TrialBalanceRevaluation {
+  /** Restated local (base) amounts per foreign journal line. */
+  lineAdjustments: Record<string, { debit: string; credit: string }>
+  /** Signed base gain/loss total (6-decimal string). */
+  total: string
+  /** The chart account holding unrealized FX gains/losses; null = not available. */
+  fxAccount: { id: string; number: string; name: string } | null
+  /** Report section title for the FX row (the chart head, "Other Income"). */
+  sectionTitle: string
 }
 
 export interface StandardTrialBalanceOptions {
@@ -61,6 +76,7 @@ export interface StandardTrialBalanceOptions {
   costCenterName?: string
   scope?: TrialBalanceAccountScope
   ledgerFilters?: { revalue: boolean; ar: boolean; ap: boolean }
+  revalue?: TrialBalanceRevaluation
   /** 'Closed Period' when the end date falls in a closed accounting period. */
   periodState?: string
 }
@@ -162,7 +178,21 @@ export function buildStandardTrialBalance(
     warnings.push('Historical deleted/unavailable accounts are included using their posted line identity; review their AccountType in the Chart of Accounts.')
   if (centerFilter)
     warnings.push('Cost-center-filtered trial balance may not balance if only one side of a journal carries this cost center.')
-   
+  // Warn only about the checkboxes that did NOT change the numbers: G/L is
+  // applied by the database snapshot query, and Revalue counts as applied
+  // when the caller supplied a revaluation with a provisioned FX account.
+  const pendingFilters = [
+    ...(filters?.revalue && !revalue ? ['Revalue'] : []),
+    ...(filters?.ar ? ['A/R'] : []),
+    ...(filters?.ap ? ['AP'] : []),
+  ]
+  if (pendingFilters.length)
+    warnings.push(
+      `${pendingFilters.join(' and ')} ledger-type filter${pendingFilters.length > 1 ? 's' : ''} not applied yet; G/L transaction-source filtering is applied by the database snapshot query.`,
+    )
+  if (revalue)
+    warnings.push(`Revalued at the entered exchange rates; unrealized FX gains and losses are presented under ${revalue.sectionTitle}.`)
+
   const included = (account: ReportAccount): AccountFigures | null => {
     if (accountFilter && account.id !== accountFilter) return null
     const row = figures.get(account.id) ?? { beginning: 0n, debit: 0n, credit: 0n, ending: 0n, hasTransactions: false }
