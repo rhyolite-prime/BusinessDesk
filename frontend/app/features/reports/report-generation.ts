@@ -50,6 +50,14 @@ export interface ReportAccountHead {
   parentId?: string | null
 }
 
+export interface ReportGenerationPeriod {
+  id: string
+  period: number
+  beginDate: string
+  endDate: string
+  status: string
+}
+
 export type ReportGenerationResponse =
   | {
       implemented: true
@@ -66,6 +74,13 @@ export type ReportGenerationResponse =
       kind: 'standard-trial-balance'
       snapshot: FinancialSnapshot
       unitTimeZone: string
+    }
+  | {
+      implemented: true
+      kind: 'prior-period-trial-balance'
+      snapshot: FinancialSnapshot
+      unitTimeZone: string
+      period: ReportGenerationPeriod
     }
   | {
       implemented: false
@@ -168,8 +183,8 @@ function requiredDate(value: unknown, label: string): string {
   return value
 }
 
-function optionalBoolean(value: unknown, label: string): boolean {
-  if (value === undefined) return false
+function optionalBoolean(value: unknown, label: string, defaultValue = false): boolean {
+  if (value === undefined) return defaultValue
   if (typeof value !== 'boolean') throw new Error(`${label} must be true or false.`)
   return value
 }
@@ -186,7 +201,7 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
   const reportOption = findReportOption(reportType, value.reportOptionId)
   if (!reportOption) throw new Error('Unknown report option for the selected report type.')
   const subtype = value.reportSubtype === undefined ? '' : value.reportSubtype
-  if (typeof subtype !== 'string' || (reportOption.subtypes.length ? !reportOption.subtypes.includes(subtype) : subtype !== ''))
+  if (typeof subtype !== 'string' || (reportOption.subtypes.length ? !reportOption.subtypes.some((item) => item.value === subtype) : subtype !== ''))
     throw new Error('Select a valid sub-type for the selected report option.')
   const rawParams = value.params === undefined ? {} : value.params
   if (!isRecord(rawParams)) throw new Error('Report params must be an object.')
@@ -211,7 +226,7 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
         throw new Error('Select a valid accounts scope.')
       params.accountScope = scope as TrialBalanceAccountScope
       params.revalue = optionalBoolean(rawParams.revalue, 'Revalue')
-      params.gl = optionalBoolean(rawParams.gl, 'G/L')
+      params.gl = optionalBoolean(rawParams.gl, 'G/L', true)
       params.ar = optionalBoolean(rawParams.ar, 'A/R')
       params.ap = optionalBoolean(rawParams.ap, 'AP')
       break
@@ -230,7 +245,7 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
       params.startDate = requiredDate(rawParams.startDate, 'start date')
       params.endDate = requiredDate(rawParams.endDate, 'end date')
       if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
-      params.gl = optionalBoolean(rawParams.gl, 'G/L')
+      params.gl = optionalBoolean(rawParams.gl, 'G/L', true)
       params.ar = optionalBoolean(rawParams.ar, 'A/R')
       params.ap = optionalBoolean(rawParams.ap, 'AP')
       break

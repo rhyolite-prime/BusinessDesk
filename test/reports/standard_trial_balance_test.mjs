@@ -51,6 +51,8 @@ pair('2025-12-31', 'cash', 'equity', '100', true) // opening balances before the
 pair('2026-01-10', 'cash', 'sales', '50', false, true)
 pair('2026-01-15', 'expense', 'cash', '20')
 pair('2026-01-20', 'payable', 'bank', '30') // AP payment: payable Dr, bank Cr
+// Fixture lines are the already G/L-filtered snapshot the database returns;
+// transaction-source filtering itself is covered by the PostgreSQL service test.
 const snapshot = {
   companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
   generatedAt: '2026-02-01T10:00:00Z', through: '2026-01-31', accounts, lines, budgets: [],
@@ -66,6 +68,7 @@ const check = (condition, label) => { assert.ok(condition, label); checks++ }
 // Sub-type I (type-2.pdf): closing Debit/Credit, non-zero ending balances only.
 const one = build('I')
 check(one.report.id === 'standard-trial-balance-i', 'I id')
+check(one.report.title === 'STANDARD TRIAL BALANCE — CLOSING BALANCES ONLY', 'I descriptive title')
 check(one.report.columns.map((c) => c.title).join('|') === 'General Ledger #||Debit|Credit', 'I columns')
 check(byNumber(one, '1001').join('|') === '1001|Cash|130.00|0.00', 'I cash closing debit')
 check(byNumber(one, '1002').join('|') === '1002|Bank|0.00|30.00', 'I bank closing credit')
@@ -78,6 +81,7 @@ check(!one.warnings.some((w) => w.includes('does not balance')), 'I balanced: no
 
 // Sub-type II (type-1.pdf): Beginning | Transactions Dr/Cr | Ending, transacting accounts only.
 const two = build('II')
+check(two.report.title === 'STANDARD TRIAL BALANCE — ACTIVITY DETAIL — ACCOUNTS WITH TRANSACTIONS', 'II descriptive title')
 check(two.report.landscape === true, 'II landscape')
 check(byNumber(two, '1001').join('|') === '1001|Cash|100.00|50.00|20.00|130.00', 'II cash movement')
 check(byNumber(two, '1002').join('|') === '1002|Bank|0.00|0.00|30.00|(30.00)', 'II bank credit ending in parentheses')
@@ -88,10 +92,14 @@ check(grand2.join('|') === '|GRAND TOTAL|100.00|||100.00', 'II grand total under
 
 // Sub-type III (type-3.pdf): same columns, full chart including zero rows.
 const three = build('III')
+check(three.report.title === 'STANDARD TRIAL BALANCE — FULL ACCOUNT LISTING — ALL ACCOUNTS', 'III descriptive title')
 check(byNumber(three, '1003').join('|') === '1003|Petty Cash|0.00|0.00|0.00|0.00', 'III includes zero accounts')
 check(byNumber(three, '3001').join('|') === '3001|Equity|(100.00)|0.00|0.00|(100.00)', 'III equity beginning credit')
 check(three.report.sections.at(-1).rows[0].join('|') === '|GRAND TOTAL|0.00|||0.00', 'III grand total nets to zero')
 check(!three.warnings.some((w) => w.includes('does not balance')), 'III balanced: no warning')
+
+// No ledger-type warning when only the (database-applied) G/L scope is in play.
+check(!build('I', { ledgerFilters: { revalue: false, ar: false, ap: false } }).warnings.some((w) => w.includes('not applied yet')), 'no not-applied warning for G/L scope')
 
 // Scope dropdown filters on top of the sub-type base rows.
 check(rowsOf(build('III', { scope: 'with-transactions' })).filter((r) => r[0]).length === 5, 'III + with-transactions = II set')
@@ -103,7 +111,7 @@ const single = build('I', { accountId: 'cash' })
 check(rowsOf(single).filter((r) => r[0] === '1001').length === 1, 'account filter single row')
 check(single.warnings.some((w) => w.includes('does not balance')), 'account filter warns unbalanced scope')
 check(build('I', { periodState: 'Closed Period' }).report.subtitle.includes('(Closed Period)'), 'closed period qualifier')
-check(build('I', { ledgerFilters: { revalue: true, gl: false, ar: false, ap: false } }).warnings.some((w) => w.includes('not applied yet')), 'revalue warning')
+check(build('I', { ledgerFilters: { revalue: true, ar: false, ap: false } }).warnings.some((w) => w.includes('not applied yet')), 'revalue warning')
 for (const subtype of ['I', 'II', 'III'])
   for (const section of build(subtype).report.sections)
     for (const row of section.rows)
@@ -125,5 +133,102 @@ assert.throws(() => build('I', { startDate: '2026-02-01' }), /Start date must be
 checks++
 assert.throws(() => build('I', { endDate: '2026-02-28' }), /within the loaded snapshot/)
 checks++
+
+// --- FX revaluation presentation: Other Income row, restated foreign lines.
+// One pair: receivable Dr 10,500 GHS vs USD bank Cr (recorded 10,500 at
+// 10.50 for USD 1,000). Restating the foreign leg to 10,000 leaves a 500
+// unrealized gain, credited under Other Income so the report still balances.
+const fxFixtureAccounts = [
+  { id: 'fxrecv', number: '11001', name: 'Trade Receivables', type: 0 },
+  { id: 'fxusd', number: '10007', name: 'Cash in Bank - USD Account', type: 0 },
+  { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains', type: 3 },
+]
+const fxFixtureLines = []
+{
+  const base = {
+    batchId: 'fx-batch', batchNumber: 'JV-9', date: '2026-01-05', batchDate: '2026-01-05',
+    description: 'FX pair', reference: '', source: 'general_journal',
+    costCenterId: null, costCenter: null, opening: false,
+  }
+  fxFixtureLines.push({ id: 'fx-local', ...base, accountId: 'fxrecv', accountName: 'Trade Receivables', type: 0,
+    currency: 'GHS', rate: '1', debit: '10500', credit: '0', transactionDebit: '10500', transactionCredit: '0' })
+  fxFixtureLines.push({ id: 'fx-foreign', ...base, accountId: 'fxusd', accountName: 'Cash in Bank - USD Account', type: 0,
+    currency: 'USD', rate: '10.50', debit: '0', credit: '10500', transactionDebit: '0', transactionCredit: '1000' })
+}
+const fxSnapshot = {
+  companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
+  generatedAt: '2026-02-01T10:00:00Z', through: '2026-01-31', accounts: fxFixtureAccounts,
+  lines: fxFixtureLines, budgets: [],
+}
+const fxBuilt = (options) =>
+  buildStandardTrialBalance(fxSnapshot, { startDate: '2026-01-01', endDate: '2026-01-31', subtype: 'I', ...options })
+
+// Gain run: foreign leg restated to 10,000 (new rate 10.00) -> +500 gain.
+const gain = fxBuilt({
+  revalue: {
+    lineAdjustments: { 'fx-foreign': { debit: '0.000000', credit: '10000.000000' } },
+    total: '500.000000',
+    fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains' },
+    sectionTitle: 'Other Income',
+  },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
+})
+const gainSection = gain.report.sections.find((section) => section.title === 'Other Income')
+check(!!gainSection, 'FX row rendered under Other Income')
+check(gainSection.rows[0].join('|') === '9101|Unrealized Foreign Exchange Gains|0.00|500.00', 'gain credited in Other Income')
+check(byNumber(gain, '10007').join('|') === '10007|Cash in Bank - USD Account|0.00|10,000.00', 'foreign line restated')
+const gainTotal = gain.report.sections.find((section) => section.title === 'Grand total')
+check(gainTotal.rows[0][2] === gainTotal.rows[0][3] && gainTotal.rows[0][2] === '10,500.00',
+  'revalued grand totals balance')
+check(gain.report.sections.flatMap((section) => section.rows).filter((row) => row[0] === '9101').length === 1,
+  'FX account appears exactly once')
+check(gain.report.subtitle.includes('· Revalued'), 'revalued subtitle marker')
+check(gain.warnings.some((w) => w.includes('Revalued at the entered exchange rates')), 'revalued info warning')
+for (const section of gain.report.sections)
+  for (const row of section.rows)
+    check(row.length === gain.report.columns.length, 'revalue export column parity')
+
+// Loss run: foreign leg restated up to 11,000 -> 500 loss, debited.
+const loss = fxBuilt({
+  revalue: {
+    lineAdjustments: { 'fx-foreign': { debit: '0.000000', credit: '11000.000000' } },
+    total: '-500.000000',
+    fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Loss' },
+    sectionTitle: 'Other Income',
+  },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
+})
+check(byNumber(loss, '9101').join('|') === '9101|Unrealized Foreign Exchange Loss|500.00|0.00', 'loss debited in Other Income')
+const lossTotal = loss.report.sections.find((section) => section.title === 'Grand total')
+check(lossTotal.rows[0][2] === lossTotal.rows[0][3] && lossTotal.rows[0][2] === '11,000.00',
+  'loss revaluation keeps grand totals balanced')
+
+// Subtype II carries the FX row through beginning/debit/credit/ending.
+const gainII = fxBuilt({
+  subtype: 'II',
+  revalue: {
+    lineAdjustments: { 'fx-foreign': { debit: '0.000000', credit: '10000.000000' } },
+    total: '500.000000',
+    fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains' },
+    sectionTitle: 'Other Income',
+  },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
+})
+check(byNumber(gainII, '9101').join('|') === '9101|Unrealized Foreign Exchange Gains|0.00|0.00|500.00|(500.00)',
+  'subtype II FX row with credit balance')
+
+// Checked Revalue without a provisioned account: nothing applied, legacy warning.
+const unapplied = fxBuilt({
+  revalue: { lineAdjustments: {}, total: '0.000000', fxAccount: null, sectionTitle: 'Other Income' },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
+})
+check(unapplied.warnings.some((w) => w.includes('Revalue') && w.includes('not applied yet')), 'unapplied revalue warning')
+check(!unapplied.report.sections.some((section) => section.title === 'Other Income'), 'no FX section when unapplied')
+check(byNumber(unapplied, '10007').join('|') === '10007|Cash in Bank - USD Account|0.00|10,500.00',
+  'unapplied run keeps recorded amounts')
+
+// An applied revaluation reports no "not applied yet" warning at all.
+check(!gain.warnings.some((w) => w.includes('not applied yet')),
+'applied revalue reports no not-applied warning')
 
 console.log(`${checks} standard trial balance checks passed`)

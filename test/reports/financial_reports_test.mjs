@@ -50,6 +50,11 @@ const huge=structuredClone(snapshot);huge.lines=[];for(const accountId of ['cash
 huge.decimals=6
 check(build('income-basic',{},huge).report.sections.find(s=>s.title==='Summary').rows[0][1]==='99,999,999,999,999.123456','large balances remain exact')
 assert.equal(micros('-0.123456'),-123456n);checks++
+assert.equal(micros('125.1234567'),125123457n);checks++
+assert.equal(micros('-125.1234565'),-125123457n);checks++
+assert.equal(micros('1.251234565E+2'),125123457n);checks++
+assert.equal(micros('12.5'),12500000n);checks++
+assert.throws(()=>micros('1,234.5'),/Invalid ledger decimal in report snapshot/);checks++
 const original=JSON.stringify(snapshot);build('income-crosstab');check(JSON.stringify(snapshot)===original,'snapshot immutable')
 console.log(`${checks} financial report engine checks passed`)
 

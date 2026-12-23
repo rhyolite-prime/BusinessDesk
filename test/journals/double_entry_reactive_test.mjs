@@ -27,6 +27,11 @@ assert.match(page, /\(\)\s*=>\s*lines\.value\[0\]\?\.transactionDate/)
 // Fresh two-row balancing runs in local mode too (not only multi-currency)
 assert.doesNotMatch(page, /original\.value\s*\|\|\s*!form\.isMultiCurrency\s*\|\|\s*lines\.value\.length\s*!==\s*2/)
 
+// The reverse direction mirrors a typed second row into the first row's local equivalent
+assert.match(page, /journalDeficit\(\[second\]\)/)
+assert.match(page, /journalBalancingAmounts\(deficit, first\.exchangeRate\)/)
+assert.match(page, /First line set to the local equivalent of the second line/)
+
 // Add line logic picking last entered data for Ref No, OU, description, transaction date
 assert.match(page, /line\.referenceNumber\s*=\s*ref/)
 assert.match(page, /line\.costCenterId\s*=\s*ou/)
@@ -255,7 +260,15 @@ function attachLocalBalancing(session) {
     if (!loaded.value || readonly.value || original.value || lines.value.length !== 2) return
     const first = lines.value[0],
       second = lines.value[1]
-    if (!first || !second || manualAmounts.has(toRaw(second))) return
+    if (!first || !second) return
+    if (manualAmounts.has(toRaw(second))) {
+      if (manualAmounts.has(toRaw(first))) return
+      const deficit = journalDeficit([second])
+      const suggested = deficit === null ? null : journalBalancingAmounts(deficit, first.exchangeRate)
+      first.debit = suggested?.debit || '0'
+      first.credit = suggested?.credit || '0'
+      return
+    }
     const deficit = journalDeficit([first])
     const suggested = deficit === null ? null : journalBalancingAmounts(deficit, second.exchangeRate)
     second.debit = suggested?.debit || '0'
@@ -352,5 +365,33 @@ session4.typeAmount(session4.lines.value[1], 'credit', '55')
 session4.typeAmount(session4.lines.value[0], 'debit', '90')
 await nextTick()
 assert.equal(session4.lines.value[1].credit, '55', 'Manual row 2 amount is never overwritten by balancing')
+
+// Test Case 11: typing an amount on row 2 first sets row 1's local equivalent
+const session5 = createJournalSession()
+attachLocalBalancing(session5)
+session5.typeAmount(session5.lines.value[1], 'debit', '100')
+await nextTick()
+assert.equal(session5.lines.value[0].credit, '100.000000', 'Row 2 debit sets the local credit equivalent on row 1')
+assert.equal(session5.lines.value[0].debit, '0.000000', 'Row 1 stays on a single side')
+session5.typeAmount(session5.lines.value[1], 'debit', '30')
+await nextTick()
+assert.equal(session5.lines.value[0].credit, '30.000000', 'Row 1 follows later edits of the row 2 amount')
+session5.typeAmount(session5.lines.value[1], 'credit', '55')
+await nextTick()
+assert.equal(session5.lines.value[0].debit, '55.000000', 'Row 2 credit sets the local debit equivalent on row 1')
+assert.equal(session5.lines.value[0].credit, '0.000000', 'Row 1 switches to the opposite side')
+
+// Test Case 12: a hand-typed amount on row 1 is never overwritten by row 2
+const session6 = createJournalSession()
+attachLocalBalancing(session6)
+session6.typeAmount(session6.lines.value[1], 'debit', '100')
+await nextTick()
+assert.equal(session6.lines.value[0].credit, '100.000000', 'Fresh pair fills row 1 from row 2')
+session6.typeAmount(session6.lines.value[0], 'debit', '10')
+await nextTick()
+session6.typeAmount(session6.lines.value[1], 'debit', '75')
+await nextTick()
+assert.equal(session6.lines.value[0].debit, '10', 'Manual row 1 amount is never overwritten by row 2 balancing')
+assert.equal(session6.lines.value[1].debit, '75', 'Manual row 2 amount is preserved alongside it')
 
 console.log('All journal double-entry reactive initialization and addLine checks passed')

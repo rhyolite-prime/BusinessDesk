@@ -111,6 +111,25 @@ try{
    await first.getByLabel('Credit',{exact:true}).fill('40');check(await second.getByLabel('Debit',{exact:true}).inputValue()==='40.000000'&&await second.getByLabel('Credit',{exact:true}).inputValue()==='0.000000','row one credit balances row two debit')
    await second.getByLabel('Credit',{exact:true}).fill('55');check(await second.getByText('Second line suggested from the first line',{exact:false}).count()===0,'editing the second row stops automatic suggestions')
    await first.getByLabel('Debit',{exact:true}).fill('90');check(await second.getByLabel('Credit',{exact:true}).inputValue()==='55','row two manual amount is never overwritten by balancing')
+   // Fresh pair again: a foreign account on row 2 makes its foreign amount set
+   // row 1's local credit/debit equivalent automatically.
+   const until=async(label,fn)=>{for(let i=0;i<100;i++){if(await fn())return;await new Promise(r=>setTimeout(r,50))}check(false,label)}
+   await page.goto(base+'/ledger/journals');await page.getByLabel('Accounting unit',{exact:false}).selectOption(unit);await page.getByRole('link',{name:'New journal',exact:true}).click()
+   await page.getByLabel('Multi-currency journal').check()
+   await pick(first.getByLabel('GL account',{exact:false}),'GL accounts','100 \u00b7 Cash')
+   await pick(second.getByLabel('GL account',{exact:false}),'GL accounts','101 \u00b7 USD cash')
+   await second.getByLabel('Exchange rate',{exact:true}).fill('12.5')
+   await second.getByLabel('Foreign debit',{exact:true}).fill('100')
+   await second.getByText('First line set to the local equivalent').waitFor()
+   check(await first.getByLabel('Local credit',{exact:true}).inputValue()==='1250.000000','row 2 foreign debit sets the local credit equivalent on row 1')
+   check(await first.getByLabel('Local debit',{exact:true}).inputValue()==='0.000000','row 1 stays on a single side')
+   await second.getByLabel('Foreign debit',{exact:true}).fill('200')
+   await until('row 1 follows edits of the foreign amount',async()=>await first.getByLabel('Local credit',{exact:true}).inputValue()==='2500.000000')
+   await second.getByLabel('Foreign credit',{exact:true}).fill('50')
+   await until('row 2 foreign credit sets the local debit equivalent',async()=>await first.getByLabel('Local debit',{exact:true}).inputValue()==='625.000000')
+   await first.getByLabel('Local debit',{exact:true}).fill('10')
+   await second.getByLabel('Foreign debit',{exact:true}).fill('100')
+   await until('a hand-typed row 1 amount is never overwritten',async()=>await first.getByLabel('Local debit',{exact:true}).inputValue()==='10')
    check(errors.length===0,'no browser runtime errors')
   }finally{await browser.close()}
  }

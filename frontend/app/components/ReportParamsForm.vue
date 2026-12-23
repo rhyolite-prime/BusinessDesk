@@ -70,7 +70,7 @@ function periodOptionLabel(period: PeriodOption): string {
         :class="compact ? 'sm:col-span-2' : 'sm:col-span-2 xl:col-span-3'"
       >
         <AppIcon name="information-circle" :size="18" class="shrink-0" />
-        Chart of Accounts has no report parameters — it lists every account in the selected accounting unit.
+        N/A
       </p>
     </template>
 

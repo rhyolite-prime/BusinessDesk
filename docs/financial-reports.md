@@ -41,7 +41,7 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 | Report Type | Report Options (sub-types) |
 |---|---|
 | Chart of Accounts | Chart of Accounts (no sub-types, no parameters) |
-| Trial Balance | Standard Trial Balance (I, II, III) · Prior Period (none) · Fx Revaluations (I, II) |
+| Trial Balance | Standard Trial Balance (Closing Balances Only · Activity Detail — Accounts with Transactions · Full Account Listing — All Accounts) · Prior Period (none) · Fx Revaluations (I, II) |
 | Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
 
 Params are per report option (OU — the cost-center searchable dropdown, as
@@ -52,20 +52,39 @@ All reports are accounting-unit aware: every fetch (accounts, cost
 centers, accounting periods, posted snapshot) follows the globally
 selected accounting unit from the shared ledger selection, and the
 backend re-validates tenant + active unit server-side. Report amounts
-are based solely on posted ledger transactions — posted journal batches
-including voucher, imprest and petty-cash postings — never drafts,
-approved-only, voided or unposted entries.
+are based solely on posted ledger transactions — never drafts,
+approved-only, voided or unposted entries. The G/L include checkbox
+(Standard Trial Balance and Fx Revaluations) defaults to true. That flag
+is sent to the financial-report snapshot service, which applies the
+filter in PostgreSQL (`lower(btrim(transaction_source)) IN ('gl',
+'general_journal', 'general')`) before returning lines; the report
+builders do not filter by source. Prior Period Trial Balance has no G/L
+checkbox and uses the same database-level G/L-only default. Clearing
+G/L on Standard Trial Balance sends `gl=false` and includes all posted
+transaction sources.
 
 The sidebar links to All Reports, not individual report pages. Old
 financial/chart URLs redirect here.
 
 > Generation is implemented for **Chart of Accounts** (full chart listing
-> for the selected accounting unit; no sub-types or parameters) and
-> **Standard Trial Balance** sub-types I/II/III from the legacy samples in
+> for the selected accounting unit; no sub-types or parameters),
+> **Standard Trial Balance** sub-types — **Closing Balances Only** (I),
+> **Activity Detail — Accounts with Transactions** (II), and
+> **Full Account Listing — All Accounts** (III) — from the legacy samples in
 > `report-templates/` (type-2.pdf → I,
 > type-1.pdf → II, type-3.pdf → III; see
-> `frontend/app/features/reports/standard-trial-balance.ts`). Other report
-> options remain UI-only pending their functionality details. Balance
+> `frontend/app/features/reports/standard-trial-balance.ts`), and
+> **Prior Period Trial Balance** from `report-templates/prior-period.pdf`
+> (see `frontend/app/features/reports/prior-period-trial-balance.ts`). For
+> Prior Period, the server resolves the selected accounting period by ID and
+> loads the posted snapshot through that period's end date; the report shows
+> closing Debit/Credit balances as of the period ending, with the heading
+> always marked "(Closed Period)". The "Accounts without
+> transactions" option further limits it to accounts with a non-zero closing
+> balance and no posted transactions dated inside the selected period. Other report
+> options remain UI-only pending their functionality details, except the
+> Standard Trial Balance **Revalue** option, which is implemented and
+> documented below. Balance
 > Sheet-type params and Comparative Balance Sheet sub-types are provisional
 > pending specification. The AccountType engine and variants documented
 > below are retained in code pending that step; they are not currently
@@ -127,14 +146,55 @@ percentage column or included in income totals. Statements warn that their total
 may be incomplete. Unknown balances are never plugged into equity, revenue or
 expense. Correct the AccountType in the Chart of Accounts when its purpose is known.
 
+### Standard Trial Balance revalue
+
+The Standard Trial Balance form's **Revalue** checkbox runs an FX revaluation
+over the report period. Checking it opens a small modal listing the distinct
+foreign currencies found on multi-currency journal lines inside the report
+scope as `Currency | Current Rate | New Rate`. Each current rate is the
+latest in-scope line's rate for that currency and each new rate defaults to
+it, so an untouched Run restates consistently and cannot break the report.
+Reports stay in company-local currency; only the entered rates change.
+
+Run recomputes every in-scope foreign line's local equivalent at its
+currency's new rate (the normalized local leg of each double-entry pair is
+untouched), accumulates the per-account and running total of unrealized
+gains/losses in exact BigInt arithmetic, and renders the restated report:
+
+- The signed total appears as an FX gain/loss row under a new **Other Income**
+  section (credited for a gain, debited for a loss), so the grand totals stay
+  balanced. The chart head, a leaf control and the account are provisioned on
+  the fly when the chart has no FX gain/loss account yet: the number comes
+  from a free slot in the control's range and the default name follows the
+  sign of the total. The subtitle is marked `· Revalued`.
+- After rendering, a three-step form wizard proposes the journal entry.
+  Step 1: first-timers name the account created on the fly (existing setups
+  skip ahead). Step 2: review — one line per foreign account debited or
+  credited by its individual gain/loss, plus the FX Gain/Loss account line in
+  Other Income carrying the net total so the entry balances. Step 3: Commit
+  saves it as a journal batch dated with the report end date, the FX line in
+  base currency at rate 1. Runs whose restatement nets to zero skip the
+  journal with a notice instead.
+- Revalue runs are transient: nothing is persisted to `gl_fx_revaluation_*`
+  tables — the saved journal batch is the system of record. Cancel, or
+  unchecking Revalue, tears the flow down.
+- A checked Revalue without a provisioned account keeps the
+  "not applied yet" warning (also emitted when A/R or AP is checked —
+  neither changes amounts yet; G/L is applied by the database snapshot
+  query instead). Applied runs carry an informational note
+  (`Revalued at the entered exchange rates; unrealized FX gains and losses
+  are presented under Other Income.`).
+
 ## Accounting and display rules
 
 - Only live posted batches and live lines are included; drafts, approved-only,
   voided/unposted entries and archived batches/lines are excluded.
 - Financial dates use transaction-date basis. As-of reports include all posted
   history through the selected date. Income excludes opening-balance entries.
-- Stored six-decimal monetary strings are calculated with exact BigInt arithmetic,
-  not Number. Company Profile controls display precision only (0–6, default 2).
+- Snapshot monetary amounts are rounded to six places by the snapshot query and
+  calculated with exact BigInt arithmetic, not Number. Any longer decimal
+  representation supplied to a report builder is rounded half-up to the nearest
+  micro. Company Profile controls display precision only (0–6, default 2).
 - Revenue is credit-minus-debit; expenses are debit-minus-credit. Net income is
   revenue less expenses. Balance-sheet earnings are cumulative unclosed revenue
   less expenses; assets minus liabilities minus equity minus earnings is disclosed,
@@ -190,6 +250,8 @@ npm --prefix frontend run typecheck
 npm --prefix frontend run build
 node test/reports/financial_reports_test.mjs
 node test/reports/report_timestamp_test.mjs
+node test/reports/standard_trial_balance_test.mjs
+node test/reports/fx_revaluation_test.mjs
 node test/reports/export_test.mjs
 node test/ledger/chart_of_accounts_report_test.mjs
 node test/reports/report_generation_post_test.mjs
