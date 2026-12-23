@@ -152,23 +152,31 @@ function periodOptionLabel(period: PeriodOption): string {
       </FormField>
     </template>
 
-    <!-- Balance Sheet option (params provisional, pending specification) -->
+    <!-- Standard Balance Sheet option (sub-types I, II and III) -->
     <template v-else-if="option.params === 'balance-sheet'">
       <FormField label="End date">
         <input v-model="params.endDate" required type="date" min="1900-01-01" max="2999-12-31" class="report-input tnum" />
       </FormField>
-      <AccountControlPicker
-        show-label
-        v-model="params.accountId"
-        kind="accounts"
-        label="Account no."
-        empty-label="All accounts"
-        :options="accountOptions"
-        :disabled="directoryLoading || !hasUnit"
-      />
+      <fieldset :class="compact ? 'sm:col-span-2' : 'sm:col-span-2 xl:col-span-3'">
+        <legend class="param-label">Include</legend>
+        <div class="mt-1.5 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-canvas/50 px-3 py-2">
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.bsGl" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            G/L
+          </label>
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.bsAr" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            A/R
+          </label>
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.bsAp" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            AP
+          </label>
+        </div>
+      </fieldset>
     </template>
 
-    <!-- Prior Period option (Balance Sheet type; params provisional) -->
+    <!-- Prior Period option (Balance Sheet type, sub-types I and II) -->
     <template v-else-if="option.params === 'balance-sheet-prior-period'">
       <FormField label="Accounting period" required>
         <select
@@ -182,37 +190,23 @@ function periodOptionLabel(period: PeriodOption): string {
           <option v-for="period in periods" :key="period.id" :value="period.id">{{ periodOptionLabel(period) }}</option>
         </select>
       </FormField>
-      <AccountControlPicker
-        show-label
-        v-model="params.accountId"
-        kind="accounts"
-        label="Account no."
-        empty-label="All accounts"
-        :options="accountOptions"
-        :disabled="directoryLoading || !hasUnit"
-      />
-      <FormField label="Options">
-        <label class="flex h-10 items-center gap-2 text-sm text-ink">
-          <input v-model="params.bsPriorWithoutTransactions" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-          Accounts without transactions
-        </label>
-      </FormField>
     </template>
 
-    <!-- Comparative Balance Sheet option (params provisional) -->
+    <!-- Comparative Balance Sheet option -->
     <template v-else>
-      <FormField label="End date">
-        <input v-model="params.endDate" required type="date" min="1900-01-01" max="2999-12-31" class="report-input tnum" />
+      <FormField label="1st month" required>
+        <input v-model="params.bsFirstMonth" required type="month" min="1900-01" max="2999-12" placeholder="YYYY-MM" pattern="[0-9]{4}-(0[1-9]|1[0-2])" class="report-input tnum" />
       </FormField>
-      <AccountControlPicker
-        show-label
-        v-model="params.accountId"
-        kind="accounts"
-        label="Account no."
-        empty-label="All accounts"
-        :options="accountOptions"
-        :disabled="directoryLoading || !hasUnit"
-      />
+      <FormField label="2nd month" required>
+        <input v-model="params.bsSecondMonth" required type="month" min="1900-01" max="2999-12" placeholder="YYYY-MM" pattern="[0-9]{4}-(0[1-9]|1[0-2])" class="report-input tnum" />
+      </FormField>
+      <FormField label="Accounts">
+        <select v-model="params.bsAccountScope" aria-label="Accounts" class="report-input">
+          <option value="all">All</option>
+          <option value="without-transactions">Accounts without transactions</option>
+          <option value="with-transactions">Accounts with transactions</option>
+        </select>
+      </FormField>
     </template>
   </div>
 </template>

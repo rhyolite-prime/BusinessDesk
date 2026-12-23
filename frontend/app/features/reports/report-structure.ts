@@ -89,8 +89,8 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
     options: [
       {
         id: 'balance-sheet',
-        label: 'Balance Sheet',
-        description: 'Balance sheet as of an end date.',
+        label: 'Standard Balance Sheet',
+        description: 'Standard balance sheet as of an end date.',
         subtypes: romanSubtypes(['I', 'II', 'III']),
         params: 'balance-sheet',
       },
@@ -104,8 +104,7 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
       {
         id: 'comparative-balance-sheet',
         label: 'Comparative Balance Sheet',
-        description: 'Comparative balance sheet as of an end date.',
-        // Sub-types not specified yet; treated as none pending confirmation.
+        description: 'Balances as of the end of two months, side by side.',
         subtypes: [],
         params: 'comparative-balance-sheet',
       },

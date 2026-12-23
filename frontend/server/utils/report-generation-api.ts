@@ -1,4 +1,5 @@
 import { createError, readBody, setHeader, type H3Event } from 'h3'
+import { monthEnd, type BalanceSheetChart } from '../../app/features/reports/balance-sheet'
 import {
   validateReportGenerationRequest,
   type ReportGenerationResponse,
@@ -25,6 +26,27 @@ async function allSetupPages(event: H3Event, resource: 'accounts' | 'account-con
     if (!result.data.length || pageNo >= Number(result.totalPages || pageNo)) return rows
   }
   throw createError({ statusCode: 400, statusMessage: 'This chart exceeds 100,000 records. Contact your administrator.' })
+}
+
+/** Chart headings and Default GL earnings mappings for the balance sheets. */
+async function balanceSheetChart(event: H3Event, accountingUnitId: string): Promise<BalanceSheetChart> {
+  const [accounts, controls, heads, defaults] = await Promise.all([
+    allSetupPages(event, 'accounts', accountingUnitId),
+    allSetupPages(event, 'account-controls', accountingUnitId),
+    allSetupPages(event, 'account-heads', accountingUnitId),
+    // Not required: without it, earnings print as an unnumbered line and the
+    // report says why. The totals are the same either way.
+    ledgerSetupRequest(event, 'default-gl-numbers', 'GET', { accountingUnitId }).catch(() => null),
+  ])
+  const mapping = defaults?.data?.[0]
+  return {
+    accounts: accounts.map(({ id, accountHeaderId, accountGroupId }) => ({ id, accountHeaderId, accountGroupId })),
+    controls: controls.map(({ id, accountHeaderName, accountGroupId, parentAccountHeaderId }) => ({ id, accountHeaderName, accountGroupId, parentAccountHeaderId })),
+    heads: heads.map(({ id, name, parentId }) => ({ id, name, parentId })),
+    currentEarningsAccountId: String(mapping?.currentEarningsAccountId || ''),
+    retainedEarningsAccountId: String(mapping?.retainedEarningsAccountId || ''),
+    earningsMappingsUnavailable: !defaults,
+  }
 }
 
 async function financialSnapshot(event: H3Event, accountingUnitId: string, through: string, glOnly = true) {
@@ -240,6 +262,26 @@ export async function reportGenerationRequest(event: H3Event): Promise<ReportGen
       unitTimeZone: String(unit?.timeZone || 'UTC'),
       period,
     }
+  }
+
+  if (reportType.id === 'balance-sheet') {
+    const period = reportOption.id === 'prior-period'
+      ? await accountingPeriodForReport(event, accountingUnitId, params.selectedPeriodId!)
+      : null
+    const through = period?.endDate
+      ?? params.endDate
+      ?? [monthEnd(params.firstMonth!), monthEnd(params.secondMonth!)].sort()[1]!
+    const [snapshot, chart, unit] = await Promise.all([
+      // Only the standard report has a G/L checkbox; the others use the same
+      // G/L default as the trial balance, so the two reports agree.
+      financialSnapshot(event, accountingUnitId, through, params.gl ?? true),
+      balanceSheetChart(event, accountingUnitId),
+      ledgerSetupRequest(event, `accounting-units/${accountingUnitId}`, 'GET', undefined, undefined, 'accounting-units')
+        .catch(() => null),
+    ])
+    const data = { implemented: true as const, snapshot, chart, unitTimeZone: String(unit?.timeZone || 'UTC') }
+    if (period) return { ...data, kind: 'prior-period-balance-sheet', period }
+    return { ...data, kind: reportOption.id === 'balance-sheet' ? 'standard-balance-sheet' : 'comparative-balance-sheet' }
   }
 
   return {
