@@ -54,10 +54,13 @@ selected accounting unit from the shared ledger selection, and the
 backend re-validates tenant + active unit server-side. Report amounts
 are based solely on posted ledger transactions — never drafts,
 approved-only, voided or unposted entries. The G/L include checkbox
-(Standard Trial Balance and Fx Revaluations) defaults to true, and the
-implemented trial-balance reports default to G/L transactions only:
-posted lines whose `transaction_source` is `gl`, `general_journal`, or
-`general`. Clearing G/L on Standard Trial Balance includes all posted
+(Standard Trial Balance and Fx Revaluations) defaults to true. That flag
+is sent to the financial-report snapshot service, which applies the
+filter in PostgreSQL (`lower(btrim(transaction_source)) IN ('gl',
+'general_journal', 'general')`) before returning lines; the report
+builders do not filter by source. Prior Period Trial Balance has no G/L
+checkbox and uses the same database-level G/L-only default. Clearing
+G/L on Standard Trial Balance sends `gl=false` and includes all posted
 transaction sources.
 
 The sidebar links to All Reports, not individual report pages. Old

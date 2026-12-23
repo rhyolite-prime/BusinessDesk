@@ -27,7 +27,7 @@ async function allSetupPages(event: H3Event, resource: 'accounts' | 'account-con
   throw createError({ statusCode: 400, statusMessage: 'This chart exceeds 100,000 records. Contact your administrator.' })
 }
 
-async function financialSnapshot(event: H3Event, accountingUnitId: string, through: string) {
+async function financialSnapshot(event: H3Event, accountingUnitId: string, through: string, glOnly = true) {
   const { accessToken } = await requireBusinessDeskSession(event)
   const config = useRuntimeConfig(event)
   const base = String(config.ledgerApiBaseUrl || config.authApiBaseUrl || '').replace(/\/$/, '')
@@ -37,7 +37,9 @@ async function financialSnapshot(event: H3Event, accountingUnitId: string, throu
       `${base}/api/v1/ledger/financial-reports`,
       {
         method: 'GET',
-        query: { accountingUnitId, through },
+        // G/L transaction-source filtering happens in the database snapshot
+        // query (transaction_source gl/general_journal/general), not here.
+        query: { accountingUnitId, through, gl: glOnly },
         headers: { authorization: `Bearer ${accessToken}` },
         retry: 0,
         timeout: 60000,
@@ -211,7 +213,7 @@ export async function reportGenerationRequest(event: H3Event): Promise<ReportGen
   if (reportType.id === 'trial-balance' && reportOption.id === 'trial-balance') {
     const through = params.endDate!
     const [snapshot, unit] = await Promise.all([
-      financialSnapshot(event, accountingUnitId, through),
+      financialSnapshot(event, accountingUnitId, through, params.gl ?? true),
       ledgerSetupRequest(event, `accounting-units/${accountingUnitId}`, 'GET', undefined, undefined, 'accounting-units')
         .catch(() => null),
     ])
@@ -226,7 +228,8 @@ export async function reportGenerationRequest(event: H3Event): Promise<ReportGen
   if (reportType.id === 'trial-balance' && reportOption.id === 'prior-period') {
     const period = await accountingPeriodForReport(event, accountingUnitId, params.selectedPeriodId!)
     const [snapshot, unit] = await Promise.all([
-      financialSnapshot(event, accountingUnitId, period.endDate),
+      // Prior Period has no G/L checkbox: reports default to G/L transactions.
+      financialSnapshot(event, accountingUnitId, period.endDate, true),
       ledgerSetupRequest(event, `accounting-units/${accountingUnitId}`, 'GET', undefined, undefined, 'accounting-units')
         .catch(() => null),
     ])

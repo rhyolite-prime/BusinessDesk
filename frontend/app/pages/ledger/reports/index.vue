@@ -450,7 +450,7 @@ async function generate() {
               scope: params.trialBalanceAccountScope,
               costCenterId: params.costCenterId,
               costCenterName,
-              ledgerFilters: { revalue: params.tbRevalue, gl: params.tbGl, ar: params.tbAr, ap: params.tbAp },
+              ledgerFilters: { revalue: params.tbRevalue, ar: params.tbAr, ap: params.tbAp },
               periodState: periodStateFor(params.endDate),
             },
           )
