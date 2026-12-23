@@ -79,12 +79,11 @@ const chart = {
 const rowsOf = ({ report }) => reportHierarchyRows(report)
 const printed = (result) => rowsOf(result).map((row) => (row.kind === 'heading' ? row.label : row.cells.filter(Boolean).join(' | ')))
 const amountOf = (result, label) => rowsOf(result).find((row) => row.kind === 'record' && row.cells.includes(label))?.cells.slice(result.report.columns.findIndex((c) => c.alignment === 'right'))
-const notes = (rows) => rows.slice(0, rows.indexOf('Report notes'))
 
 // --- Standard I: balance-sheet-detail.pdf -----------------------------------
 const standard = (subtype, extra = {}, data = snapshot, map = chart) => buildStandardBalanceSheet(data, map, { subtype, endDate: '2026-12-31', ...extra })
 const detail = standard('I')
-equal(notes(printed(detail)), [
+equal(printed(detail), [
   'Asset', 'ASSET', 'CURRENT ASSETS', 'CASH', 'Cash -Local',
   '1200 | Petty Cash | (1,750.00)', '1201 | Cash - Staff | (57,185.00)', '1205 | Cash In Safe | (29,400.00)', '1206 | Cash in office | 24,834.00',
   'Sub-Total For Cash -Local | (63,501.00)', 'Cash In Banks',
@@ -111,12 +110,12 @@ check(!printed(detail).some((row) => row.includes('Never used')), 'zero balances
 check(rowsOf(detail).filter((row) => row.kind === 'record').every((row) => !!row.total === /^(Sub-)?Total /.test(row.cells[0]) && !!row.emphasized === !!row.total), 'only total rows are emphasized')
 
 // --- Standard II and III: the two summaries ---------------------------------
-equal(notes(printed(standard('II'))), [
+equal(printed(standard('II')), [
   'Asset', 'ASSET | (23,590.25)', 'Total Asset | (23,590.25)', 'Liability', 'LIABILITY | 12,816.00', 'Total Liability | 12,816.00',
   'Equity', 'STOCKHOLDER EQUITY | (36,606.25)', 'Total Equity | (36,606.25)', 'Total Liability & Equity | (23,790.25)',
 ], 'summary type I matches the sample')
 const summary = standard('III')
-equal(notes(printed(summary)), [
+equal(printed(summary), [
   'Asset', 'ASSET | (23,590.25)', 'CURRENT ASSETS | 30,409.75', 'CASH | (5,590.25)', 'Cash -Local | (63,501.00)', 'Cash In Banks | 57,910.75',
   'INVENTORY | 36,000.00', 'FIXED ASSETS | (48,600.00)', 'OTHER ASSETS | (5,400.00)', 'Total Asset | (23,590.25)',
   'Liability', 'LIABILITY | 12,816.00', 'CURRENT LIABILITIES | 8,316.00', 'ACCURED LIABILITIES | 4,500.00', 'Total Liability | 12,816.00',
@@ -125,7 +124,7 @@ equal(notes(printed(summary)), [
 equal(rowsOf(summary).filter((row) => row.kind === 'record').slice(0, 4).map((row) => row.depth), [1, 2, 3, 4], 'summary headings indent by level')
 
 // --- Prior period I and II --------------------------------------------------
-const prior = (subtype) => buildPriorPeriodBalanceSheet({ ...snapshot, through: '2025-12-31' }, chart, { subtype, endDate: '2025-12-31' })
+const prior = (subtype, data = snapshot) => buildPriorPeriodBalanceSheet({ ...data, through: '2025-12-31' }, chart, { subtype, endDate: '2025-12-31' })
 equal(printed(prior('I')), [
   'Asset', 'ASSET', 'CURRENT ASSETS', '1201 | Cash - Staff | (10.00)', '1206 | Cash in office | 1,234.00', 'Sub-Total ASSET | 1,224.00', 'Total for Asset | 1,224.00',
   'Liability', 'LIABILITY', 'CURRENT LIABILITIES', '2210 | Accounts Payable | 1,234.00', 'Sub-Total LIABILITY | 1,234.00', 'Total for Liability | 1,234.00',
@@ -197,6 +196,14 @@ const empty = standard('I', {}, { ...snapshot, lines: [] })
 equal(amountOf(empty, 'Total Liability & Equity'), ['0.00'], 'empty ledger still prints totals')
 assert.throws(() => standard('I', { endDate: '2027-01-31' }), /within the loaded snapshot/); checks++
 assert.throws(() => standard('I', { endDate: '2026-02-30' }), /valid report dates/); checks++
+
+// --- Warnings stay on the page and are never printed ------------------------
+const unbalanced = { ...snapshot, lines: [...lines, line('1201', '2025-12-20', 5)] }
+for (const result of [...['I', 'II', 'III'].map((s) => standard(s, {}, unbalanced)), prior('I', unbalanced), prior('II', unbalanced), compare({}, unbalanced)]) {
+  check(result.warnings.some((w) => w.startsWith('Balance sheet does not balance')), `${result.report.id} still warns on the page`)
+  check(!printed(result).some((row) => row.includes('Report notes') || result.warnings.some((w) => row.includes(w))), `${result.report.id} prints no report notes`)
+  check(printed(result).at(-1).startsWith('Total Liability & Equity'), `${result.report.id} ends with the grand total`)
+}
 
 // --- Exports ----------------------------------------------------------------
 const out = '/tmp/businessdesk-balance-sheets'

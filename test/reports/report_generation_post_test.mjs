@@ -89,7 +89,9 @@ check(JSON.stringify(prior.params) === JSON.stringify({ costCenterId: center, se
 // Balance sheets: params per option, exactly as specified.
 const sheetType = findReportType('balance-sheet')
 check(sheetType.options.map((o) => o.label).join('|') === 'Standard Balance Sheet|Prior Period|Comparative Balance Sheet', 'balance sheet option names')
-check(sheetType.options.map((o) => o.subtypes.map((s) => s.value).join(',')).join('|') === 'I,II,III|I,II|', 'balance sheet sub-types')
+check(sheetType.options.map((o) => o.subtypes.map((s) => s.value).join(',')).join('|') === 'I,II,III|I,II|', 'balance sheet sub-type stable values retained')
+const sheetLabels = ['Account Detail — With Subtotals', 'Summary — Main Headings Only', 'Expanded Summary — All Headings']
+check(sheetType.options.map((o) => o.subtypes.map((s) => s.label).join(',')).join('|') === `${sheetLabels.join(',')}|${sheetLabels.slice(0, 2).join(',')}|`, 'balance sheet sub-type descriptive labels')
 const sheetPayload = (optionId, subtype, extra = {}) => buildReportGenerationRequest({
   accountingUnitId: unit,
   selection: { typeId: 'balance-sheet', optionId, subtype },

@@ -42,7 +42,7 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 |---|---|
 | Chart of Accounts | Chart of Accounts (no sub-types, no parameters) |
 | Trial Balance | Standard Trial Balance (Closing Balances Only · Activity Detail — Accounts with Transactions · Full Account Listing — All Accounts) · Prior Period (none) |
-| Balance Sheet | Standard Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (none) |
+| Balance Sheet | Standard Balance Sheet (Account Detail — With Subtotals · Summary — Main Headings Only · Expanded Summary — All Headings) · Prior Period (Account Detail — With Subtotals · Summary — Main Headings Only) · Comparative Balance Sheet (none) |
 
 Params are per report option (OU — the cost-center searchable dropdown, as
 on the journal entry form — account number, plus dates/accounting period
@@ -148,14 +148,16 @@ expense. Correct the AccountType in the Chart of Accounts when its purpose is kn
 Built to the samples in `report-templates/`; see
 `frontend/app/features/reports/balance-sheet.ts`.
 
-| Report | Sample | Params |
-|---|---|---|
-| Standard I | `balance-sheet-detail.pdf` | End date, OU, G/L · A/R · AP |
-| Standard II | `balance-sheet-summary-type-i.pdf` | End date, OU, G/L · A/R · AP |
-| Standard III | `balance-sheet-summary-type-ii.pdf` | End date, OU, G/L · A/R · AP |
-| Prior Period I | `balance-sheet-prior-period.pdf` | Accounting period, OU |
-| Prior Period II | `balance-sheet-prior-period-summary.pdf` | Accounting period, OU |
-| Comparative | `balance-comparative-balance.pdf` | 1st month, 2nd month, OU, Accounts |
+Sub-types keep the stable values I, II and III in requests and file names.
+
+| Report | Sub-type | Sample | Params |
+|---|---|---|---|
+| Standard I | Account Detail — With Subtotals | `balance-sheet-detail.pdf` | End date, OU, G/L · A/R · AP |
+| Standard II | Summary — Main Headings Only | `balance-sheet-summary-type-i.pdf` | End date, OU, G/L · A/R · AP |
+| Standard III | Expanded Summary — All Headings | `balance-sheet-summary-type-ii.pdf` | End date, OU, G/L · A/R · AP |
+| Prior Period I | Account Detail — With Subtotals | `balance-sheet-prior-period.pdf` | Accounting period, OU |
+| Prior Period II | Summary — Main Headings Only | `balance-sheet-prior-period-summary.pdf` | Accounting period, OU |
+| Comparative | — | `balance-comparative-balance.pdf` | 1st month, 2nd month, OU, Accounts |
 
 - Balances are cumulative through the end date, period end or month end.
   Assets are debit-positive; liabilities and equity are credit-positive.
@@ -165,17 +167,19 @@ Built to the samples in `report-templates/`; see
 - Unclosed revenue less expense is added to equity: the current fiscal year on
   the Current Earnings account and earlier years on Retained Earnings, both
   mapped in **Default GL Numbers**. An unmapped one prints without an account
-  number under "Earnings", with a note. The mapping never changes the totals.
+  number under "Earnings", with a warning. The mapping never changes the totals.
   The fiscal year starts in the Company Profile's first month.
 - G/L (default on) filters by transaction source in the database, as on the
-  trial balance. A/R and AP do not change amounts yet and add a note: posted
+  trial balance. A/R and AP do not change amounts yet and add a warning: posted
   batches carry no A/R or A/P source. Prior Period and Comparative have no
   checkboxes and use the G/L default.
 - Comparative "Accounts": **All** lists every asset, liability and equity
   account; **with transactions** keeps those posted to by the later month end,
   so totals stay complete; **without transactions** lists the rest.
-- Unknown accounts and any difference between assets and liabilities plus
-  equity are disclosed in the report, never plugged.
+- Unknown accounts are listed after the totals. A difference between assets and
+  liabilities plus equity is never plugged.
+- Warnings, including that difference, appear on the page above the report.
+  They are not part of the report, so prints and exports do not carry them.
 
 The samples contain errors that are deliberately not reproduced: Prior Period
 II prints the loss as positive equity (1,244.00 instead of 1,224.00),
