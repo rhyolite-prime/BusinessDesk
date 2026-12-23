@@ -11,10 +11,36 @@ export interface ReportBudget { accountId:string; costCenterId:string|null; year
 export interface FinancialSnapshot { companyName:string; unitName:string; currencyCode:string; decimals:number; fiscalMonth:number; generatedAt:string; through:string; accounts:ReportAccount[]; lines:ReportLine[]; budgets:ReportBudget[] }
 export interface FinancialFilters { kind:ReportKind; from:string; to:string; accountId?:string; costCenterId?:string; costCenterName?:string; budgetBasis?:'original'|'revised' }
 const scale=1000000n
+/**
+ * Convert a ledger decimal string to integer micros (6dp), exactly.
+ * Snapshot amounts are normally stored at 6dp, but amounts derived from an
+ * exchange rate can carry more fractional digits (or exponent notation);
+ * those are rounded half-up (away from zero) to the nearest micro, matching
+ * the rounding applied when journal lines are posted. Anything that is not
+ * a decimal number representation is still rejected.
+ */
 export function micros(value:string):bigint {
- if(!/^-?\d+(\.\d{1,6})?$/.test(value))throw Error('Invalid ledger decimal in report snapshot.')
- const negative=value.startsWith('-'), [whole,fraction='']=(negative?value.slice(1):value).split('.')
- return (BigInt(whole!)*scale+BigInt(fraction.padEnd(6,'0')))*(negative?-1n:1n)
+ const text=typeof value==='string'?value.trim():String(value)
+ const match=/^(-?)((?:\d+(?:\.\d*)?)|(?:\.\d+))(?:[eE]([+-]?\d+))?$/.exec(text)
+ if(!match||text.length>128)throw Error('Invalid ledger decimal in report snapshot.')
+ const [,sign,decimal,exponentText='']=match
+ if(exponentText.length>4)throw Error('Invalid ledger decimal in report snapshot.')
+ const exponent=exponentText?Number(exponentText):0
+ const [wholePart='',fractionPart='']=decimal.split('.')
+ const digits=(wholePart+fractionPart).replace(/^0+(?=\d)/,'')||'0'
+ // micros = digits * 10^(exponent - fractionLength + 6)
+ const shift=exponent-fractionPart.length+6
+ let magnitude:bigint
+ if(shift>=0){
+  if(digits.length+shift>128)throw Error('Invalid ledger decimal in report snapshot.')
+  magnitude=BigInt(digits)*10n**BigInt(shift)
+ }else{
+  const divisor=10n**BigInt(-shift)
+  const parsed=BigInt(digits)
+  const quotient=parsed/divisor,remainder=parsed%divisor
+  magnitude=remainder*2n>=divisor?quotient+1n:quotient
+ }
+ return sign?-(magnitude):magnitude
 }
 const decimal=(value:bigint)=>`${value<0n?'-':''}${(value<0n?-value:value)/scale}.${String((value<0n?-value:value)%scale).padStart(6,'0')}`
 function day(value:string):Date { if(!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('Select valid report dates.');const date=new Date(value+'T00:00:00Z');if(!Number.isFinite(+date)||date.toISOString().slice(0,10)!==value)throw Error('Select valid report dates.');return date }

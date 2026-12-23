@@ -191,8 +191,10 @@ gains/losses in exact BigInt arithmetic, and renders the restated report:
   voided/unposted entries and archived batches/lines are excluded.
 - Financial dates use transaction-date basis. As-of reports include all posted
   history through the selected date. Income excludes opening-balance entries.
-- Stored six-decimal monetary strings are calculated with exact BigInt arithmetic,
-  not Number. Company Profile controls display precision only (0–6, default 2).
+- Snapshot monetary amounts are rounded to six places by the snapshot query and
+  calculated with exact BigInt arithmetic, not Number. Any longer decimal
+  representation supplied to a report builder is rounded half-up to the nearest
+  micro. Company Profile controls display precision only (0–6, default 2).
 - Revenue is credit-minus-debit; expenses are debit-minus-credit. Net income is
   revenue less expenses. Balance-sheet earnings are cumulative unclosed revenue
   less expenses; assets minus liabilities minus equity minus earnings is disclosed,
