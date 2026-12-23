@@ -655,8 +655,8 @@ async function renderRevaluation(held: HeldRevaluation, current: number) {
       scope: params.trialBalanceAccountScope,
       costCenterId: params.costCenterId,
       costCenterName,
-      ledgerFilters: { revalue: params.tbRevalue, gl: params.tbGl, ar: params.tbAr, ap: params.tbAp },
-      periodState: periodStateFor(endDate),
+              ledgerFilters: { revalue: params.tbRevalue, ar: params.tbAr, ap: params.tbAp },
+              periodState: periodStateFor(endDate),
       revalue: plan.currencies.length
         ? {
             lineAdjustments: plan.lineAdjustments,

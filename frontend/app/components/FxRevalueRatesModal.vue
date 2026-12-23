@@ -25,7 +25,8 @@ const error = ref('')
 function seed() {
   error.value = ''
   for (const key of Object.keys(draft)) delete draft[key]
-  for (const currency of props.currencies) draft[currency.code] = currency.currentRate
+  // Present both columns at the ledger's 4-decimal rate precision.
+  for (const currency of props.currencies) draft[currency.code] = journalRateDisplay(currency.currentRate)
 }
 watch(
   () => props.open,
@@ -34,18 +35,25 @@ watch(
   },
 )
 
+/** Reformat a valid edited rate to 4 decimals on blur (invalid text is left alone for the run check). */
+function reformat(code: string) {
+  const value = (draft[code] ?? '').trim()
+  if (value && parseLedgerRate(value) !== null) draft[code] = journalRateDisplay(value)
+}
+
 function run() {
+  const rates: Record<string, string> = {}
   for (const currency of props.currencies) {
-    const value = (draft[currency.code] ?? '').trim()
+    // Normalize first so what runs is exactly the 4-decimal value presented.
+    const value = journalRateDisplay((draft[currency.code] ?? '').trim())
     const units = parseLedgerRate(value)
     if (units === null || units <= 0n) {
       error.value = `Enter a valid new rate for ${currency.code}.`
       return
     }
+    rates[currency.code] = value
   }
   error.value = ''
-  const rates: Record<string, string> = {}
-  for (const currency of props.currencies) rates[currency.code] = (draft[currency.code] ?? '').trim()
   emit('run', rates)
 }
 </script>
@@ -84,6 +92,7 @@ function run() {
               :aria-label="`New rate for ${currency.code}`"
               inputmode="decimal"
               class="report-input tnum"
+              @blur="reformat(currency.code)"
               @keyup.enter="run"
             />
           </td>
