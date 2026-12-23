@@ -6,6 +6,18 @@ import { buildPriorPeriodTrialBalance } from '../../../features/reports/prior-pe
 import { chartOfAccountsReport } from '../../../features/reports/chart-of-accounts'
 import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import type { EmbeddedReport } from '../../../features/reports/report-types'
+import type { FinancialSnapshot } from '../../../features/reports/financial-reports'
+import {
+  foreignCurrenciesForReport,
+  computeFxRevaluation,
+  findFxAccounts,
+  fxAccountDefaultName,
+  buildFxJournalProposal,
+  type FxRevaluationPlan,
+  type FxRevalueWizardState,
+} from '../../../features/reports/fx-revaluation'
+import { getNextAvailableAccountNumber } from '../../../features/ledger/account-number'
+import type { LedgerAccountControl } from '../../../features/ledger/setup-data'
 import {
   REPORT_STRUCTURE,
   findReportOption,
@@ -412,19 +424,22 @@ async function generate() {
     }
     // Trial Balance reports from the posted-ledger snapshot.
     const snapshot = data.snapshot
-    // Retain historical cost centers from the snapshot for the picker.
-    for (const line of snapshot.lines)
-      if (line.costCenterId && !directoryCenters.value.some((c) => c.id === line.costCenterId))
-        directoryCenters.value.push({
-          id: line.costCenterId,
-          name: line.costCenter || 'Unavailable cost center',
-          parentId: null,
-        })
+    retainSnapshotCenters(snapshot)
     const accountLabel = accountChoices.value.find((a) => a.id === params.accountId)?.label || ''
     const costCenterName =
       params.costCenterId === 'unassigned'
         ? 'Unassigned cost center'
         : directoryCenters.value.find((c) => c.id === params.costCenterId)?.name || ''
+    if (data.kind === 'standard-trial-balance' && params.tbRevalue) {
+      // Revalue flow: first ask for the new rates (small modal over the
+      // snapshot just fetched), then render the revalued report.
+      if (!Object.keys(revalueRates.value).length) {
+        openRevalueRates(snapshot, data.unitTimeZone)
+        return
+      }
+      await renderRevaluation({ snapshot, unitTimeZone: data.unitTimeZone }, current)
+      return
+    }
     const result =
       data.kind === 'prior-period-trial-balance'
         ? buildPriorPeriodTrialBalance(
@@ -464,6 +479,344 @@ async function generate() {
     if (current === generation) generating.value = false
   }
 }
+
+// --- Revalue flow (Standard Trial Balance) ----------------------------------
+// Checking "Revalue" fetches the report snapshot and pops a small modal that
+// lists the distinct foreign currencies found on multi-currency journal
+// lines in the report scope (Currency | Current Rate | New Rate), defaulting
+// each new rate to the current rate. Run computes the revaluation, renders
+// the restated report with the FX gain/loss under Other Income, provisions
+// the gain/loss account on the fly when needed, and opens the form wizard
+// (account -> review -> commit) that saves the computed gain/loss as a
+// journal transaction.
+type FxAccountChoice = { id: string; number: string; name: string }
+type HeadRow = { id: string; name: string; parentId?: string | null; accountType?: number; isActive?: boolean }
+type HeldRevaluation = { snapshot: FinancialSnapshot; unitTimeZone: string }
+
+const revalueModalOpen = ref(false)
+const revalueCurrencies = ref<{ code: string; currentRate: string }[]>([])
+const revalueRates = ref<Record<string, string>>({})
+const heldRevaluation = ref<HeldRevaluation | null>(null)
+const wizardOpen = ref(false)
+const wizardState = ref<FxRevalueWizardState | null>(null)
+
+function revalueLineFilter() {
+  return {
+    startDate: params.startDate || '',
+    endDate: params.endDate || '',
+    accountId: params.accountId,
+    costCenterId: params.costCenterId,
+  }
+}
+
+function retainSnapshotCenters(snapshot: FinancialSnapshot) {
+  // Retain historical cost centers from the snapshot for the picker.
+  for (const line of snapshot.lines)
+    if (line.costCenterId && !directoryCenters.value.some((c) => c.id === line.costCenterId))
+      directoryCenters.value.push({
+        id: line.costCenterId,
+        name: line.costCenter || 'Unavailable cost center',
+        parentId: null,
+      })
+}
+
+function openRevalueRates(snapshot: FinancialSnapshot, unitTimeZone: string) {
+  const currencies = foreignCurrenciesForReport(snapshot, revalueLineFilter())
+  heldRevaluation.value = { snapshot, unitTimeZone }
+  revalueCurrencies.value = currencies
+  // New rates default to the current rates so untouched runs cannot break.
+  revalueRates.value = Object.fromEntries(currencies.map((c) => [c.code, c.currentRate]))
+  revalueModalOpen.value = true
+}
+
+function cancelRevaluation() {
+  params.tbRevalue = false
+  revalueModalOpen.value = false
+}
+
+function resetRevalueFlow() {
+  generation++
+  revalueModalOpen.value = false
+  heldRevaluation.value = null
+  revalueCurrencies.value = []
+  revalueRates.value = {}
+  wizardOpen.value = false
+  wizardState.value = null
+}
+
+/**
+ * First-timer provisioning: find the existing FX gain/loss account, or
+ * create the "Other Income" head, a leaf control under it and the account
+ * (named after the signed total) — on the fly, so the report can present
+ * the row and the wizard can offer naming it.
+ */
+async function ensureFxAccount(total: string): Promise<{ account: FxAccountChoice; firstTimer: boolean }> {
+  const unit = unitId.value
+  if (!unit) throw new Error('Select an accounting unit first.')
+  const pick = (accounts: AccountDetail[]) => {
+    const match = findFxAccounts(accounts)[0]
+    return match ? { id: match.id, number: match.accountNumber, name: match.accountName } : null
+  }
+  let account = pick(directoryAccounts.value)
+  if (account) return { account, firstTimer: false }
+  // The local directory may predate a chart created elsewhere — refresh once.
+  const fresh = await allPages<AccountDetail>('accounts', unit, 0, () => true)
+  account = pick(fresh)
+  if (account) {
+    directoryAccounts.value = fresh
+    return { account, firstTimer: false }
+  }
+  directoryAccounts.value = fresh
+
+  const heads = await allPages<HeadRow>('account-heads', unit, 0, () => true)
+  const findHead = () => heads.find((row) => row.name.trim().toLowerCase() === 'other income')
+  let head = heads.find((row) => row.name.trim().toLowerCase() === 'other income' && row.isActive !== false)
+  if (!head) {
+    const inactive = findHead()
+    head = inactive
+      ? await request<HeadRow>(`/api/ledger/account-heads/${inactive.id}`, {
+          method: 'PUT',
+          body: {
+            accountingUnitId: unit,
+            name: inactive.name,
+            parentId: inactive.parentId ?? null,
+            accountType: inactive.accountType ?? 3,
+            isActive: true,
+          },
+        })
+      : await request<HeadRow>('/api/ledger/account-heads', {
+          method: 'POST',
+          body: { accountingUnitId: unit, name: 'Other Income', parentId: null, accountType: 3, isActive: true },
+        })
+  }
+
+  const controls = await allPages<LedgerAccountControl>('account-controls', unit, 0, () => true)
+  const underHead = controls.filter((row) => row.accountGroupId === head!.id)
+  let control = underHead.find(
+    (row) => row.isActive && !controls.some((child) => child.parentAccountHeaderId === row.id),
+  )
+  if (!control) {
+    const topLevel = underHead.filter((row) => !row.parentAccountHeaderId)
+    const maxEnd = topLevel.reduce((max, row) => Math.max(max, row.maxAccount), -1)
+    const nameTaken = topLevel.some((row) => row.accountHeaderName.trim().toLowerCase() === 'other income')
+    control = await request<LedgerAccountControl>('/api/ledger/account-controls', {
+      method: 'POST',
+      body: {
+        accountingUnitId: unit,
+        accountGroupId: head.id,
+        parentAccountHeaderId: null,
+        accountHeaderName: nameTaken ? 'FX revaluation' : 'Other Income',
+        minAccount: maxEnd < 0 ? 9000 : maxEnd + 1,
+        maxAccount: maxEnd < 0 ? 9999 : Math.min(maxEnd + 1000, 2147483647),
+        isActive: true,
+      },
+    })
+  }
+
+  const number = getNextAvailableAccountNumber(control, directoryAccounts.value)
+  if (!number) throw new Error('No free account number is available under the Other Income control.')
+  const created = await request<AccountDetail>('/api/ledger/accounts', {
+    method: 'POST',
+    body: {
+      accountingUnitId: unit,
+      accountHeaderId: control.id,
+      accountNumber: number,
+      accountName: fxAccountDefaultName(total),
+      currencyId: null,
+      status: 'active',
+      allowManualPosting: true,
+      isControlAccount: false,
+    },
+  })
+  directoryAccounts.value.push(created)
+  return { account: { id: created.id, number: created.accountNumber, name: created.accountName }, firstTimer: true }
+}
+
+async function renderRevaluation(held: HeldRevaluation, current: number) {
+  const { snapshot, unitTimeZone } = held
+  const startDate = params.startDate
+  const endDate = params.endDate
+  if (!startDate || !endDate) return
+  const plan = computeFxRevaluation(snapshot, revalueLineFilter(), revalueRates.value)
+  const fx = plan.accountDeltas.length ? await ensureFxAccount(plan.total) : null
+  const accountLabel = accountChoices.value.find((a) => a.id === params.accountId)?.label || ''
+  const costCenterName =
+    params.costCenterId === 'unassigned'
+      ? 'Unassigned cost center'
+      : directoryCenters.value.find((c) => c.id === params.costCenterId)?.name || ''
+  const result = buildStandardTrialBalance(
+    { ...snapshot, generatedAt: formatReportTimestamp(snapshot.generatedAt, unitTimeZone || 'UTC') },
+    {
+      subtype: selection.subtype as 'I' | 'II' | 'III',
+      startDate,
+      endDate,
+      accountId: params.accountId,
+      accountLabel,
+      scope: params.trialBalanceAccountScope,
+      costCenterId: params.costCenterId,
+      costCenterName,
+      ledgerFilters: { revalue: params.tbRevalue, gl: params.tbGl, ar: params.tbAr, ap: params.tbAp },
+      periodState: periodStateFor(endDate),
+      revalue: plan.currencies.length
+        ? {
+            lineAdjustments: plan.lineAdjustments,
+            total: plan.total,
+            fxAccount: fx?.account ?? null,
+            sectionTitle: 'Other Income',
+          }
+        : undefined,
+    },
+  )
+  if (current !== generation) return
+  report.value = result.report
+  reportWarnings.value = result.warnings
+  await openRevalueWizard(plan, fx, snapshot, startDate, endDate, current)
+}
+
+async function openRevalueWizard(
+  plan: FxRevaluationPlan,
+  fx: { account: FxAccountChoice; firstTimer: boolean } | null,
+  snapshot: FinancialSnapshot,
+  startDate: string,
+  endDate: string,
+  current: number,
+) {
+  if (!fx || !plan.accountDeltas.length) {
+    if (current === generation && plan.currencies.length && !plan.accountDeltas.length)
+      notice.value = 'No unrealized FX gains or losses to record at these rates.'
+    return
+  }
+  try {
+    const journalOptions = await request<{ baseCurrencyId: string }>('/api/ledger/journals/options', {
+      query: { accountingUnitId: unitId.value },
+    })
+    const proposal = buildFxJournalProposal({
+      accountDeltas: plan.accountDeltas,
+      accounts: directoryAccounts.value,
+      baseCurrencyId: journalOptions.baseCurrencyId,
+      baseCurrencyCode: snapshot.currencyCode,
+      fxAccount: { id: fx.account.id, accountNumber: fx.account.number, accountName: fx.account.name },
+      rates: revalueRates.value,
+      date: endDate,
+      description: `Unrealized FX revaluation ${startDate} to ${endDate}`,
+    })
+    if (current !== generation) return
+    if (!proposal.lines.length) {
+      notice.value = 'No unrealized FX gains or losses to record at these rates.'
+      return
+    }
+    wizardState.value = {
+      firstTimer: fx.firstTimer,
+      account: fx.account,
+      proposal,
+      total: plan.total,
+      periodLabel: `${formatReportDate(startDate)} to ${formatReportDate(endDate)}`,
+      baseCode: snapshot.currencyCode,
+    }
+    wizardOpen.value = true
+  } catch (e: any) {
+    if (current === generation)
+      reportWarnings.value = [
+        ...reportWarnings.value,
+        `The revalued report is ready, but the FX journal proposal could not be prepared: ${
+          e?.data?.statusMessage || e?.message || 'request failed'
+        }`,
+      ]
+  }
+}
+
+async function onRevalueRun(rates: Record<string, string>) {
+  const held = heldRevaluation.value
+  heldRevaluation.value = null
+  revalueModalOpen.value = false
+  revalueRates.value = { ...rates }
+  if (!held) return
+  const current = ++generation
+  generating.value = true
+  report.value = null
+  reportWarnings.value = []
+  reportError.value = ''
+  notice.value = ''
+  try {
+    await renderRevaluation(held, current)
+  } catch (e: any) {
+    if (current === generation)
+      reportError.value = e?.data?.statusMessage || e?.message || 'Unable to generate the revalued report.'
+  } finally {
+    if (current === generation) generating.value = false
+  }
+}
+
+/** Wizard step 1: first-timers rename the on-the-fly created account. */
+async function wizardSaveName(name: string): Promise<string | null> {
+  const state = wizardState.value
+  const unit = unitId.value
+  if (!state || !unit) return 'Wizard state is no longer available.'
+  try {
+    const row = await request<AccountDetail>(`/api/ledger/accounts/${state.account.id}`, {
+      query: { accountingUnitId: unit },
+    })
+    const updated = await request<AccountDetail>(`/api/ledger/accounts/${state.account.id}`, {
+      method: 'PUT',
+      body: {
+        accountingUnitId: unit,
+        accountHeaderId: row.accountHeaderId,
+        accountNumber: row.accountNumber,
+        accountName: name,
+        currencyId: row.currencyId,
+        status: row.status,
+        allowManualPosting: row.allowManualPosting,
+        isControlAccount: row.isControlAccount,
+      },
+    })
+    const index = directoryAccounts.value.findIndex((a) => a.id === updated.id)
+    if (index >= 0) directoryAccounts.value[index] = updated
+    wizardState.value = { ...state, account: { id: updated.id, number: updated.accountNumber, name: updated.accountName } }
+    return null
+  } catch (e: any) {
+    return e?.data?.statusMessage || e?.message || 'Unable to save the account name.'
+  }
+}
+
+/** Wizard step 3: save the computed FX gain/loss as a draft journal. */
+async function wizardCommit(): Promise<{ batchNumber?: string } | string> {
+  const state = wizardState.value
+  const unit = unitId.value
+  const endDate = params.endDate
+  if (!state || !unit || !endDate) return 'Wizard state is no longer available.'
+  try {
+    const covering = periods.value.find((p) => p.beginDate <= endDate && endDate <= p.endDate)
+    const saved = await request<{ batchNumber?: string }>('/api/ledger/journals', {
+      method: 'POST',
+      body: {
+        accountingUnitId: unit,
+        batchDate: endDate,
+        description: state.proposal.lines[0]?.description || 'Unrealized FX revaluation',
+        isMultiCurrency: state.proposal.lines.some((line) => line.currencyCode !== state.baseCode),
+        ...(covering ? { periodId: covering.id } : {}),
+        lines: state.proposal.lines.map((line) => ({
+          accountId: line.accountId,
+          currencyId: line.currencyId,
+          exchangeRate: line.exchangeRate,
+          debit: line.debit,
+          credit: line.credit,
+          description: line.description,
+          transactionDate: line.transactionDate,
+        })),
+      },
+    })
+    return { batchNumber: saved.batchNumber }
+  } catch (e: any) {
+    return e?.data?.statusMessage || e?.message || 'Unable to save the FX journal entry.'
+  }
+}
+
+// Checking "Revalue" pops the rates modal (generate fetches the snapshot and
+// routes into the revalue flow); unchecking tears the flow down.
+watch(() => params.tbRevalue, (checked) => {
+  if (checked) void generate()
+  else resetRevalueFlow()
+})
 
 onMounted(async () => {
   // Selection/params are never carried in the page URL: strip any legacy
@@ -758,6 +1111,24 @@ onBeforeUnmount(() => {
         </div>
       </form>
     </ModalShell>
+
+    <!-- Revalue rates modal: Currency | Current Rate | New Rate per foreign currency -->
+    <FxRevalueRatesModal
+      :open="revalueModalOpen"
+      :currencies="revalueCurrencies"
+      :loading="generating"
+      @run="onRevalueRun"
+      @close="cancelRevaluation"
+    />
+
+    <!-- Post-revaluation form wizard: FX account -> review entry -> commit -->
+    <FxRevalueWizard
+      :open="wizardOpen"
+      :state="wizardState"
+      :save-name="wizardSaveName"
+      :commit="wizardCommit"
+      @close="wizardOpen = false"
+    />
   </div>
 </template>
 
