@@ -135,6 +135,7 @@ check(server.includes('financialSnapshot(event, accountingUnitId, through, param
 check(server.includes('query: { accountingUnitId, through, gl: glOnly }'), 'snapshot request carries G/L flag to database service')
 const reportService = fs.readFileSync('domain_services/reports/FinancialReportService.cc', 'utf8')
 check(reportService.includes("lower(btrim(b.transaction_source)) IN ('gl','general_journal','general')"), 'database snapshot query applies G/L source filter')
+check(reportService.includes('round(l.base_debit_amount,6)::text') && reportService.includes('round(l.base_credit_amount,6)::text') && reportService.includes('round(l.debit_amount,6)::text') && reportService.includes('round(l.credit_amount,6)::text'), 'database snapshot rounds ledger amounts to six places')
 const standardBuilder = fs.readFileSync('frontend/app/features/reports/standard-trial-balance.ts', 'utf8')
 check(!standardBuilder.includes('isGeneralLedgerTransactionSource') && !standardBuilder.includes('line.source'), 'trial balance builder does not filter by transaction source')
 
