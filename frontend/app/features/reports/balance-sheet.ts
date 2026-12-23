@@ -21,7 +21,8 @@ import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types
  * current fiscal year's result is on the Current Earnings account and earlier
  * years' on Retained Earnings (both from Default GL Numbers), on top of
  * anything posted to those accounts. An unmapped one is shown as an unnumbered
- * line under an "Earnings" heading. Differences are reported, never plugged.
+ * line under an "Earnings" heading. Differences are returned as warnings, never
+ * plugged.
  */
 export type StandardBalanceSheetSubtype = 'I' | 'II' | 'III'
 export type PriorPeriodBalanceSheetSubtype = 'I' | 'II'
@@ -59,6 +60,7 @@ export interface ComparativeBalanceSheetOptions extends CenterFilter {
   secondMonth: string
   scope?: BalanceSheetAccountScope
 }
+/** Warnings are for the page only; they are not printed in the report. */
 export interface BalanceSheetResult { report: EmbeddedReport; warnings: string[] }
 
 interface Row { number: string; name: string; amounts: bigint[] }
@@ -250,7 +252,7 @@ function buildStatement(
   return { types: roots, unknown, liabilityAndEquity, warnings, money, centerName }
 }
 
-/** Closing rows shared by every layout: grand total, Unknown accounts, notes. */
+/** Closing rows shared by every layout: grand total and Unknown accounts. */
 function closingSections(statement: Statement, textColumns: number): ReportSection[] {
   const amounts = (values: bigint[]) => values.map(statement.money)
   const blanks = (count: number) => Array<string>(count).fill('')
@@ -269,11 +271,6 @@ function closingSections(statement: Statement, textColumns: number): ReportSecti
         ...(textColumns > 1 ? [row.number, row.name] : [`${row.number} · ${row.name}`]),
         ...amounts(row.amounts),
       ]),
-    })
-  if (statement.warnings.length)
-    sections.push({
-      title: 'Report notes',
-      rows: statement.warnings.map((warning) => [warning, ...blanks(textColumns - 1 + statement.liabilityAndEquity.length)]),
     })
   return sections
 }

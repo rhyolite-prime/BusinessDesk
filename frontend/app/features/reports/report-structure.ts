@@ -38,10 +38,6 @@ export interface ReportTypeDef {
   options: readonly ReportOptionDef[]
 }
 
-/** Sub-types whose display label is simply their stable Roman-numeral value. */
-const romanSubtypes = (values: readonly string[]): readonly ReportSubtypeDef[] =>
-  values.map((value) => ({ value, label: value }))
-
 export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
   {
     id: 'chart-of-accounts',
@@ -91,14 +87,21 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
         id: 'balance-sheet',
         label: 'Standard Balance Sheet',
         description: 'Standard balance sheet as of an end date.',
-        subtypes: romanSubtypes(['I', 'II', 'III']),
+        subtypes: [
+          { value: 'I', label: 'Account Detail — With Subtotals' },
+          { value: 'II', label: 'Summary — Main Headings Only' },
+          { value: 'III', label: 'Expanded Summary — All Headings' },
+        ],
         params: 'balance-sheet',
       },
       {
         id: 'prior-period',
         label: 'Prior Period',
         description: 'Balance sheet for a prior accounting period.',
-        subtypes: romanSubtypes(['I', 'II']),
+        subtypes: [
+          { value: 'I', label: 'Account Detail — With Subtotals' },
+          { value: 'II', label: 'Summary — Main Headings Only' },
+        ],
         params: 'balance-sheet-prior-period',
       },
       {
