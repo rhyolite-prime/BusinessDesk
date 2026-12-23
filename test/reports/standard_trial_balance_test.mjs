@@ -171,7 +171,7 @@ const gain = fxBuilt({
     fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains' },
     sectionTitle: 'Other Income',
   },
-  ledgerFilters: { revalue: true, gl: true, ar: false, ap: false },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
 })
 const gainSection = gain.report.sections.find((section) => section.title === 'Other Income')
 check(!!gainSection, 'FX row rendered under Other Income')
@@ -196,7 +196,7 @@ const loss = fxBuilt({
     fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Loss' },
     sectionTitle: 'Other Income',
   },
-  ledgerFilters: { revalue: true, gl: false, ar: false, ap: false },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
 })
 check(byNumber(loss, '9101').join('|') === '9101|Unrealized Foreign Exchange Loss|500.00|0.00', 'loss debited in Other Income')
 const lossTotal = loss.report.sections.find((section) => section.title === 'Grand total')
@@ -212,7 +212,7 @@ const gainII = fxBuilt({
     fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains' },
     sectionTitle: 'Other Income',
   },
-  ledgerFilters: { revalue: true, gl: false, ar: false, ap: false },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
 })
 check(byNumber(gainII, '9101').join('|') === '9101|Unrealized Foreign Exchange Gains|0.00|0.00|500.00|(500.00)',
   'subtype II FX row with credit balance')
@@ -220,16 +220,15 @@ check(byNumber(gainII, '9101').join('|') === '9101|Unrealized Foreign Exchange G
 // Checked Revalue without a provisioned account: nothing applied, legacy warning.
 const unapplied = fxBuilt({
   revalue: { lineAdjustments: {}, total: '0.000000', fxAccount: null, sectionTitle: 'Other Income' },
-  ledgerFilters: { revalue: true, gl: false, ar: false, ap: false },
+  ledgerFilters: { revalue: true, ar: false, ap: false },
 })
-check(unapplied.warnings.some((w) => w.includes('Revalue and ledger-type')), 'unapplied revalue warning')
+check(unapplied.warnings.some((w) => w.includes('Revalue') && w.includes('not applied yet')), 'unapplied revalue warning')
 check(!unapplied.report.sections.some((section) => section.title === 'Other Income'), 'no FX section when unapplied')
 check(byNumber(unapplied, '10007').join('|') === '10007|Cash in Bank - USD Account|0.00|10,500.00',
   'unapplied run keeps recorded amounts')
 
-// G/L filter warning stays scoped while a revaluation IS applied.
-check(gain.warnings.some((w) => w.includes('Ledger-type')) &&
-  !gain.warnings.some((w) => w.includes('Revalue and ledger-type')),
-'applied revalue reports only the G/L filter warning')
+// An applied revaluation reports no "not applied yet" warning at all.
+check(!gain.warnings.some((w) => w.includes('not applied yet')),
+'applied revalue reports no not-applied warning')
 
 console.log(`${checks} standard trial balance checks passed`)
