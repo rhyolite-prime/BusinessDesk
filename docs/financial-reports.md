@@ -41,7 +41,7 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 | Report Type | Report Options (sub-types) |
 |---|---|
 | Chart of Accounts | Chart of Accounts (no sub-types, no parameters) |
-| Trial Balance | Standard Trial Balance (Closing Balances Only · Activity Detail — Accounts with Transactions · Full Account Listing — All Accounts) · Prior Period (none) · Fx Revaluations (I, II) |
+| Trial Balance | Standard Trial Balance (Closing Balances Only · Activity Detail — Accounts with Transactions · Full Account Listing — All Accounts) · Prior Period (none) |
 | Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
 
 Params are per report option (OU — the cost-center searchable dropdown, as
@@ -54,7 +54,7 @@ selected accounting unit from the shared ledger selection, and the
 backend re-validates tenant + active unit server-side. Report amounts
 are based solely on posted ledger transactions — never drafts,
 approved-only, voided or unposted entries. The G/L include checkbox
-(Standard Trial Balance and Fx Revaluations) defaults to true. That flag
+(Standard Trial Balance) defaults to true. That flag
 is sent to the financial-report snapshot service, which applies the
 filter in PostgreSQL (`lower(btrim(transaction_source)) IN ('gl',
 'general_journal', 'general')`) before returning lines; the report

@@ -18,9 +18,6 @@ export interface ReportParamsState {
   tbAr: boolean
   tbAp: boolean
   priorWithoutTransactions: boolean
-  fxGl: boolean
-  fxAr: boolean
-  fxAp: boolean
   bsPriorWithoutTransactions: boolean
 }
 
@@ -38,9 +35,6 @@ export function createReportParams(todayIso: string): ReportParamsState {
     tbAr: false,
     tbAp: false,
     priorWithoutTransactions: false,
-    fxGl: true,
-    fxAr: false,
-    fxAp: false,
     bsPriorWithoutTransactions: false,
   }
 }

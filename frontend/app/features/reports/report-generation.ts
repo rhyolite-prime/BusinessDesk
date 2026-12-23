@@ -123,16 +123,6 @@ export function buildReportGenerationRequest(input: {
           withoutTransactions: params.priorWithoutTransactions,
         }
         break
-      case 'fx-revaluations':
-        requestParams = {
-          startDate: params.startDate,
-          endDate: params.endDate,
-          ...common,
-          gl: params.fxGl,
-          ar: params.fxAr,
-          ap: params.fxAp,
-        }
-        break
       case 'balance-sheet':
       case 'comparative-balance-sheet':
         requestParams = { endDate: params.endDate, ...common }
@@ -238,16 +228,6 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
         throw new Error('Select an accounting period.')
       params.selectedPeriodId = rawParams.selectedPeriodId
       params.withoutTransactions = optionalBoolean(rawParams.withoutTransactions, 'Accounts without transactions')
-      break
-    }
-    case 'fx-revaluations': {
-      assertAllowedKeys(rawParams, ['startDate', 'endDate', 'accountId', 'costCenterId', 'gl', 'ar', 'ap'], 'report parameter')
-      params.startDate = requiredDate(rawParams.startDate, 'start date')
-      params.endDate = requiredDate(rawParams.endDate, 'end date')
-      if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
-      params.gl = optionalBoolean(rawParams.gl, 'G/L', true)
-      params.ar = optionalBoolean(rawParams.ar, 'A/R')
-      params.ap = optionalBoolean(rawParams.ap, 'AP')
       break
     }
     case 'balance-sheet':
