@@ -134,4 +134,25 @@ checks++
 assert.throws(() => build('I', { endDate: '2026-02-28' }), /within the loaded snapshot/)
 checks++
 
+// Regression: after a currency rate is updated to fewer decimal places, a
+// revalued amount can arrive with more than 6 fractional digits (or in
+// exponent form). Report generation must round it half-up to micros instead
+// of failing with "Invalid ledger decimal in report snapshot".
+const revaluedLine = (amount) => ({
+  id: 'revalued', batchId: 'revalued-batch', batchNumber: 'JV-R', date: '2026-01-12', batchDate: '2026-01-12',
+  accountId: 'cash', accountName: 'Cash', type: 0, description: 'Rate update', reference: 'REF-R',
+  source: 'general_journal', costCenterId: null, costCenter: null, currency: 'USD', rate: '12.5',
+  debit: amount, credit: '0', transactionDebit: amount, transactionCredit: '0', opening: false,
+})
+const revalueSnapshot = { ...snapshot, lines: [revaluedLine('125.1234567')] }
+const revalued = buildStandardTrialBalance(revalueSnapshot, { ...base, subtype: 'I', ledgerFilters: { revalue: true, ar: false, ap: false } })
+check(byNumber(revalued, '1001').join('|') === '1001|Cash|125.12|0.00', 'revalue long-decimal rounds half-up to micros')
+const exponentSnapshot = { ...snapshot, lines: [revaluedLine('1.251234567E+2')] }
+check(byNumber(buildStandardTrialBalance(exponentSnapshot, { ...base, subtype: 'I', ledgerFilters: { revalue: true, ar: false, ap: false } }), '1001').join('|') === '1001|Cash|125.12|0.00', 'revalue exponent-form amount rounds half-up')
+assert.throws(
+  () => buildStandardTrialBalance({ ...snapshot, lines: [revaluedLine('not-a-decimal')] }, { ...base, subtype: 'I' }),
+  /Invalid ledger decimal in report snapshot/,
+)
+checks++
+
 console.log(`${checks} standard trial balance checks passed`)
