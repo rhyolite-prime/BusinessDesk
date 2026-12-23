@@ -130,6 +130,12 @@ check(fs.readFileSync('frontend/server/api/ledger/reports/generate.post.ts', 'ut
 check(page.includes("data.kind === 'prior-period-trial-balance'") && page.includes('buildPriorPeriodTrialBalance'), 'page builds prior period trial balance')
 const server = fs.readFileSync('frontend/server/utils/report-generation-api.ts', 'utf8')
 check(server.includes("reportOption.id === 'prior-period'") && server.includes('kind: \'prior-period-trial-balance\''), 'server implements prior period trial balance')
-check(server.includes('accountingPeriodForReport') && server.includes('financialSnapshot(event, accountingUnitId, period.endDate)'), 'server resolves selected period and loads snapshot through its end date')
+check(server.includes('accountingPeriodForReport') && server.includes('financialSnapshot(event, accountingUnitId, period.endDate, true)'), 'server resolves selected period and loads snapshot through its end date')
+check(server.includes('financialSnapshot(event, accountingUnitId, through, params.gl ?? true)'), 'standard trial balance sends validated G/L flag to snapshot service')
+check(server.includes('query: { accountingUnitId, through, gl: glOnly }'), 'snapshot request carries G/L flag to database service')
+const reportService = fs.readFileSync('domain_services/reports/FinancialReportService.cc', 'utf8')
+check(reportService.includes("lower(btrim(b.transaction_source)) IN ('gl','general_journal','general')"), 'database snapshot query applies G/L source filter')
+const standardBuilder = fs.readFileSync('frontend/app/features/reports/standard-trial-balance.ts', 'utf8')
+check(!standardBuilder.includes('isGeneralLedgerTransactionSource') && !standardBuilder.includes('line.source'), 'trial balance builder does not filter by transaction source')
 
 console.log(`${checks} report generation POST checks passed`)

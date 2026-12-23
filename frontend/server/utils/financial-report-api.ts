@@ -5,10 +5,12 @@ export async function financialReportRequest(event:H3Event) {
  setHeader(event,'Cache-Control','no-store')
  const {accessToken}=await requireBusinessDeskSession(event), query=getQuery(event)
  if(!headUuid(query.accountingUnitId)||typeof query.through!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(query.through))throw createError({statusCode:400,statusMessage:'Valid accounting unit and through date required.'})
+ const gl=query.gl===undefined?undefined:String(query.gl).toLowerCase()
+ if(gl!==undefined&&!['true','false','1','0'].includes(gl))throw createError({statusCode:400,statusMessage:'G/L filter must be true or false.'})
  const config=useRuntimeConfig(event),base=String(config.ledgerApiBaseUrl||config.authApiBaseUrl||'').replace(/\/$/,'')
  if(!base)throw createError({statusCode:503,statusMessage:'Financial reporting API is not configured.'})
  try {
-  const result=await $fetch<{success:boolean;result:any;error?:{code:string;message:string}}>(`${base}/api/v1/ledger/financial-reports`,{method:'GET',query:{accountingUnitId:query.accountingUnitId,through:query.through},headers:{authorization:`Bearer ${accessToken}`},retry:0,timeout:60000})
+  const result=await $fetch<{success:boolean;result:any;error?:{code:string;message:string}}>(`${base}/api/v1/ledger/financial-reports`,{method:'GET',query:{accountingUnitId:query.accountingUnitId,through:query.through,...(gl===undefined?{}:{gl})},headers:{authorization:`Bearer ${accessToken}`},retry:0,timeout:60000})
   if(!result.success)throw createError({statusCode:result.error?.code==='validation_error'?400:result.error?.code==='forbidden'?403:503})
   return result.result
  }catch(e:any){

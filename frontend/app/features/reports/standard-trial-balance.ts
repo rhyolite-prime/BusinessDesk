@@ -1,5 +1,4 @@
 import {
-  isGeneralLedgerTransactionSource,
   micros,
   type FinancialSnapshot,
   type ReportAccount,
@@ -32,11 +31,12 @@ import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types
  * The OU param is a cost-center filter (all centers, one center, or
  * unassigned-only); amounts are computed from lines carrying that center.
  * The Accounts scope dropdown (All / with / without transactions) further
- * filters the sub-type's base rows by period activity. The G/L checkbox
- * defaults to selected: when it is on (the default when omitted), only
- * posted lines whose transaction_source is `gl`, `general_journal`, or
- * `general` are included; clearing it includes all posted sources. The
- * Revalue and A/R · AP checkboxes are not applied yet (no
+ * filters the sub-type's base rows by period activity. G/L transaction-
+ * source filtering is applied by the database snapshot query (posted
+ * batches whose transaction_source is `gl`, `general_journal`, or
+ * `general`) when G/L is selected — the default — before these lines reach
+ * the builder; clearing G/L makes the snapshot include all posted sources.
+ * The Revalue and A/R · AP checkboxes are not applied yet (no
  * revaluation/subledger split in the snapshot); a warning is emitted when
  * any of them is selected.
  */
@@ -60,7 +60,7 @@ export interface StandardTrialBalanceOptions {
   costCenterId?: string
   costCenterName?: string
   scope?: TrialBalanceAccountScope
-  ledgerFilters?: { revalue: boolean; gl: boolean; ar: boolean; ap: boolean }
+  ledgerFilters?: { revalue: boolean; ar: boolean; ap: boolean }
   /** 'Closed Period' when the end date falls in a closed accounting period. */
   periodState?: string
 }
@@ -100,10 +100,9 @@ export function buildStandardTrialBalance(
 
   const accountType = (value: number) => (Number.isInteger(value) && value >= 0 && value <= 4 ? value : -1)
   const filters = options.ledgerFilters
-  const glOnly = filters?.gl ?? true
-  const eligibleLines = glOnly
-    ? snapshot.lines.filter((line) => isGeneralLedgerTransactionSource(line.source))
-    : snapshot.lines
+  // The snapshot query has already applied any G/L transaction-source
+  // filtering at the database level; the builder consumes its lines as-is.
+  const eligibleLines = snapshot.lines
   const accounts = new Map(snapshot.accounts.map((a) => [a.id, { ...a, type: accountType(a.type) }]))
   for (const line of eligibleLines)
     if (!accounts.has(line.accountId))
@@ -160,7 +159,7 @@ export function buildStandardTrialBalance(
   if (centerFilter)
     warnings.push('Cost-center-filtered trial balance may not balance if only one side of a journal carries this cost center.')
   if (filters && (filters.revalue || filters.ar || filters.ap))
-    warnings.push('Revalue and A/R/AP ledger-type filters are not applied yet; G/L transaction-source filtering is applied when G/L is selected.')
+    warnings.push('Revalue and A/R/AP ledger-type filters are not applied yet; G/L transaction-source filtering is applied by the database snapshot query.')
 
   const included = (account: ReportAccount): AccountFigures | null => {
     if (accountFilter && account.id !== accountFilter) return null
