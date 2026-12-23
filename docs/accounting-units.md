@@ -13,7 +13,13 @@ active business:
   unit), re-reads it each time the menu opens, and resets when the signed-in
   identity changes.
 - The composable `useActiveBusiness()` (`frontend/app/composables/`) owns the
-  shared state plus `loadBusinesses`/`ensureBusiness`/`selectBusiness`.
+  shared state plus `loadBusinesses`/`ensureBusiness`/`selectBusiness`. The
+  selected unit is cached in browser local storage under a key scoped to the
+  signed-in tenant/user (`businessdesk.ledger-accounting-unit:<accountId>:<user>`),
+  so a page reload restores the user's preferred unit. On load,
+  `ensureBusiness` revalidates the cached id against the user's allowed,
+  active catalog and falls back to the first allowed unit (rewriting the
+  cache) when it is missing, inactive, or no longer permitted.
 - Backend, `unit_guard::activeUnitOwned` (`domain_services/shared/AccountingUnitGuard.*`)
   resolves an `accountingUnitId` to a live, active unit of the JWT tenant.
   Every module API that accepts a unit must run it through this guard before
