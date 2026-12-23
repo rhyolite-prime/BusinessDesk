@@ -162,9 +162,7 @@ export function buildStandardTrialBalance(
     warnings.push('Historical deleted/unavailable accounts are included using their posted line identity; review their AccountType in the Chart of Accounts.')
   if (centerFilter)
     warnings.push('Cost-center-filtered trial balance may not balance if only one side of a journal carries this cost center.')
-  if (filters && (filters.revalue || filters.ar || filters.ap))
-    warnings.push('Revalue and A/R/AP ledger-type filters are not applied yet; G/L transaction-source filtering is applied by the database snapshot query.')
-
+   
   const included = (account: ReportAccount): AccountFigures | null => {
     if (accountFilter && account.id !== accountFilter) return null
     const row = figures.get(account.id) ?? { beginning: 0n, debit: 0n, credit: 0n, ending: 0n, hasTransactions: false }
