@@ -183,8 +183,8 @@ function requiredDate(value: unknown, label: string): string {
   return value
 }
 
-function optionalBoolean(value: unknown, label: string): boolean {
-  if (value === undefined) return false
+function optionalBoolean(value: unknown, label: string, defaultValue = false): boolean {
+  if (value === undefined) return defaultValue
   if (typeof value !== 'boolean') throw new Error(`${label} must be true or false.`)
   return value
 }
@@ -226,7 +226,7 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
         throw new Error('Select a valid accounts scope.')
       params.accountScope = scope as TrialBalanceAccountScope
       params.revalue = optionalBoolean(rawParams.revalue, 'Revalue')
-      params.gl = optionalBoolean(rawParams.gl, 'G/L')
+      params.gl = optionalBoolean(rawParams.gl, 'G/L', true)
       params.ar = optionalBoolean(rawParams.ar, 'A/R')
       params.ap = optionalBoolean(rawParams.ap, 'AP')
       break
@@ -245,7 +245,7 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
       params.startDate = requiredDate(rawParams.startDate, 'start date')
       params.endDate = requiredDate(rawParams.endDate, 'end date')
       if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
-      params.gl = optionalBoolean(rawParams.gl, 'G/L')
+      params.gl = optionalBoolean(rawParams.gl, 'G/L', true)
       params.ar = optionalBoolean(rawParams.ar, 'A/R')
       params.ap = optionalBoolean(rawParams.ap, 'AP')
       break

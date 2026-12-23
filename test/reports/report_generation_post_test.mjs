@@ -55,6 +55,8 @@ const tbPayload = buildReportGenerationRequest({
   params,
 })
 check(tbPayload.reportSubtype === 'II', 'trial balance subtype in body')
+check(params.tbGl === true && params.fxGl === true, 'G/L checkboxes default to true')
+check(tbPayload.params.gl === true, 'trial balance G/L param defaults to true')
 const standardOption = findReportOption(findReportType('trial-balance'), 'trial-balance')
 check(standardOption.subtypes.map((s) => s.value).join('|') === 'I|II|III', 'standard subtype stable values retained')
 check(
@@ -74,7 +76,7 @@ const tb = validateReportGenerationRequest({
   ...tbPayload,
   params: { startDate: '2026-10-01', endDate: '2026-10-31', costCenterId: 'unassigned' },
 })
-check(tb.params.accountScope === 'all' && tb.params.gl === false && tb.params.costCenterId === 'unassigned', 'trial balance defaults + unassigned center')
+check(tb.params.accountScope === 'all' && tb.params.gl === true && tb.params.costCenterId === 'unassigned', 'trial balance defaults + unassigned center')
 check(tb.reportSubtype === 'II', 'validated subtype retained')
 const prior = validateReportGenerationRequest(buildReportGenerationRequest({
   accountingUnitId: unit,
