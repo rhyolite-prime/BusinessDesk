@@ -10,6 +10,11 @@ export interface ReportLine { id:string; accountId:string; accountName:string; t
 export interface ReportBudget { accountId:string; costCenterId:string|null; year:number; month:number; original:string; revised:string }
 export interface FinancialSnapshot { companyName:string; unitName:string; currencyCode:string; decimals:number; fiscalMonth:number; generatedAt:string; through:string; accounts:ReportAccount[]; lines:ReportLine[]; budgets:ReportBudget[] }
 export interface FinancialFilters { kind:ReportKind; from:string; to:string; accountId?:string; costCenterId?:string; costCenterName?:string; budgetBasis?:'original'|'revised' }
+/** Persisted transaction_source values treated as general-ledger transactions. */
+export const generalLedgerTransactionSources: ReadonlySet<string> = new Set(['gl', 'general_journal', 'general'])
+export function isGeneralLedgerTransactionSource(source: string | null | undefined): boolean {
+ return !!source && generalLedgerTransactionSources.has(source.trim().toLowerCase())
+}
 const scale=1000000n
 export function micros(value:string):bigint {
  if(!/^-?\d+(\.\d{1,6})?$/.test(value))throw Error('Invalid ledger decimal in report snapshot.')

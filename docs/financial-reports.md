@@ -52,9 +52,13 @@ All reports are accounting-unit aware: every fetch (accounts, cost
 centers, accounting periods, posted snapshot) follows the globally
 selected accounting unit from the shared ledger selection, and the
 backend re-validates tenant + active unit server-side. Report amounts
-are based solely on posted ledger transactions — posted journal batches
-including voucher, imprest and petty-cash postings — never drafts,
-approved-only, voided or unposted entries.
+are based solely on posted ledger transactions — never drafts,
+approved-only, voided or unposted entries. The G/L include checkbox
+(Standard Trial Balance and Fx Revaluations) defaults to true, and the
+implemented trial-balance reports default to G/L transactions only:
+posted lines whose `transaction_source` is `gl`, `general_journal`, or
+`general`. Clearing G/L on Standard Trial Balance includes all posted
+transaction sources.
 
 The sidebar links to All Reports, not individual report pages. Old
 financial/chart URLs redirect here.

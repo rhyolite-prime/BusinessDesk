@@ -36,13 +36,13 @@ const accounts = [
 ]
 let index = 0
 const lines = []
-function pair(date, debit, credit, amount, opening = false, tagged = false) {
+function pair(date, debit, credit, amount, opening = false, tagged = false, source = 'general_journal') {
   const batchId = String(++index)
   for (const [accountId, dr, cr] of [[debit, amount, '0'], [credit, '0', amount]])
     lines.push({
       id: String(++index), batchId, batchNumber: 'JV-' + batchId, date, batchDate: date,
       accountId, accountName: accountId, type: accounts.find((a) => a.id === accountId).type,
-      description: 'Test posting', reference: 'ref', source: 'general_journal',
+      description: 'Test posting', reference: 'ref', source,
       costCenterId: tagged ? 'center-a' : null, costCenter: tagged ? 'Operations' : null, currency: 'GHS', rate: '1',
       debit: dr, credit: cr, transactionDebit: dr, transactionCredit: cr, opening,
     })
@@ -51,6 +51,7 @@ pair('2025-12-31', 'cash', 'equity', '100', true) // opening balances before the
 pair('2026-01-10', 'cash', 'sales', '50', false, true)
 pair('2026-01-15', 'expense', 'cash', '20')
 pair('2026-01-20', 'payable', 'bank', '30') // AP payment: payable Dr, bank Cr
+pair('2026-01-12', 'cash', 'sales', '1000', false, false, 'supplier_payment') // non-G/L source: excluded by default
 const snapshot = {
   companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
   generatedAt: '2026-02-01T10:00:00Z', through: '2026-01-31', accounts, lines, budgets: [],
@@ -95,6 +96,20 @@ check(byNumber(three, '1003').join('|') === '1003|Petty Cash|0.00|0.00|0.00|0.00
 check(byNumber(three, '3001').join('|') === '3001|Equity|(100.00)|0.00|0.00|(100.00)', 'III equity beginning credit')
 check(three.report.sections.at(-1).rows[0].join('|') === '|GRAND TOTAL|0.00|||0.00', 'III grand total nets to zero')
 check(!three.warnings.some((w) => w.includes('does not balance')), 'III balanced: no warning')
+
+// G/L checkbox: defaults on, so only gl/general_journal/general sources count.
+const glOnly = build('I', { ledgerFilters: { revalue: false, gl: true, ar: false, ap: false } })
+check(byNumber(glOnly, '1001').join('|') === '1001|Cash|130.00|0.00', 'G/L filter excludes supplier_payment source')
+check(byNumber(glOnly, '4001').join('|') === '4001|Sales|0.00|50.00', 'G/L filter sales closing credit')
+check(!glOnly.warnings.some((w) => w.includes('not applied yet')), 'G/L filter applied: no not-applied warning')
+const allSources = build('I', { ledgerFilters: { revalue: false, gl: false, ar: false, ap: false } })
+check(byNumber(allSources, '1001').join('|') === '1001|Cash|1,130.00|0.00', 'G/L cleared includes all posted sources')
+check(byNumber(allSources, '4001').join('|') === '4001|Sales|0.00|1,050.00', 'G/L cleared sales includes supplier_payment')
+const glVariants = buildStandardTrialBalance(
+  { ...snapshot, lines: snapshot.lines.map((l, i) => ({ ...l, source: i < 2 ? 'gl' : i < 4 ? 'general' : l.source })) },
+  { ...base, subtype: 'I', ledgerFilters: { revalue: false, gl: true, ar: false, ap: false } },
+)
+check(byNumber(glVariants, '1001').join('|') === '1001|Cash|130.00|0.00', 'gl and general sources treated as G/L')
 
 // Scope dropdown filters on top of the sub-type base rows.
 check(rowsOf(build('III', { scope: 'with-transactions' })).filter((r) => r[0]).length === 5, 'III + with-transactions = II set')

@@ -1,4 +1,9 @@
-import { micros, type FinancialSnapshot, type ReportAccount } from './financial-reports'
+import {
+  isGeneralLedgerTransactionSource,
+  micros,
+  type FinancialSnapshot,
+  type ReportAccount,
+} from './financial-reports'
 import { formatReportDate } from './report-timestamp'
 import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types'
 
@@ -20,18 +25,20 @@ import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types
  * shown in parentheses. Ending = Beginning + Debit − Credit. Grand totals
  * are shown under Beginning and Ending only (transactions columns blank),
  * as in the samples. Inputs are the posted-ledger snapshot for one
- * accounting unit (posted journal batches only — including voucher,
- * imprest and petty-cash postings; drafts/unposted excluded).
+ * accounting unit (posted journal batches only; drafts/unposted excluded).
  * Classification uses AccountType only (Asset, Liability, Equity, Revenue,
  * Expense, Unknown), as elsewhere in reporting.
  *
  * The OU param is a cost-center filter (all centers, one center, or
  * unassigned-only); amounts are computed from lines carrying that center.
  * The Accounts scope dropdown (All / with / without transactions) further
- * filters the sub-type's base rows by period activity. The Revalue and
- * G/L · A/R · AP ledger-type checkboxes are accepted here but do not yet
- * change amounts (no revaluation/subledger split in the snapshot); a warning
- * is emitted when any of them is selected.
+ * filters the sub-type's base rows by period activity. The G/L checkbox
+ * defaults to selected: when it is on (the default when omitted), only
+ * posted lines whose transaction_source is `gl`, `general_journal`, or
+ * `general` are included; clearing it includes all posted sources. The
+ * Revalue and A/R · AP checkboxes are not applied yet (no
+ * revaluation/subledger split in the snapshot); a warning is emitted when
+ * any of them is selected.
  */
 export type StandardTrialBalanceSubtype = 'I' | 'II' | 'III'
 export type TrialBalanceAccountScope = 'all' | 'without-transactions' | 'with-transactions'
@@ -92,8 +99,13 @@ export function buildStandardTrialBalance(
   const signedMoney = (value: bigint) => (value < 0n ? `(${money(-value)})` : money(value))
 
   const accountType = (value: number) => (Number.isInteger(value) && value >= 0 && value <= 4 ? value : -1)
+  const filters = options.ledgerFilters
+  const glOnly = filters?.gl ?? true
+  const eligibleLines = glOnly
+    ? snapshot.lines.filter((line) => isGeneralLedgerTransactionSource(line.source))
+    : snapshot.lines
   const accounts = new Map(snapshot.accounts.map((a) => [a.id, { ...a, type: accountType(a.type) }]))
-  for (const line of snapshot.lines)
+  for (const line of eligibleLines)
     if (!accounts.has(line.accountId))
       accounts.set(line.accountId, {
         id: line.accountId,
@@ -106,7 +118,7 @@ export function buildStandardTrialBalance(
   )
 
   const accountFilter = options.accountId || ''
-  if (accountFilter && !accounts.has(accountFilter) && !snapshot.lines.some((l) => l.accountId === accountFilter))
+  if (accountFilter && !accounts.has(accountFilter) && !eligibleLines.some((l) => l.accountId === accountFilter))
     throw Error('Selected account is no longer available. Reload the report options.')
 
   const figures = new Map<string, AccountFigures>()
@@ -120,7 +132,7 @@ export function buildStandardTrialBalance(
   }
   const centerFilter = options.costCenterId || ''
   let matchedLines = 0
-  for (const line of snapshot.lines) {
+  for (const line of eligibleLines) {
     if (accountFilter && line.accountId !== accountFilter) continue
     if (centerFilter && (centerFilter === 'unassigned' ? line.costCenterId : line.costCenterId !== centerFilter)) continue
     matchedLines++
@@ -141,15 +153,14 @@ export function buildStandardTrialBalance(
   if (!matchedLines)
     warnings.push('No posted ledger lines match this scope. Draft, approved-only, voided and unposted entries are excluded.')
   if (!snapshot.companyName) warnings.push('Company profile is not configured.')
-  if (snapshot.lines.some((line) => accounts.get(line.accountId)?.type !== line.type))
+  if (eligibleLines.some((line) => accounts.get(line.accountId)?.type !== line.type))
     warnings.push('Historical account types differ from the current chart. Statements use the current chart classification; review reclassifications.')
-  if (snapshot.lines.some((l) => !snapshot.accounts.some((a) => a.id === l.accountId)))
+  if (eligibleLines.some((l) => !snapshot.accounts.some((a) => a.id === l.accountId)))
     warnings.push('Historical deleted/unavailable accounts are included using their posted line identity; review their AccountType in the Chart of Accounts.')
   if (centerFilter)
     warnings.push('Cost-center-filtered trial balance may not balance if only one side of a journal carries this cost center.')
-  const filters = options.ledgerFilters
-  if (filters && (filters.revalue || filters.gl || filters.ar || filters.ap))
-    warnings.push('Revalue and ledger-type (G/L, A/R, AP) filters are not applied yet; amounts include all posted accounts.')
+  if (filters && (filters.revalue || filters.ar || filters.ap))
+    warnings.push('Revalue and A/R/AP ledger-type filters are not applied yet; G/L transaction-source filtering is applied when G/L is selected.')
 
   const included = (account: ReportAccount): AccountFigures | null => {
     if (accountFilter && account.id !== accountFilter) return null

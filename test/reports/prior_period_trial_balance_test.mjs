@@ -44,13 +44,13 @@ const accounts = [
 ]
 let index = 0
 const lines = []
-function pair(date, debit, credit, amount, opening = false, tagged = false) {
+function pair(date, debit, credit, amount, opening = false, tagged = false, source = 'general_journal') {
   const batchId = String(++index)
   for (const [accountId, dr, cr] of [[debit, amount, '0'], [credit, '0', amount]])
     lines.push({
       id: String(++index), batchId, batchNumber: 'JV-' + batchId, date, batchDate: date,
       accountId, accountName: accountId, type: accounts.find((a) => a.id === accountId).type,
-      description: 'Test posting', reference: 'ref', source: 'general_journal',
+      description: 'Test posting', reference: 'ref', source,
       costCenterId: tagged ? 'center-a' : null, costCenter: tagged ? 'Operations' : null, currency: 'GHS', rate: '1',
       debit: dr, credit: cr, transactionDebit: dr, transactionCredit: cr, opening,
     })
@@ -59,6 +59,7 @@ pair('2021-11-15', 'cash', 'equity', '100', true) // carried into the selected p
 pair('2021-12-10', 'cash', 'sales', '50', false, true)
 pair('2021-12-15', 'expense', 'cash', '20')
 pair('2021-12-20', 'payable', 'bank', '30')
+pair('2021-12-12', 'cash', 'sales', '1000', false, false, 'supplier_payment') // non-G/L source: excluded by default
 pair('2022-01-05', 'cash', 'sales', '999') // after the selected period: ignored
 const snapshot = {
   companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
@@ -96,6 +97,7 @@ const grand = result.report.sections.at(-1)
 check(grand.title === 'Grand total' && grand.rows[0].join('|') === '|GRAND TOTAL|180.00|180.00', 'grand total balances')
 check(!result.warnings.some((w) => w.includes('does not balance')), 'balanced: no warning')
 check(!result.report.subtitle.includes('01-Dec-2021 to'), 'subtitle uses ending date only, not a range')
+check(byNumber(build({ gl: false }), '1001').join('|') === '1001|Cash|1,130.00|0.00', 'G/L cleared includes all posted sources')
 
 // "Accounts without transactions": non-zero closing balances carried through
 // the selected period with no posted activity dated inside that period.
