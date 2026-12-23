@@ -11,7 +11,6 @@ export type ReportParamsKey =
   | 'none'
   | 'trial-balance'
   | 'prior-period'
-  | 'fx-revaluations'
   | 'balance-sheet'
   | 'balance-sheet-prior-period'
   | 'comparative-balance-sheet'
@@ -80,13 +79,6 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
         description: 'Trial balance for a prior accounting period.',
         subtypes: [],
         params: 'prior-period',
-      },
-      {
-        id: 'fx-revaluations',
-        label: 'Fx Revaluations',
-        description: 'Foreign-exchange revaluation for a start and end date.',
-        subtypes: romanSubtypes(['I', 'II']),
-        params: 'fx-revaluations',
       },
     ],
   },

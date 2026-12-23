@@ -55,8 +55,9 @@ const tbPayload = buildReportGenerationRequest({
   params,
 })
 check(tbPayload.reportSubtype === 'II', 'trial balance subtype in body')
-check(params.tbGl === true && params.fxGl === true, 'G/L checkboxes default to true')
+check(params.tbGl === true, 'G/L checkbox defaults to true')
 check(tbPayload.params.gl === true, 'trial balance G/L param defaults to true')
+check(!findReportType('trial-balance').options.some((o) => o.id === 'fx-revaluations'), 'fx-revaluations option removed from trial-balance')
 const standardOption = findReportOption(findReportType('trial-balance'), 'trial-balance')
 check(standardOption.subtypes.map((s) => s.value).join('|') === 'I|II|III', 'standard subtype stable values retained')
 check(
@@ -111,6 +112,13 @@ throws(() => validateReportGenerationRequest({
   reportSubtype: '',
   params: { accountId: '', costCenterId: '' },
 }), 'prior period without selected period rejected')
+throws(() => validateReportGenerationRequest({
+  accountingUnitId: unit,
+  reportTypeId: 'trial-balance',
+  reportOptionId: 'fx-revaluations',
+  reportSubtype: 'I',
+  params: { startDate: '2026-10-01', endDate: '2026-10-15' },
+}), 'removed fx-revaluations report option rejected')
 
 // Page contract: POST generation, memory-only selection, FAB + modal.
 const page = fs.readFileSync('frontend/app/pages/ledger/reports/index.vue', 'utf8')

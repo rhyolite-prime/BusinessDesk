@@ -152,42 +152,6 @@ function periodOptionLabel(period: PeriodOption): string {
       </FormField>
     </template>
 
-    <!-- Fx Revaluations option -->
-    <template v-else-if="option.params === 'fx-revaluations'">
-      <FormField label="Start date">
-        <input v-model="params.startDate" required type="date" min="1900-01-01" :max="params.endDate" class="report-input tnum" />
-      </FormField>
-      <FormField label="End date">
-        <input v-model="params.endDate" required type="date" :min="params.startDate" max="2999-12-31" class="report-input tnum" />
-      </FormField>
-      <AccountControlPicker
-        show-label
-        v-model="params.accountId"
-        kind="accounts"
-        label="Account no."
-        empty-label="All accounts"
-        :options="accountOptions"
-        :disabled="directoryLoading || !hasUnit"
-      />
-      <fieldset :class="compact ? 'sm:col-span-2' : 'sm:col-span-2 xl:col-span-3'">
-        <legend class="param-label">Include</legend>
-        <div class="mt-1.5 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-canvas/50 px-3 py-2">
-          <label class="flex items-center gap-2 text-sm text-ink">
-            <input v-model="params.fxGl" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-            G/L
-          </label>
-          <label class="flex items-center gap-2 text-sm text-ink">
-            <input v-model="params.fxAr" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-            A/R
-          </label>
-          <label class="flex items-center gap-2 text-sm text-ink">
-            <input v-model="params.fxAp" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
-            AP
-          </label>
-        </div>
-      </fieldset>
-    </template>
-
     <!-- Balance Sheet option (params provisional, pending specification) -->
     <template v-else-if="option.params === 'balance-sheet'">
       <FormField label="End date">
