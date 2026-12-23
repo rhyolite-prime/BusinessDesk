@@ -25,13 +25,27 @@ import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types
  * The OU param is a cost-center filter (all centers, one center, or
  * unassigned-only); amounts are computed from lines carrying that center.
  * The Accounts scope dropdown (All / with / without transactions) further
- * filters the sub-type's base rows by period activity. The Revalue and
- * G/L · A/R · AP ledger-type checkboxes are accepted here but do not yet
- * change amounts (no revaluation/subledger split in the snapshot); a warning
- * is emitted when any of them is selected.
+ * filters the sub-type's base rows by period activity. The Revalue option
+ * restates in-scope foreign lines' local equivalents at user-entered rates
+ * and presents the signed gain/loss as an "Other Income" section row (see
+ * `fx-revaluation.ts`); the G/L · A/R · AP ledger-type checkboxes are
+ * accepted here but do not yet change amounts (no subledger split in the
+ * snapshot), and a warning is emitted when they are selected.
  */
 export type StandardTrialBalanceSubtype = 'I' | 'II' | 'III'
 export type TrialBalanceAccountScope = 'all' | 'without-transactions' | 'with-transactions'
+
+/** User-driven FX revaluation applied to the report (from fx-revaluation.ts). */
+export interface TrialBalanceRevaluation {
+  /** Restated local (base) amounts per foreign journal line. */
+  lineAdjustments: Record<string, { debit: string; credit: string }>
+  /** Signed base gain/loss total (6-decimal string). */
+  total: string
+  /** The chart account holding unrealized FX gains/losses; null = not available. */
+  fxAccount: { id: string; number: string; name: string } | null
+  /** Report section title for the FX row (the chart head, "Other Income"). */
+  sectionTitle: string
+}
 
 export interface StandardTrialBalanceOptions {
   subtype: StandardTrialBalanceSubtype
@@ -44,6 +58,7 @@ export interface StandardTrialBalanceOptions {
   costCenterName?: string
   scope?: TrialBalanceAccountScope
   ledgerFilters?: { revalue: boolean; gl: boolean; ar: boolean; ap: boolean }
+  revalue?: TrialBalanceRevaluation
   /** 'Closed Period' when the end date falls in a closed accounting period. */
   periodState?: string
 }
@@ -109,13 +124,17 @@ export function buildStandardTrialBalance(
     return row
   }
   const centerFilter = options.costCenterId || ''
+  const revalue = options.revalue?.fxAccount ? options.revalue : null
   let matchedLines = 0
   for (const line of snapshot.lines) {
     if (accountFilter && line.accountId !== accountFilter) continue
     if (centerFilter && (centerFilter === 'unassigned' ? line.costCenterId : line.costCenterId !== centerFilter)) continue
     matchedLines++
-    const dr = micros(line.debit)
-    const cr = micros(line.credit)
+    // Revaluation restates the in-scope foreign lines' local equivalents at
+    // the entered rates; recorded base amounts are the fallback.
+    const adjustment = revalue?.lineAdjustments[line.id]
+    const dr = adjustment ? micros(adjustment.debit) : micros(line.debit)
+    const cr = adjustment ? micros(adjustment.credit) : micros(line.credit)
     const row = bucket(line.accountId)
     if (line.date < startDate) row.beginning += dr - cr
     else if (line.date <= endDate) {
@@ -138,8 +157,16 @@ export function buildStandardTrialBalance(
   if (centerFilter)
     warnings.push('Cost-center-filtered trial balance may not balance if only one side of a journal carries this cost center.')
   const filters = options.ledgerFilters
-  if (filters && (filters.revalue || filters.gl || filters.ar || filters.ap))
-    warnings.push('Revalue and ledger-type (G/L, A/R, AP) filters are not applied yet; amounts include all posted accounts.')
+  if (filters && ((filters.revalue && !revalue) || filters.gl || filters.ar || filters.ap))
+    warnings.push(
+      revalue
+        ? 'Ledger-type (G/L, A/R, AP) filters are not applied yet; amounts include all posted accounts.'
+        : 'Revalue and ledger-type (G/L, A/R, AP) filters are not applied yet; amounts include all posted accounts.',
+    )
+  if (revalue)
+    warnings.push(
+      `Revalued at the entered exchange rates; unrealized FX gains and losses are presented under ${revalue.sectionTitle}.`,
+    )
 
   const included = (account: ReportAccount): AccountFigures | null => {
     if (accountFilter && account.id !== accountFilter) return null
@@ -175,6 +202,17 @@ export function buildStandardTrialBalance(
         ? ' · Accounts without transactions'
         : ''
 
+  // The FX gain/loss row replaces the account's normal type-section row when
+  // revaluation is applied and there is something to present (a non-zero
+  // revaluation total or the account's own posted figures).
+  const fxAccount = revalue?.fxAccount || null
+  const fxTotal = revalue ? micros(revalue.total) : 0n
+  const fxFigures = fxAccount ? figures.get(fxAccount.id) : undefined
+  const showFx =
+    !!fxAccount &&
+    (fxTotal !== 0n ||
+      (!!fxFigures && (fxFigures.beginning !== 0n || fxFigures.debit !== 0n || fxFigures.credit !== 0n)))
+
   let columns: ReportColumn[]
   const sections: ReportSection[] = []
   const section = (title: string, rows: string[][]) => sections.push({ title, rows })
@@ -199,6 +237,7 @@ export function buildStandardTrialBalance(
     for (const [type, label] of typeGroups) {
       const rows: string[][] = []
       for (const account of accountList.filter((a) => a.type === type)) {
+        if (showFx && account.id === fxAccount!.id) continue
         const row = included(account)
         if (!row) continue
         const debit = row.ending > 0n ? row.ending : 0n
@@ -208,6 +247,17 @@ export function buildStandardTrialBalance(
         rows.push([account.number, account.name, money(debit), money(credit)])
       }
       if (rows.length) section(label, rows)
+    }
+    if (showFx) {
+      // Booking the revaluation moves the FX account by -total (a gain is a
+      // credit balance): ending = own posted ending - signed total.
+      const fxRow = fxFigures ?? { beginning: 0n, debit: 0n, credit: 0n, ending: 0n, hasTransactions: false }
+      const ending = fxRow.ending - fxTotal
+      const debit = ending > 0n ? ending : 0n
+      const credit = ending < 0n ? -ending : 0n
+      totalDebit += debit
+      totalCredit += credit
+      section(revalue!.sectionTitle, [[fxAccount!.number, fxAccount!.name, money(debit), money(credit)]])
     }
     if (totalDebit !== totalCredit)
       warnings.push('Trial balance does not balance in the selected scope. Investigate missing/opening entries.')
@@ -236,6 +286,7 @@ export function buildStandardTrialBalance(
     for (const [type, label] of typeGroups) {
       const rows: string[][] = []
       for (const account of accountList.filter((a) => a.type === type)) {
+        if (showFx && account.id === fxAccount!.id) continue
         const row = included(account)
         if (!row) continue
         totalBeginning += row.beginning
@@ -250,6 +301,17 @@ export function buildStandardTrialBalance(
         ])
       }
       if (rows.length) section(label, rows)
+    }
+    if (showFx) {
+      const fxRow = fxFigures ?? { beginning: 0n, debit: 0n, credit: 0n, ending: 0n, hasTransactions: false }
+      const debit = fxRow.debit + (fxTotal < 0n ? -fxTotal : 0n)
+      const credit = fxRow.credit + (fxTotal > 0n ? fxTotal : 0n)
+      const ending = fxRow.beginning + debit - credit
+      totalBeginning += fxRow.beginning
+      totalEnding += ending
+      section(revalue!.sectionTitle, [
+        [fxAccount!.number, fxAccount!.name, signedMoney(fxRow.beginning), money(debit), money(credit), signedMoney(ending)],
+      ])
     }
     if (!sections.length) warnings.push('No accounts match the selected scope.')
     if (subtype === 'III' && !accountFilter && scope === 'all' && totalEnding !== 0n)
@@ -274,7 +336,7 @@ export function buildStandardTrialBalance(
       title: `STANDARD TRIAL BALANCE ${subtype}`,
       companyName: snapshot.companyName || 'Company profile not configured',
       generatedAt: snapshot.generatedAt,
-      subtitle: `${snapshot.unitName} · ${snapshot.currencyCode} (base) · Trial Balance for the Period ${formatReportDate(startDate)} to ${formatReportDate(endDate)} (${periodState})${centerName ? ` · Cost center: ${centerName}` : ''}${accountLabel ? ` · Account: ${accountLabel}` : ''}${scopeLabel}`,
+      subtitle: `${snapshot.unitName} · ${snapshot.currencyCode} (base) · Trial Balance for the Period ${formatReportDate(startDate)} to ${formatReportDate(endDate)} (${periodState})${centerName ? ` · Cost center: ${centerName}` : ''}${accountLabel ? ` · Account: ${accountLabel}` : ''}${scopeLabel}${revalue ? ' · Revalued' : ''}`,
       columns,
       sections,
       landscape: subtype !== 'I',
