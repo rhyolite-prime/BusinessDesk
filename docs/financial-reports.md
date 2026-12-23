@@ -82,7 +82,9 @@ financial/chart URLs redirect here.
 > always marked "(Closed Period)". The "Accounts without
 > transactions" option further limits it to accounts with a non-zero closing
 > balance and no posted transactions dated inside the selected period. Other report
-> options remain UI-only pending their functionality details. Balance
+> options remain UI-only pending their functionality details, except the
+> Standard Trial Balance **Revalue** option, which is implemented and
+> documented below. Balance
 > Sheet-type params and Comparative Balance Sheet sub-types are provisional
 > pending specification. The AccountType engine and variants documented
 > below are retained in code pending that step; they are not currently
@@ -143,6 +145,44 @@ comparison-period activity when applicable); it is not placed into a month or
 percentage column or included in income totals. Statements warn that their totals
 may be incomplete. Unknown balances are never plugged into equity, revenue or
 expense. Correct the AccountType in the Chart of Accounts when its purpose is known.
+
+### Standard Trial Balance revalue
+
+The Standard Trial Balance form's **Revalue** checkbox runs an FX revaluation
+over the report period. Checking it opens a small modal listing the distinct
+foreign currencies found on multi-currency journal lines inside the report
+scope as `Currency | Current Rate | New Rate`. Each current rate is the
+latest in-scope line's rate for that currency and each new rate defaults to
+it, so an untouched Run restates consistently and cannot break the report.
+Reports stay in company-local currency; only the entered rates change.
+
+Run recomputes every in-scope foreign line's local equivalent at its
+currency's new rate (the normalized local leg of each double-entry pair is
+untouched), accumulates the per-account and running total of unrealized
+gains/losses in exact BigInt arithmetic, and renders the restated report:
+
+- The signed total appears as an FX gain/loss row under a new **Other Income**
+  section (credited for a gain, debited for a loss), so the grand totals stay
+  balanced. The chart head, a leaf control and the account are provisioned on
+  the fly when the chart has no FX gain/loss account yet: the number comes
+  from a free slot in the control's range and the default name follows the
+  sign of the total. The subtitle is marked `· Revalued`.
+- After rendering, a three-step form wizard proposes the journal entry.
+  Step 1: first-timers name the account created on the fly (existing setups
+  skip ahead). Step 2: review — one line per foreign account debited or
+  credited by its individual gain/loss, plus the FX Gain/Loss account line in
+  Other Income carrying the net total so the entry balances. Step 3: Commit
+  saves it as a journal batch dated with the report end date, the FX line in
+  base currency at rate 1. Runs whose restatement nets to zero skip the
+  journal with a notice instead.
+- Revalue runs are transient: nothing is persisted to `gl_fx_revaluation_*`
+  tables — the saved journal batch is the system of record. Cancel, or
+  unchecking Revalue, tears the flow down.
+- A checked Revalue without a provisioned account keeps the legacy
+  "not applied yet" warning. Applied runs warn which filters were applied
+  (`Revalued at the entered exchange rates; unrealized FX gains and losses
+  are presented under Other Income.`) alongside any G/L, A/R, AP filter
+  warnings.
 
 ## Accounting and display rules
 
@@ -209,6 +249,8 @@ npm --prefix frontend run typecheck
 npm --prefix frontend run build
 node test/reports/financial_reports_test.mjs
 node test/reports/report_timestamp_test.mjs
+node test/reports/standard_trial_balance_test.mjs
+node test/reports/fx_revaluation_test.mjs
 node test/reports/export_test.mjs
 node test/ledger/chart_of_accounts_report_test.mjs
 node test/reports/report_generation_post_test.mjs

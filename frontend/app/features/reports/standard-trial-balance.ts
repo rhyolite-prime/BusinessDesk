@@ -130,13 +130,17 @@ export function buildStandardTrialBalance(
     return row
   }
   const centerFilter = options.costCenterId || ''
+  const revalue = options.revalue?.fxAccount ? options.revalue : null
   let matchedLines = 0
   for (const line of eligibleLines) {
     if (accountFilter && line.accountId !== accountFilter) continue
     if (centerFilter && (centerFilter === 'unassigned' ? line.costCenterId : line.costCenterId !== centerFilter)) continue
     matchedLines++
-    const dr = micros(line.debit)
-    const cr = micros(line.credit)
+    // Revaluation restates the in-scope foreign lines' local equivalents at
+    // the entered rates; recorded base amounts are the fallback.
+    const adjustment = revalue?.lineAdjustments[line.id]
+    const dr = adjustment ? micros(adjustment.debit) : micros(line.debit)
+    const cr = adjustment ? micros(adjustment.credit) : micros(line.credit)
     const row = bucket(line.accountId)
     if (line.date < startDate) row.beginning += dr - cr
     else if (line.date <= endDate) {
@@ -195,6 +199,17 @@ export function buildStandardTrialBalance(
         ? ' · Accounts without transactions'
         : ''
 
+  // The FX gain/loss row replaces the account's normal type-section row when
+  // revaluation is applied and there is something to present (a non-zero
+  // revaluation total or the account's own posted figures).
+  const fxAccount = revalue?.fxAccount || null
+  const fxTotal = revalue ? micros(revalue.total) : 0n
+  const fxFigures = fxAccount ? figures.get(fxAccount.id) : undefined
+  const showFx =
+    !!fxAccount &&
+    (fxTotal !== 0n ||
+      (!!fxFigures && (fxFigures.beginning !== 0n || fxFigures.debit !== 0n || fxFigures.credit !== 0n)))
+
   let columns: ReportColumn[]
   const sections: ReportSection[] = []
   const section = (title: string, rows: string[][]) => sections.push({ title, rows })
@@ -219,6 +234,7 @@ export function buildStandardTrialBalance(
     for (const [type, label] of typeGroups) {
       const rows: string[][] = []
       for (const account of accountList.filter((a) => a.type === type)) {
+        if (showFx && account.id === fxAccount!.id) continue
         const row = included(account)
         if (!row) continue
         const debit = row.ending > 0n ? row.ending : 0n
@@ -228,6 +244,17 @@ export function buildStandardTrialBalance(
         rows.push([account.number, account.name, money(debit), money(credit)])
       }
       if (rows.length) section(label, rows)
+    }
+    if (showFx) {
+      // Booking the revaluation moves the FX account by -total (a gain is a
+      // credit balance): ending = own posted ending - signed total.
+      const fxRow = fxFigures ?? { beginning: 0n, debit: 0n, credit: 0n, ending: 0n, hasTransactions: false }
+      const ending = fxRow.ending - fxTotal
+      const debit = ending > 0n ? ending : 0n
+      const credit = ending < 0n ? -ending : 0n
+      totalDebit += debit
+      totalCredit += credit
+      section(revalue!.sectionTitle, [[fxAccount!.number, fxAccount!.name, money(debit), money(credit)]])
     }
     if (totalDebit !== totalCredit)
       warnings.push('Trial balance does not balance in the selected scope. Investigate missing/opening entries.')
@@ -256,6 +283,7 @@ export function buildStandardTrialBalance(
     for (const [type, label] of typeGroups) {
       const rows: string[][] = []
       for (const account of accountList.filter((a) => a.type === type)) {
+        if (showFx && account.id === fxAccount!.id) continue
         const row = included(account)
         if (!row) continue
         totalBeginning += row.beginning
@@ -270,6 +298,17 @@ export function buildStandardTrialBalance(
         ])
       }
       if (rows.length) section(label, rows)
+    }
+    if (showFx) {
+      const fxRow = fxFigures ?? { beginning: 0n, debit: 0n, credit: 0n, ending: 0n, hasTransactions: false }
+      const debit = fxRow.debit + (fxTotal < 0n ? -fxTotal : 0n)
+      const credit = fxRow.credit + (fxTotal > 0n ? fxTotal : 0n)
+      const ending = fxRow.beginning + debit - credit
+      totalBeginning += fxRow.beginning
+      totalEnding += ending
+      section(revalue!.sectionTitle, [
+        [fxAccount!.number, fxAccount!.name, signedMoney(fxRow.beginning), money(debit), money(credit), signedMoney(ending)],
+      ])
     }
     if (!sections.length) warnings.push('No accounts match the selected scope.')
     if (subtype === 'III' && !accountFilter && scope === 'all' && totalEnding !== 0n)
@@ -294,7 +333,7 @@ export function buildStandardTrialBalance(
       title: `STANDARD TRIAL BALANCE — ${standardTrialBalanceSubtypeLabels[subtype].toUpperCase()}`,
       companyName: snapshot.companyName || 'Company profile not configured',
       generatedAt: snapshot.generatedAt,
-      subtitle: `${snapshot.unitName} · ${snapshot.currencyCode} (base) · Trial Balance for the Period ${formatReportDate(startDate)} to ${formatReportDate(endDate)} (${periodState})${centerName ? ` · Cost center: ${centerName}` : ''}${accountLabel ? ` · Account: ${accountLabel}` : ''}${scopeLabel}`,
+      subtitle: `${snapshot.unitName} · ${snapshot.currencyCode} (base) · Trial Balance for the Period ${formatReportDate(startDate)} to ${formatReportDate(endDate)} (${periodState})${centerName ? ` · Cost center: ${centerName}` : ''}${accountLabel ? ` · Account: ${accountLabel}` : ''}${scopeLabel}${revalue ? ' · Revalued' : ''}`,
       columns,
       sections,
       landscape: subtype !== 'I',
