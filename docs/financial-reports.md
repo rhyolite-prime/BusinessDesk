@@ -41,7 +41,7 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 | Report Type | Report Options (sub-types) |
 |---|---|
 | Chart of Accounts | Chart of Accounts (no sub-types, no parameters) |
-| Trial Balance | Standard Trial Balance (I, II, III) · Prior Period (none) · Fx Revaluations (I, II) |
+| Trial Balance | Standard Trial Balance (Closing Balances Only · Activity Detail — Accounts with Transactions · Full Account Listing — All Accounts) · Prior Period (none) · Fx Revaluations (I, II) |
 | Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
 
 Params are per report option (OU — the cost-center searchable dropdown, as
@@ -52,16 +52,25 @@ All reports are accounting-unit aware: every fetch (accounts, cost
 centers, accounting periods, posted snapshot) follows the globally
 selected accounting unit from the shared ledger selection, and the
 backend re-validates tenant + active unit server-side. Report amounts
-are based solely on posted ledger transactions — posted journal batches
-including voucher, imprest and petty-cash postings — never drafts,
-approved-only, voided or unposted entries.
+are based solely on posted ledger transactions — never drafts,
+approved-only, voided or unposted entries. The G/L include checkbox
+(Standard Trial Balance and Fx Revaluations) defaults to true. That flag
+is sent to the financial-report snapshot service, which applies the
+filter in PostgreSQL (`lower(btrim(transaction_source)) IN ('gl',
+'general_journal', 'general')`) before returning lines; the report
+builders do not filter by source. Prior Period Trial Balance has no G/L
+checkbox and uses the same database-level G/L-only default. Clearing
+G/L on Standard Trial Balance sends `gl=false` and includes all posted
+transaction sources.
 
 The sidebar links to All Reports, not individual report pages. Old
 financial/chart URLs redirect here.
 
 > Generation is implemented for **Chart of Accounts** (full chart listing
 > for the selected accounting unit; no sub-types or parameters),
-> **Standard Trial Balance** sub-types I/II/III from the legacy samples in
+> **Standard Trial Balance** sub-types — **Closing Balances Only** (I),
+> **Activity Detail — Accounts with Transactions** (II), and
+> **Full Account Listing — All Accounts** (III) — from the legacy samples in
 > `report-templates/` (type-2.pdf → I,
 > type-1.pdf → II, type-3.pdf → III; see
 > `frontend/app/features/reports/standard-trial-balance.ts`), and

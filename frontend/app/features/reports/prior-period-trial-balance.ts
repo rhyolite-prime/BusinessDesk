@@ -12,9 +12,10 @@ import { buildStandardTrialBalance } from './standard-trial-balance'
  *
  * The selected period bounds the optional "without transactions" scope:
  * when enabled, only accounts with a non-zero closing balance and no posted
- * transactions dated inside the selected period are included. Amounts still
- * come solely from the posted-ledger snapshot (through the period end),
- * including posted vouchers, imprests and petty cash.
+ * transactions dated inside the selected period are included. Amounts come
+ * from the posted-ledger snapshot (through the period end); the snapshot
+ * query defaults to G/L transactions only at the database level
+ * (transaction_source `gl`, `general_journal`, or `general`).
  */
 export interface PriorPeriodTrialBalanceOptions {
   beginDate: string
@@ -41,6 +42,7 @@ export function buildPriorPeriodTrialBalance(
     scope: options.withoutTransactions ? 'without-transactions' : 'all',
     costCenterId: options.costCenterId,
     costCenterName: options.costCenterName,
+    ledgerFilters: { revalue: false, ar: false, ap: false },
     periodState,
   })
 
