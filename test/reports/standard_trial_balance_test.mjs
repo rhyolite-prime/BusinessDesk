@@ -183,7 +183,7 @@ check(gainTotal.rows[0][2] === gainTotal.rows[0][3] && gainTotal.rows[0][2] === 
 check(gain.report.sections.flatMap((section) => section.rows).filter((row) => row[0] === '9101').length === 1,
   'FX account appears exactly once')
 check(gain.report.subtitle.includes('· Revalued'), 'revalued subtitle marker')
-check(gain.warnings.some((w) => w.includes('Revalued at the entered exchange rates')), 'revalued info warning')
+check(!JSON.stringify([gain.warnings, gain.report.sections]).includes('Revalued at the entered'), 'no revalued report note')
 for (const section of gain.report.sections)
   for (const row of section.rows)
     check(row.length === gain.report.columns.length, 'revalue export column parity')
