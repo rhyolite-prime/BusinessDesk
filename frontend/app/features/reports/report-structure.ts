@@ -16,12 +16,19 @@ export type ReportParamsKey =
   | 'balance-sheet-prior-period'
   | 'comparative-balance-sheet'
 
+export interface ReportSubtypeDef {
+  /** Stable value sent in the POST body (e.g. `I`, `II`, `III`). */
+  value: string
+  /** User-facing name shown in dropdowns and selection summaries. */
+  label: string
+}
+
 export interface ReportOptionDef {
   id: string
   label: string
   description: string
   /** Sub-types of this option; empty means the option has none. */
-  subtypes: readonly string[]
+  subtypes: readonly ReportSubtypeDef[]
   params: ReportParamsKey
 }
 
@@ -31,6 +38,10 @@ export interface ReportTypeDef {
   description: string
   options: readonly ReportOptionDef[]
 }
+
+/** Sub-types whose display label is simply their stable Roman-numeral value. */
+const romanSubtypes = (values: readonly string[]): readonly ReportSubtypeDef[] =>
+  values.map((value) => ({ value, label: value }))
 
 export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
   {
@@ -56,7 +67,11 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
         id: 'trial-balance',
         label: 'Standard Trial Balance',
         description: 'Standard trial balance for a start and end date.',
-        subtypes: ['I', 'II', 'III'],
+        subtypes: [
+          { value: 'I', label: 'Closing Balances Only' },
+          { value: 'II', label: 'Activity Detail — Accounts with Transactions' },
+          { value: 'III', label: 'Full Account Listing — All Accounts' },
+        ],
         params: 'trial-balance',
       },
       {
@@ -70,7 +85,7 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
         id: 'fx-revaluations',
         label: 'Fx Revaluations',
         description: 'Foreign-exchange revaluation for a start and end date.',
-        subtypes: ['I', 'II'],
+        subtypes: romanSubtypes(['I', 'II']),
         params: 'fx-revaluations',
       },
     ],
@@ -84,14 +99,14 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
         id: 'balance-sheet',
         label: 'Balance Sheet',
         description: 'Balance sheet as of an end date.',
-        subtypes: ['I', 'II', 'III'],
+        subtypes: romanSubtypes(['I', 'II', 'III']),
         params: 'balance-sheet',
       },
       {
         id: 'prior-period',
         label: 'Prior Period',
         description: 'Balance sheet for a prior accounting period.',
-        subtypes: ['I', 'II'],
+        subtypes: romanSubtypes(['I', 'II']),
         params: 'balance-sheet-prior-period',
       },
       {
@@ -115,4 +130,17 @@ export function findReportOption(
   id: string | undefined,
 ): ReportOptionDef | undefined {
   return id ? type.options.find((option) => option.id === id) : undefined
+}
+
+export function findReportSubtype(
+  option: ReportOptionDef,
+  value: string | undefined,
+): ReportSubtypeDef | undefined {
+  return value ? option.subtypes.find((subtype) => subtype.value === value) : undefined
+}
+
+/** Display name for a selected sub-type value; falls back to the raw value. */
+export function reportSubtypeLabel(option: ReportOptionDef, value: string | undefined): string {
+  if (!value) return ''
+  return findReportSubtype(option, value)?.label || value
 }

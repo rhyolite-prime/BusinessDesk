@@ -10,6 +10,7 @@ import {
   REPORT_STRUCTURE,
   findReportOption,
   findReportType,
+  reportSubtypeLabel,
 } from '../../../features/reports/report-structure'
 import { createReportParams } from '../../../features/reports/report-params'
 import {
@@ -75,7 +76,7 @@ const activeOption = computed(
 )
 const activeLabel = computed(
   () =>
-    `${activeType.value.label} · ${activeOption.value.label}${selection.subtype ? ` ${selection.subtype}` : ''}`,
+    `${activeType.value.label} · ${activeOption.value.label}${selection.subtype ? ` · ${reportSubtypeLabel(activeOption.value, selection.subtype)}` : ''}`,
 )
 
 function subtypeFor(typeId: string, optionId: string): string {
@@ -83,7 +84,9 @@ function subtypeFor(typeId: string, optionId: string): string {
   const option = type ? findReportOption(type, optionId) : undefined
   if (!option?.subtypes.length) return ''
   const remembered = subtypeMemory[`${typeId}/${optionId}`]
-  return option.subtypes.includes(remembered || '') ? remembered! : option.subtypes[0]!
+  return option.subtypes.some((subtype) => subtype.value === remembered)
+    ? remembered!
+    : option.subtypes[0]!.value
 }
 function applyTypeSelection(target: SelectionState, typeId: string) {
   const type = findReportType(typeId)
@@ -589,8 +592,8 @@ onBeforeUnmount(() => {
             @change="onSubtypeChange"
           >
             <option v-if="!activeOption.subtypes.length" value="">None</option>
-            <option v-for="subtype in activeOption.subtypes" :key="subtype" :value="subtype">
-              {{ subtype }}
+            <option v-for="subtype in activeOption.subtypes" :key="subtype.value" :value="subtype.value">
+              {{ subtype.label }}
             </option>
           </select>
         </FormField>
@@ -695,7 +698,7 @@ onBeforeUnmount(() => {
     <ModalShell
       :open="configModalOpen"
       title="Configure report"
-      :subtitle="`${draftActiveType.label} · ${draftActiveOption.label}${draftSelection.subtype ? ` ${draftSelection.subtype}` : ''} · ${selectedUnitLabel}`"
+      :subtitle="`${draftActiveType.label} · ${draftActiveOption.label}${draftSelection.subtype ? ` · ${reportSubtypeLabel(draftActiveOption, draftSelection.subtype)}` : ''} · ${selectedUnitLabel}`"
       width="max-w-2xl"
       @close="closeConfigModal"
     >
@@ -723,7 +726,7 @@ onBeforeUnmount(() => {
               @change="onDraftSubtypeChange"
             >
               <option v-if="!draftActiveOption.subtypes.length" value="">None</option>
-              <option v-for="subtype in draftActiveOption.subtypes" :key="subtype" :value="subtype">{{ subtype }}</option>
+              <option v-for="subtype in draftActiveOption.subtypes" :key="subtype.value" :value="subtype.value">{{ subtype.label }}</option>
             </select>
           </FormField>
         </div>

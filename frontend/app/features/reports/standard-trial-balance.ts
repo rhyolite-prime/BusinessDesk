@@ -5,13 +5,16 @@ import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types
 /**
  * Standard Trial Balance reports, built to the legacy samples in
  * `report-templates/`:
- *   sub-type I   (type-2.pdf) — closing Debit/Credit balances for the period;
- *                               only accounts with a non-zero ending balance.
- *   sub-type II  (type-1.pdf) — Beginning Balance | Transactions (Debit /
+ *   I   Closing Balances Only (type-2.pdf) — closing Debit/Credit balances
+ *                               for the period; only accounts with a non-zero
+ *                               ending balance.
+ *   II  Activity Detail — Accounts with Transactions (type-1.pdf) —
+ *                               Beginning Balance | Transactions (Debit /
  *                               Credit) | Ending Balance; only accounts with
  *                               transactions in the period.
- *   sub-type III (type-3.pdf) — same columns as II, for every account in the
- *                               chart (including zero balances/activity).
+ *   III Full Account Listing — All Accounts (type-3.pdf) — same columns as
+ *                               II, for every account in the chart (including
+ *                               zero balances/activity).
  *
  * Signed columns (Beginning/Ending) are debit-positive; credit balances are
  * shown in parentheses. Ending = Beginning + Debit − Credit. Grand totals
@@ -32,6 +35,13 @@ import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types
  */
 export type StandardTrialBalanceSubtype = 'I' | 'II' | 'III'
 export type TrialBalanceAccountScope = 'all' | 'without-transactions' | 'with-transactions'
+
+/** User-facing names for the stable I/II/III sub-type values. */
+export const standardTrialBalanceSubtypeLabels: Record<StandardTrialBalanceSubtype, string> = {
+  I: 'Closing Balances Only',
+  II: 'Activity Detail — Accounts with Transactions',
+  III: 'Full Account Listing — All Accounts',
+}
 
 export interface StandardTrialBalanceOptions {
   subtype: StandardTrialBalanceSubtype
@@ -271,7 +281,7 @@ export function buildStandardTrialBalance(
     warnings,
     report: {
       id: `standard-trial-balance-${subtype.toLowerCase()}`,
-      title: `STANDARD TRIAL BALANCE ${subtype}`,
+      title: `STANDARD TRIAL BALANCE — ${standardTrialBalanceSubtypeLabels[subtype].toUpperCase()}`,
       companyName: snapshot.companyName || 'Company profile not configured',
       generatedAt: snapshot.generatedAt,
       subtitle: `${snapshot.unitName} · ${snapshot.currencyCode} (base) · Trial Balance for the Period ${formatReportDate(startDate)} to ${formatReportDate(endDate)} (${periodState})${centerName ? ` · Cost center: ${centerName}` : ''}${accountLabel ? ` · Account: ${accountLabel}` : ''}${scopeLabel}`,

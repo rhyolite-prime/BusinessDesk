@@ -41,7 +41,7 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 | Report Type | Report Options (sub-types) |
 |---|---|
 | Chart of Accounts | Chart of Accounts (no sub-types, no parameters) |
-| Trial Balance | Standard Trial Balance (I, II, III) · Prior Period (none) · Fx Revaluations (I, II) |
+| Trial Balance | Standard Trial Balance (Closing Balances Only · Activity Detail — Accounts with Transactions · Full Account Listing — All Accounts) · Prior Period (none) · Fx Revaluations (I, II) |
 | Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
 
 Params are per report option (OU — the cost-center searchable dropdown, as
@@ -61,7 +61,9 @@ financial/chart URLs redirect here.
 
 > Generation is implemented for **Chart of Accounts** (full chart listing
 > for the selected accounting unit; no sub-types or parameters),
-> **Standard Trial Balance** sub-types I/II/III from the legacy samples in
+> **Standard Trial Balance** sub-types — **Closing Balances Only** (I),
+> **Activity Detail — Accounts with Transactions** (II), and
+> **Full Account Listing — All Accounts** (III) — from the legacy samples in
 > `report-templates/` (type-2.pdf → I,
 > type-1.pdf → II, type-3.pdf → III; see
 > `frontend/app/features/reports/standard-trial-balance.ts`), and

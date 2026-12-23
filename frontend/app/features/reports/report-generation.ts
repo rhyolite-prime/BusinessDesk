@@ -201,7 +201,7 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
   const reportOption = findReportOption(reportType, value.reportOptionId)
   if (!reportOption) throw new Error('Unknown report option for the selected report type.')
   const subtype = value.reportSubtype === undefined ? '' : value.reportSubtype
-  if (typeof subtype !== 'string' || (reportOption.subtypes.length ? !reportOption.subtypes.includes(subtype) : subtype !== ''))
+  if (typeof subtype !== 'string' || (reportOption.subtypes.length ? !reportOption.subtypes.some((item) => item.value === subtype) : subtype !== ''))
     throw new Error('Select a valid sub-type for the selected report option.')
   const rawParams = value.params === undefined ? {} : value.params
   if (!isRecord(rawParams)) throw new Error('Report params must be an object.')
