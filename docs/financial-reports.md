@@ -42,7 +42,7 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 |---|---|
 | Chart of Accounts | Chart of Accounts (no sub-types, no parameters) |
 | Trial Balance | Standard Trial Balance (Closing Balances Only · Activity Detail — Accounts with Transactions · Full Account Listing — All Accounts) · Prior Period (none) |
-| Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
+| Balance Sheet | Standard Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (none) |
 
 Params are per report option (OU — the cost-center searchable dropdown, as
 on the journal entry form — account number, plus dates/accounting period
@@ -81,14 +81,11 @@ financial/chart URLs redirect here.
 > closing Debit/Credit balances as of the period ending, with the heading
 > always marked "(Closed Period)". The "Accounts without
 > transactions" option further limits it to accounts with a non-zero closing
-> balance and no posted transactions dated inside the selected period. Other report
-> options remain UI-only pending their functionality details, except the
-> Standard Trial Balance **Revalue** option, which is implemented and
-> documented below. Balance
-> Sheet-type params and Comparative Balance Sheet sub-types are provisional
-> pending specification. The AccountType engine and variants documented
-> below are retained in code pending that step; they are not currently
-> selectable on the page.
+> balance and no posted transactions dated inside the selected period. The
+> Standard Trial Balance **Revalue** option and the **Balance Sheet** reports
+> are implemented and documented below. The AccountType engine and variants
+> documented below are retained in code; they are not currently selectable on
+> the page.
 
 Financial Report Mappings has been removed from the workflow and navigation.
 Its old page redirects to All Reports. Its old Nuxt PUT endpoint requires the
@@ -145,6 +142,45 @@ comparison-period activity when applicable); it is not placed into a month or
 percentage column or included in income totals. Statements warn that their totals
 may be incomplete. Unknown balances are never plugged into equity, revenue or
 expense. Correct the AccountType in the Chart of Accounts when its purpose is known.
+
+### Balance sheets
+
+Built to the samples in `report-templates/`; see
+`frontend/app/features/reports/balance-sheet.ts`.
+
+| Report | Sample | Params |
+|---|---|---|
+| Standard I | `balance-sheet-detail.pdf` | End date, OU, G/L · A/R · AP |
+| Standard II | `balance-sheet-summary-type-i.pdf` | End date, OU, G/L · A/R · AP |
+| Standard III | `balance-sheet-summary-type-ii.pdf` | End date, OU, G/L · A/R · AP |
+| Prior Period I | `balance-sheet-prior-period.pdf` | Accounting period, OU |
+| Prior Period II | `balance-sheet-prior-period-summary.pdf` | Accounting period, OU |
+| Comparative | `balance-comparative-balance.pdf` | 1st month, 2nd month, OU, Accounts |
+
+- Balances are cumulative through the end date, period end or month end.
+  Assets are debit-positive; liabilities and equity are credit-positive.
+- Headings follow account heads, then account controls. A root head named after
+  the type is kept ("Asset / Assets / Current Assets"), as in the samples.
+  Prior Period I and Comparative stop at two heading levels.
+- Unclosed revenue less expense is added to equity: the current fiscal year on
+  the Current Earnings account and earlier years on Retained Earnings, both
+  mapped in **Default GL Numbers**. An unmapped one prints without an account
+  number under "Earnings", with a note. The mapping never changes the totals.
+  The fiscal year starts in the Company Profile's first month.
+- G/L (default on) filters by transaction source in the database, as on the
+  trial balance. A/R and AP do not change amounts yet and add a note: posted
+  batches carry no A/R or A/P source. Prior Period and Comparative have no
+  checkboxes and use the G/L default.
+- Comparative "Accounts": **All** lists every asset, liability and equity
+  account; **with transactions** keeps those posted to by the later month end,
+  so totals stay complete; **without transactions** lists the rest.
+- Unknown accounts and any difference between assets and liabilities plus
+  equity are disclosed in the report, never plugged.
+
+The samples contain errors that are deliberately not reproduced: Prior Period
+II prints the loss as positive equity (1,244.00 instead of 1,224.00),
+Comparative leaves out accounts with no balance in the first month, and
+Standard III repeats amounts on unlabelled rows.
 
 ### Standard Trial Balance revalue
 
@@ -250,6 +286,7 @@ npm --prefix frontend run build
 node test/reports/financial_reports_test.mjs
 node test/reports/report_timestamp_test.mjs
 node test/reports/standard_trial_balance_test.mjs
+node test/reports/balance_sheet_test.mjs
 node test/reports/fx_revaluation_test.mjs
 node test/reports/export_test.mjs
 node test/ledger/chart_of_accounts_report_test.mjs

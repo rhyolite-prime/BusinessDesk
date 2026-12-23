@@ -3,20 +3,20 @@ import type { LedgerAccountControl } from '../ledger/setup-data'
 import type { EmbeddedReport, ReportSection } from './report-types'
 
 interface Currency { id: string; code: string; name: string }
-/** Join by IDs; never by account-number ranges, which may overlap. */
-export function chartOfAccountsReport(input: {
-  accounts: AccountDetail[]; controls: LedgerAccountControl[]; currencies: Currency[]
-  heads?: readonly { id: string; name: string; parentId?: string | null }[]
-  companyName: string; unitName: string; baseCurrencyId: string; generatedAt: string
-  status?: string; type?: string; query?: string
-}): EmbeddedReport {
-  // Backend AccountType enum: primary report order, independent of names/numbers.
-  const types = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense']
-  const accountTypeRank = (value: number) => Number.isInteger(value) && value >= 0 && value < types.length ? value : types.length
-  const headingRank = (label: string) => { const rank = types.indexOf(label); return rank < 0 ? types.length : rank }
-  const controls = new Map(input.controls.map(control => [control.id, control]))
-  const heads = new Map((input.heads || []).map(head => [head.id, head]))
-  const currencies = new Map(input.currencies.map(currency => [currency.id, currency.name || currency.code]))
+// Backend AccountType enum: primary report order, independent of names/numbers.
+const types = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense']
+type HierarchyAccount = Pick<AccountDetail, 'accountType' | 'accountHeaderId' | 'accountGroupId'>
+type HierarchyControl = Pick<LedgerAccountControl, 'id' | 'accountHeaderName' | 'accountGroupId' | 'parentAccountHeaderId'>
+type HierarchyHead = { id: string; name: string; parentId?: string | null }
+
+/**
+ * Resolve an account's report headings: type, then head and control ancestry.
+ * `keepRoot` keeps a root head named after the type ("Asset / Assets / ..."),
+ * as printed on the balance sheets; the chart listing drops it as redundant.
+ */
+export function accountHierarchyResolver(controlRows: readonly HierarchyControl[], headRows: readonly HierarchyHead[]): (account: HierarchyAccount, options?: { keepRoot?: boolean }) => string[] {
+  const controls = new Map(controlRows.map(control => [control.id, control]))
+  const heads = new Map(headRows.map(head => [head.id, head]))
   const aliases: Record<string, string[]> = { Asset: ['asset', 'assets'], Liability: ['liability', 'liabilities'], Equity: ['equity'], Revenue: ['revenue'], Expense: ['expense', 'expenses'], Unknown: ['unknown'] }
   // Section hierarchy as in the legacy Chart of Accounts listing:
   // account type, then account-head (group) ancestry, then account-control
@@ -53,14 +53,16 @@ export function chartOfAccountsReport(input: {
     for (const node of chain) appendParts(parts, partsOf(node))
     return parts
   }
-  const hierarchyFor = (account: AccountDetail): string[] => {
+  return (account, options = {}) => {
     const type = types[account.accountType] || 'Unknown'
     const control = controls.get(account.accountHeaderId)
     // The posting account carries the same group ID; fall back to it if a
     // control record is unavailable so its head headings are not lost.
     const groupId = control?.accountGroupId || account.accountGroupId
     const rawHeadParts = ancestryParts(groupId, id => heads.get(id), head => head.parentId, head => nameParts(head.name))
-    if (!control) return [type, ...stripLeadingTypeAlias(rawHeadParts, type), 'Unavailable control']
+    // The root named after the type itself ("Assets") is dropped by default.
+    const root = (parts: string[]) => options.keepRoot && parts[0] && stripLeadingTypeAlias(parts, type) !== parts ? [parts[0]] : []
+    if (!control) return [type, ...root(rawHeadParts), ...stripLeadingTypeAlias(rawHeadParts, type), 'Unavailable control']
     const rawControlParts = ancestryParts(control.id, id => controls.get(id), row => row.parentAccountHeaderId, row => nameParts(row.accountHeaderName))
     if (!rawHeadParts.length && !rawControlParts.length) return [type, 'Unavailable control']
     const parts: string[] = []
@@ -68,8 +70,22 @@ export function chartOfAccountsReport(input: {
     appendParts(parts, stripLeadingTypeAlias(rawControlParts, type))
     // A control named only by the type alias (e.g. "Assets") is a valid
     // root: it contributes no extra heading below the type heading.
-    return [type, ...stripLeadingTypeAlias(parts, type)]
+    return [type, ...root(rawHeadParts.length ? rawHeadParts : rawControlParts), ...stripLeadingTypeAlias(parts, type)]
   }
+}
+
+/** Join by IDs; never by account-number ranges, which may overlap. */
+export function chartOfAccountsReport(input: {
+  accounts: AccountDetail[]; controls: LedgerAccountControl[]; currencies: Currency[]
+  heads?: readonly { id: string; name: string; parentId?: string | null }[]
+  companyName: string; unitName: string; baseCurrencyId: string; generatedAt: string
+  status?: string; type?: string; query?: string
+}): EmbeddedReport {
+  const accountTypeRank = (value: number) => Number.isInteger(value) && value >= 0 && value < types.length ? value : types.length
+  const headingRank = (label: string) => { const rank = types.indexOf(label); return rank < 0 ? types.length : rank }
+  const controls = new Map(input.controls.map(control => [control.id, control]))
+  const currencies = new Map(input.currencies.map(currency => [currency.id, currency.name || currency.code]))
+  const hierarchyFor = accountHierarchyResolver(input.controls, input.heads || [])
   const query = input.query?.trim().toLowerCase() || ''
   const accounts = input.accounts.filter(account => (!input.status || account.status === input.status)
     && (!input.type || String(account.accountType) === input.type)

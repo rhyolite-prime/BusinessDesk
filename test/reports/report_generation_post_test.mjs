@@ -84,7 +84,31 @@ const prior = validateReportGenerationRequest(buildReportGenerationRequest({
   selection: { typeId: 'balance-sheet', optionId: 'prior-period', subtype: 'I' },
   params: { ...params, selectedPeriodId: period },
 }))
-check(prior.params.selectedPeriodId === period && prior.params.withoutTransactions === false, 'balance-sheet prior period validates')
+check(JSON.stringify(prior.params) === JSON.stringify({ costCenterId: center, selectedPeriodId: period }), 'balance-sheet prior period takes a period and OU only')
+
+// Balance sheets: params per option, exactly as specified.
+const sheetType = findReportType('balance-sheet')
+check(sheetType.options.map((o) => o.label).join('|') === 'Standard Balance Sheet|Prior Period|Comparative Balance Sheet', 'balance sheet option names')
+check(sheetType.options.map((o) => o.subtypes.map((s) => s.value).join(',')).join('|') === 'I,II,III|I,II|', 'balance sheet sub-types')
+const sheetPayload = (optionId, subtype, extra = {}) => buildReportGenerationRequest({
+  accountingUnitId: unit,
+  selection: { typeId: 'balance-sheet', optionId, subtype },
+  params: { ...params, selectedPeriodId: period, ...extra },
+})
+for (const subtype of ['I', 'II', 'III']) {
+  const payload = sheetPayload('balance-sheet', subtype)
+  check(JSON.stringify(payload.params) === JSON.stringify({ endDate: '2026-10-15', costCenterId: center, gl: true, ar: false, ap: false }), `standard balance sheet ${subtype} params`)
+  check(validateReportGenerationRequest(payload).reportSubtype === subtype, `standard balance sheet ${subtype} validates`)
+}
+check(validateReportGenerationRequest(sheetPayload('balance-sheet', 'I', { bsGl: false, bsAr: true })).params.gl === false, 'standard balance sheet G/L box can be cleared')
+const months = sheetPayload('comparative-balance-sheet', '')
+check(JSON.stringify(months.params) === JSON.stringify({ firstMonth: '2025-10', secondMonth: '2026-10', costCenterId: center, accountScope: 'all' }), 'comparative params default to the same month last year')
+check(validateReportGenerationRequest(sheetPayload('comparative-balance-sheet', '', { bsAccountScope: 'with-transactions' })).params.accountScope === 'with-transactions', 'comparative validates')
+throws(() => validateReportGenerationRequest({ ...months, params: { ...months.params, secondMonth: '2026-13' } }), 'invalid month rejected')
+throws(() => validateReportGenerationRequest({ ...months, params: { ...months.params, secondMonth: '2025-10' } }), 'same month twice rejected')
+throws(() => validateReportGenerationRequest({ ...months, params: { ...months.params, accountScope: 'some' } }), 'invalid comparative scope rejected')
+throws(() => validateReportGenerationRequest({ ...sheetPayload('balance-sheet', 'I'), params: { endDate: '2026-10-15', accountId: account } }), 'balance sheet has no account param')
+throws(() => validateReportGenerationRequest({ ...sheetPayload('prior-period', 'I'), reportSubtype: 'III' }), 'prior period has no sub-type III')
 const tbPriorPayload = buildReportGenerationRequest({
   accountingUnitId: unit,
   selection: { typeId: 'trial-balance', optionId: 'prior-period', subtype: '' },

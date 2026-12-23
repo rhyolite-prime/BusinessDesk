@@ -3,6 +3,12 @@ import type { AccountDetail } from '../../../features/ledger/account-detail-type
 import { formatReportDate, formatReportTimestamp } from '../../../features/reports/report-timestamp'
 import { buildStandardTrialBalance } from '../../../features/reports/standard-trial-balance'
 import { buildPriorPeriodTrialBalance } from '../../../features/reports/prior-period-trial-balance'
+import {
+  buildStandardBalanceSheet,
+  buildPriorPeriodBalanceSheet,
+  buildComparativeBalanceSheet,
+  type BalanceSheetResult,
+} from '../../../features/reports/balance-sheet'
 import { chartOfAccountsReport } from '../../../features/reports/chart-of-accounts'
 import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import type { EmbeddedReport } from '../../../features/reports/report-types'
@@ -48,9 +54,8 @@ useHead({ title: 'General Ledger reports' })
  * Selection and params are memory-only state: they are never written to
  * the page URL, and every Generate call POSTs them (plus the globally
  * selected accounting unit) to `/api/ledger/reports/generate`.
- * Standard Trial Balance I/II/III and Prior Period Trial Balance generation
- * are implemented from the `report-templates/` samples; other options remain
- * UI-only for now.
+ * The trial balances and the balance sheets (standard, prior period and
+ * comparative) are implemented from the `report-templates/` samples.
  * All report data follows the globally selected accounting unit (shared
  * ledger state) and is based on posted ledger transactions only,
  * including posted vouchers, imprests and petty cash.
@@ -372,6 +377,36 @@ function periodStateFor(end: string): string {
   if (lastClosedPeriod.value && end <= lastClosedPeriod.value.endDate) return 'Closed Period'
   return 'Unclosed Period'
 }
+type BalanceSheetResponse = Extract<
+  ReportGenerationResponse,
+  { kind: 'standard-balance-sheet' | 'prior-period-balance-sheet' | 'comparative-balance-sheet' }
+>
+function balanceSheetReport(data: BalanceSheetResponse, costCenterName: string): BalanceSheetResult {
+  const snapshot = {
+    ...data.snapshot,
+    generatedAt: formatReportTimestamp(data.snapshot.generatedAt, data.unitTimeZone || 'UTC'),
+  }
+  const center = { costCenterId: params.costCenterId, costCenterName }
+  if (data.kind === 'standard-balance-sheet')
+    return buildStandardBalanceSheet(snapshot, data.chart, {
+      ...center,
+      subtype: selection.subtype as 'I' | 'II' | 'III',
+      endDate: params.endDate,
+      ledgerFilters: { ar: params.bsAr, ap: params.bsAp },
+    })
+  if (data.kind === 'prior-period-balance-sheet')
+    return buildPriorPeriodBalanceSheet(snapshot, data.chart, {
+      ...center,
+      subtype: selection.subtype as 'I' | 'II',
+      endDate: data.period.endDate,
+    })
+  return buildComparativeBalanceSheet(snapshot, data.chart, {
+    ...center,
+    firstMonth: params.bsFirstMonth,
+    secondMonth: params.bsSecondMonth,
+    scope: params.bsAccountScope,
+  })
+}
 async function generate() {
   // On Generate, bring the Report Results card into view (smoothly) so the
   // generating status, result, or error is immediately visible.
@@ -422,7 +457,7 @@ async function generate() {
       })
       return
     }
-    // Trial Balance reports from the posted-ledger snapshot.
+    // Trial Balance and Balance Sheet reports from the posted-ledger snapshot.
     const snapshot = data.snapshot
     retainSnapshotCenters(snapshot)
     const accountLabel = accountChoices.value.find((a) => a.id === params.accountId)?.label || ''
@@ -438,6 +473,16 @@ async function generate() {
         return
       }
       await renderRevaluation({ snapshot, unitTimeZone: data.unitTimeZone }, current)
+      return
+    }
+    if (
+      data.kind === 'standard-balance-sheet' ||
+      data.kind === 'prior-period-balance-sheet' ||
+      data.kind === 'comparative-balance-sheet'
+    ) {
+      const result = balanceSheetReport(data, costCenterName)
+      report.value = result.report
+      reportWarnings.value = result.warnings
       return
     }
     const result =
