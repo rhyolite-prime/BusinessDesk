@@ -12,10 +12,9 @@ import {
 import { chartOfAccountsReport } from '../../../features/reports/chart-of-accounts'
 import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import type { EmbeddedReport } from '../../../features/reports/report-types'
-import type { FinancialSnapshot } from '../../../features/reports/financial-reports'
+import type { BalanceSnapshot, LedgerRevaluation } from '../../../features/reports/financial-reports'
 import {
-  foreignCurrenciesForReport,
-  computeFxRevaluation,
+  fxRevaluationPlan,
   findFxAccounts,
   fxAccountDefaultName,
   buildFxJournalProposal,
@@ -407,7 +406,7 @@ function balanceSheetReport(data: BalanceSheetResponse, costCenterName: string):
     scope: params.bsAccountScope,
   })
 }
-async function generate() {
+async function generate({ ratesConfirmed = false } = {}) {
   // On Generate, bring the Report Results card into view (smoothly) so the
   // generating status, result, or error is immediately visible.
   scrollReportResultsIntoView()
@@ -433,6 +432,7 @@ async function generate() {
         accountingUnitId: unitId.value,
         selection,
         params,
+        revalueRates: revalueRates.value,
       }),
     })
     if (current !== generation) return
@@ -457,7 +457,7 @@ async function generate() {
       })
       return
     }
-    // Trial Balance and Balance Sheet reports from the posted-ledger snapshot.
+    // Trial Balance and Balance Sheet reports from the posted totals per account.
     const snapshot = data.snapshot
     retainSnapshotCenters(snapshot)
     const accountLabel = accountChoices.value.find((a) => a.id === params.accountId)?.label || ''
@@ -466,13 +466,13 @@ async function generate() {
         ? 'Unassigned cost center'
         : directoryCenters.value.find((c) => c.id === params.costCenterId)?.name || ''
     if (data.kind === 'standard-trial-balance' && params.tbRevalue) {
-      // Revalue flow: first ask for the new rates (small modal over the
-      // snapshot just fetched), then render the revalued report.
-      if (!Object.keys(revalueRates.value).length) {
-        openRevalueRates(snapshot, data.unitTimeZone)
+      // Revalue flow: first ask for the new rates, then render the report
+      // the server restated at them.
+      if (!ratesConfirmed && !Object.keys(revalueRates.value).length) {
+        openRevalueRates(snapshot)
         return
       }
-      await renderRevaluation({ snapshot, unitTimeZone: data.unitTimeZone }, current)
+      await renderRevaluation(snapshot, data.unitTimeZone, current)
       return
     }
     if (
@@ -526,48 +526,32 @@ async function generate() {
 }
 
 // --- Revalue flow (Standard Trial Balance) ----------------------------------
-// Checking "Revalue" fetches the report snapshot and pops a small modal that
+// Checking "Revalue" fetches the report data and pops a small modal that
 // lists the distinct foreign currencies found on multi-currency journal
 // lines in the report scope (Currency | Current Rate | New Rate), defaulting
-// each new rate to the current rate. Run computes the revaluation, renders
+// each new rate to the current rate. Run posts the rates, renders
 // the restated report with the FX gain/loss under Other Income, provisions
 // the gain/loss account on the fly when needed, and opens the form wizard
 // (account -> review -> commit) that saves the computed gain/loss as a
 // journal transaction.
 type FxAccountChoice = { id: string; number: string; name: string }
 type HeadRow = { id: string; name: string; parentId?: string | null; accountType?: number; isActive?: boolean }
-type HeldRevaluation = { snapshot: FinancialSnapshot; unitTimeZone: string }
 
 const revalueModalOpen = ref(false)
 const revalueCurrencies = ref<{ code: string; currentRate: string }[]>([])
 const revalueRates = ref<Record<string, string>>({})
-const heldRevaluation = ref<HeldRevaluation | null>(null)
 const wizardOpen = ref(false)
 const wizardState = ref<FxRevalueWizardState | null>(null)
 
-function revalueLineFilter() {
-  return {
-    startDate: params.startDate || '',
-    endDate: params.endDate || '',
-    accountId: params.accountId,
-    costCenterId: params.costCenterId,
-  }
-}
-
-function retainSnapshotCenters(snapshot: FinancialSnapshot) {
+function retainSnapshotCenters(snapshot: BalanceSnapshot) {
   // Retain historical cost centers from the snapshot for the picker.
-  for (const line of snapshot.lines)
-    if (line.costCenterId && !directoryCenters.value.some((c) => c.id === line.costCenterId))
-      directoryCenters.value.push({
-        id: line.costCenterId,
-        name: line.costCenter || 'Unavailable cost center',
-        parentId: null,
-      })
+  for (const { id, name } of snapshot.costCenters)
+    if (!directoryCenters.value.some((c) => c.id === id))
+      directoryCenters.value.push({ id, name: name || 'Unavailable cost center', parentId: null })
 }
 
-function openRevalueRates(snapshot: FinancialSnapshot, unitTimeZone: string) {
-  const currencies = foreignCurrenciesForReport(snapshot, revalueLineFilter())
-  heldRevaluation.value = { snapshot, unitTimeZone }
+function openRevalueRates(snapshot: BalanceSnapshot) {
+  const currencies = snapshot.revaluation?.currencies ?? []
   revalueCurrencies.value = currencies
   // New rates default to the current rates so untouched runs cannot break.
   revalueRates.value = Object.fromEntries(currencies.map((c) => [c.code, c.currentRate]))
@@ -582,7 +566,6 @@ function cancelRevaluation() {
 function resetRevalueFlow() {
   generation++
   revalueModalOpen.value = false
-  heldRevaluation.value = null
   revalueCurrencies.value = []
   revalueRates.value = {}
   wizardOpen.value = false
@@ -677,12 +660,12 @@ async function ensureFxAccount(total: string): Promise<{ account: FxAccountChoic
   return { account: { id: created.id, number: created.accountNumber, name: created.accountName }, firstTimer: true }
 }
 
-async function renderRevaluation(held: HeldRevaluation, current: number) {
-  const { snapshot, unitTimeZone } = held
+async function renderRevaluation(snapshot: BalanceSnapshot, unitTimeZone: string, current: number) {
+  const revaluation = snapshot.revaluation
   const startDate = params.startDate
   const endDate = params.endDate
-  if (!startDate || !endDate) return
-  const plan = computeFxRevaluation(snapshot, revalueLineFilter(), revalueRates.value)
+  if (!revaluation || !startDate || !endDate) return
+  const plan = fxRevaluationPlan(revaluation)
   const fx = plan.accountDeltas.length ? await ensureFxAccount(plan.total) : null
   const accountLabel = accountChoices.value.find((a) => a.id === params.accountId)?.label || ''
   const costCenterName =
@@ -700,11 +683,11 @@ async function renderRevaluation(held: HeldRevaluation, current: number) {
       scope: params.trialBalanceAccountScope,
       costCenterId: params.costCenterId,
       costCenterName,
-              ledgerFilters: { revalue: params.tbRevalue, ar: params.tbAr, ap: params.tbAp },
-              periodState: periodStateFor(endDate),
-      revalue: plan.currencies.length
+      ledgerFilters: { revalue: params.tbRevalue, ar: params.tbAr, ap: params.tbAp },
+      periodState: periodStateFor(endDate),
+      revalue: revaluation.currencies.length
         ? {
-            lineAdjustments: plan.lineAdjustments,
+            changes: revaluation.changes,
             total: plan.total,
             fxAccount: fx?.account ?? null,
             sectionTitle: 'Other Income',
@@ -715,19 +698,20 @@ async function renderRevaluation(held: HeldRevaluation, current: number) {
   if (current !== generation) return
   report.value = result.report
   reportWarnings.value = result.warnings
-  await openRevalueWizard(plan, fx, snapshot, startDate, endDate, current)
+  await openRevalueWizard(plan, fx, snapshot, revaluation, startDate, endDate, current)
 }
 
 async function openRevalueWizard(
   plan: FxRevaluationPlan,
   fx: { account: FxAccountChoice; firstTimer: boolean } | null,
-  snapshot: FinancialSnapshot,
+  snapshot: BalanceSnapshot,
+  revaluation: LedgerRevaluation,
   startDate: string,
   endDate: string,
   current: number,
 ) {
   if (!fx || !plan.accountDeltas.length) {
-    if (current === generation && plan.currencies.length && !plan.accountDeltas.length)
+    if (current === generation && revaluation.currencies.length && !plan.accountDeltas.length)
       notice.value = 'No unrealized FX gains or losses to record at these rates.'
     return
   }
@@ -741,7 +725,7 @@ async function openRevalueWizard(
       baseCurrencyId: journalOptions.baseCurrencyId,
       baseCurrencyCode: snapshot.currencyCode,
       fxAccount: { id: fx.account.id, accountNumber: fx.account.number, accountName: fx.account.name },
-      rates: revalueRates.value,
+      rates: Object.fromEntries(revaluation.currencies.map((c) => [c.code, c.newRate])),
       date: endDate,
       description: `Unrealized FX revaluation ${startDate} to ${endDate}`,
     })
@@ -771,25 +755,9 @@ async function openRevalueWizard(
 }
 
 async function onRevalueRun(rates: Record<string, string>) {
-  const held = heldRevaluation.value
-  heldRevaluation.value = null
   revalueModalOpen.value = false
   revalueRates.value = { ...rates }
-  if (!held) return
-  const current = ++generation
-  generating.value = true
-  report.value = null
-  reportWarnings.value = []
-  reportError.value = ''
-  notice.value = ''
-  try {
-    await renderRevaluation(held, current)
-  } catch (e: any) {
-    if (current === generation)
-      reportError.value = e?.data?.statusMessage || e?.message || 'Unable to generate the revalued report.'
-  } finally {
-    if (current === generation) generating.value = false
-  }
+  await generate({ ratesConfirmed: true })
 }
 
 /** Wizard step 1: first-timers rename the on-the-fly created account. */
@@ -856,7 +824,7 @@ async function wizardCommit(): Promise<{ batchNumber?: string } | string> {
   }
 }
 
-// Checking "Revalue" pops the rates modal (generate fetches the snapshot and
+// Checking "Revalue" pops the rates modal (generate fetches the current rates and
 // routes into the revalue flow); unchecking tears the flow down.
 watch(() => params.tbRevalue, (checked) => {
   if (checked) void generate()
@@ -1015,7 +983,7 @@ onBeforeUnmount(() => {
           <h3 class="text-sm font-semibold text-ink">Report Params</h3>
           <p class="text-xs text-ink-faint">Parameters for {{ activeOption.label }}.</p>
         </div>
-        <form class="mt-4" @submit.prevent="generate">
+        <form class="mt-4" @submit.prevent="generate()">
         <ReportParamsForm
           :params="params"
           :option="activeOption"

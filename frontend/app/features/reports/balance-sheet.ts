@@ -1,5 +1,5 @@
 import { accountHierarchyResolver } from './chart-of-accounts'
-import { micros, type FinancialSnapshot, type ReportAccount } from './financial-reports'
+import { micros, type BalanceSnapshot, type ReportAccount } from './financial-reports'
 import { formatReportDate } from './report-timestamp'
 import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types'
 
@@ -28,9 +28,8 @@ export type StandardBalanceSheetSubtype = 'I' | 'II' | 'III'
 export type PriorPeriodBalanceSheetSubtype = 'I' | 'II'
 export type BalanceSheetAccountScope = 'all' | 'without-transactions' | 'with-transactions'
 
-/** Chart data needed for headings; the snapshot itself has no hierarchy. */
+/** Chart headings and Default GL Numbers; the snapshot has the accounts. */
 export interface BalanceSheetChart {
-  accounts: { id: string; accountHeaderId: string; accountGroupId: string }[]
   controls: { id: string; accountHeaderName: string; accountGroupId: string; parentAccountHeaderId: string | null }[]
   heads: { id: string; name: string; parentId?: string | null }[]
   /** Default GL Numbers mappings; empty when not configured. */
@@ -121,7 +120,7 @@ function sortGroup(group: Group) {
 }
 
 function buildStatement(
-  snapshot: FinancialSnapshot,
+  snapshot: BalanceSnapshot,
   chart: BalanceSheetChart,
   options: CenterFilter & {
     /** As-of dates, one per amount column. */
@@ -141,19 +140,14 @@ function buildStatement(
   const accountType = (value: number) => (Number.isInteger(value) && value >= 0 && value <= 4 ? value : -1)
 
   const center = options.costCenterId || ''
-  const lines = snapshot.lines.filter(
-    (line) => line.date <= through && (!center || (center === 'unassigned' ? !line.costCenterId : line.costCenterId === center)),
-  )
+  const posted = snapshot.balances.filter((balance) => balance.date <= through)
   const live = new Map(snapshot.accounts.map((account) => [account.id, { ...account, type: accountType(account.type) }]))
   const accounts = new Map<string, ReportAccount>(live)
-  for (const line of lines)
-    if (!accounts.has(line.accountId))
-      accounts.set(line.accountId, {
-        id: line.accountId,
-        number: HISTORICAL,
-        name: line.accountName || 'Unavailable account',
-        type: accountType(line.type),
-      })
+  for (const { accountId: id, type } of posted)
+    if (!accounts.has(id)) {
+      const name = snapshot.postedAccounts.find((account) => account.id === id)?.name
+      accounts.set(id, { id, number: HISTORICAL, name: name || 'Unavailable account', type: accountType(type) })
+    }
 
   // Signed balances per account, and unclosed profit/(loss) split by fiscal year.
   const balances = new Map<string, bigint[]>()
@@ -161,23 +155,23 @@ function buildStatement(
     retained: { label: 'Retained Earnings', accountId: chart.retainedEarningsAccountId, amounts: zero(), hasTransactions: false },
     current: { label: 'Current Earning <Loss>', accountId: chart.currentEarningsAccountId, amounts: zero(), hasTransactions: false },
   }
-  for (const line of lines) {
-    const { type } = accounts.get(line.accountId)!
-    const debit = micros(line.debit) - micros(line.credit)
+  for (const { accountId, date: postedOn, ...posting } of posted) {
+    const { type } = accounts.get(accountId)!
+    const debit = micros(posting.debit) - micros(posting.credit)
     if (type === 3 || type === 4) {
       dates.forEach((date, i) => {
-        if (line.date > date) return
-        const target = line.date >= yearStarts[i]! ? earnings.current : earnings.retained
+        if (postedOn > date) return
+        const target = postedOn >= yearStarts[i]! ? earnings.current : earnings.retained
         target.amounts[i]! -= debit
         target.hasTransactions = true
       })
       continue
     }
-    let amounts = balances.get(line.accountId)
-    if (!amounts) balances.set(line.accountId, (amounts = zero()))
+    let amounts = balances.get(accountId)
+    if (!amounts) balances.set(accountId, (amounts = zero()))
     // Unknown accounts stay debit-positive: they belong to no side.
     const amount = type === 1 || type === EQUITY ? -debit : debit
-    dates.forEach((date, i) => { if (line.date <= date) amounts[i]! += amount })
+    dates.forEach((date, i) => { if (postedOn <= date) amounts[i]! += amount })
   }
 
   const roots: Group[] = typeNames.map((name) => ({ name, accounts: [], groups: [], amounts: zero() }))
@@ -194,7 +188,7 @@ function buildStatement(
   }
 
   const hierarchy = accountHierarchyResolver(chart.controls, chart.heads)
-  const placement = new Map(chart.accounts.map((account) => [account.id, account]))
+  const placement = new Map(snapshot.accounts.map((account) => [account.id, account]))
   const unknown: Row[] = []
   // Only a live equity account can carry computed earnings.
   const mapped = Object.values(earnings).filter((item) => live.get(item.accountId)?.type === EQUITY)
@@ -210,8 +204,9 @@ function buildStatement(
       continue
     }
     if (!options.include({ amounts, hasTransactions, isEarnings: own.length > 0 })) continue
-    const { accountHeaderId = '', accountGroupId = '' } = placement.get(account.id) ?? {}
-    place(account.type, hierarchy({ accountType: account.type, accountHeaderId, accountGroupId }, { keepRoot: true }).slice(1), row)
+    const { accountHeaderId, accountGroupId } = placement.get(account.id) ?? {}
+    const headings = hierarchy({ accountType: account.type, accountHeaderId: accountHeaderId ?? '', accountGroupId: accountGroupId ?? '' }, { keepRoot: true })
+    place(account.type, headings.slice(1), row)
   }
   const unmapped = Object.values(earnings).filter((item) => !mapped.includes(item) && item.hasTransactions)
   for (const { label, amounts, hasTransactions } of unmapped)
@@ -223,12 +218,12 @@ function buildStatement(
   const money = moneyFormatter(snapshot.decimals)
   const liabilityAndEquity = dates.map((_, i) => roots[1]!.amounts[i]! + roots[EQUITY]!.amounts[i]!)
   const warnings: string[] = []
-  if (!lines.length)
+  if (!posted.length)
     warnings.push('No posted ledger lines match this scope. Draft, approved-only, voided and unposted entries are excluded.')
   if (!snapshot.companyName) warnings.push('Company profile is not configured.')
-  if (lines.some((line) => live.has(line.accountId) && live.get(line.accountId)!.type !== accountType(line.type)))
+  if (posted.some(({ accountId, type }) => live.has(accountId) && live.get(accountId)!.type !== accountType(type)))
     warnings.push('Historical account types differ from the current chart. Statements use the current chart classification; review reclassifications.')
-  if (lines.some((line) => !live.has(line.accountId)))
+  if (posted.some(({ accountId }) => !live.has(accountId)))
     warnings.push('Historical deleted/unavailable accounts are included using their posted line identity; review their AccountType in the Chart of Accounts.')
   if (unmapped.length)
     warnings.push(`${chart.earningsMappingsUnavailable
@@ -248,7 +243,7 @@ function buildStatement(
     ? ''
     : center === 'unassigned'
       ? 'Unassigned cost center'
-      : options.costCenterName?.trim() || lines.find((line) => line.costCenter)?.costCenter || 'Unavailable cost center'
+      : options.costCenterName?.trim() || snapshot.costCenters.find((item) => item.id === center)?.name || 'Unavailable cost center'
   return { types: roots, unknown, liabilityAndEquity, warnings, money, centerName }
 }
 
@@ -343,7 +338,7 @@ const summaryColumns: ReportColumn[] = [
 ]
 
 function finish(
-  snapshot: FinancialSnapshot,
+  snapshot: BalanceSnapshot,
   statement: Statement,
   parts: { id: string; title: string; details: string[]; columns: ReportColumn[]; sections: ReportSection[] },
 ): BalanceSheetResult {
@@ -374,7 +369,7 @@ function finish(
 const withBalance = (account: AccountState) => account.isEarnings || account.amounts.some((amount) => amount !== 0n)
 
 export function buildStandardBalanceSheet(
-  snapshot: FinancialSnapshot,
+  snapshot: BalanceSnapshot,
   chart: BalanceSheetChart,
   options: StandardBalanceSheetOptions,
 ): BalanceSheetResult {
@@ -400,7 +395,7 @@ export function buildStandardBalanceSheet(
 }
 
 export function buildPriorPeriodBalanceSheet(
-  snapshot: FinancialSnapshot,
+  snapshot: BalanceSnapshot,
   chart: BalanceSheetChart,
   options: PriorPeriodBalanceSheetOptions,
 ): BalanceSheetResult {
@@ -428,7 +423,7 @@ export function buildPriorPeriodBalanceSheet(
  * the accounts never posted to by then.
  */
 export function buildComparativeBalanceSheet(
-  snapshot: FinancialSnapshot,
+  snapshot: BalanceSnapshot,
   chart: BalanceSheetChart,
   options: ComparativeBalanceSheetOptions,
 ): BalanceSheetResult {

@@ -1,6 +1,7 @@
 import {
   micros,
-  type FinancialSnapshot,
+  type BalanceSnapshot,
+  type LedgerRevaluation,
   type ReportAccount,
 } from './financial-reports'
 import { formatReportDate } from './report-timestamp'
@@ -23,19 +24,18 @@ import type { EmbeddedReport, ReportColumn, ReportSection } from './report-types
  * Signed columns (Beginning/Ending) are debit-positive; credit balances are
  * shown in parentheses. Ending = Beginning + Debit − Credit. Grand totals
  * are shown under Beginning and Ending only (transactions columns blank),
- * as in the samples. Inputs are the posted-ledger snapshot for one
+ * as in the samples. Inputs are the posted totals per account for one
  * accounting unit (posted journal batches only; drafts/unposted excluded).
  * Classification uses AccountType only (Asset, Liability, Equity, Revenue,
  * Expense, Unknown), as elsewhere in reporting.
  *
  * The OU param is a cost-center filter (all centers, one center, or
- * unassigned-only); amounts are computed from lines carrying that center.
- * The Accounts scope dropdown (All / with / without transactions) further
- * filters the sub-type's base rows by period activity. G/L transaction-
- * source filtering is applied by the database snapshot query (posted
- * batches whose transaction_source is `gl`, `general_journal`, or
- * `general`) when G/L is selected — the default — before these lines reach
- * the builder; clearing G/L makes the snapshot include all posted sources.
+ * unassigned-only); the database applies it, the account filter and the G/L
+ * filter before adding up the lines. The Accounts scope dropdown (All / with /
+ * without transactions) further filters the sub-type's base rows by period
+ * activity. G/L — the default — keeps posted batches whose
+ * transaction_source is `gl`, `general_journal`, or `general`; clearing it
+ * includes all posted sources.
  * The Revalue option restates in-scope foreign lines' local equivalents at
  * user-entered rates and presents the signed gain/loss as an "Other Income"
  * section row when the caller supplies the revaluation (see
@@ -55,8 +55,8 @@ export const standardTrialBalanceSubtypeLabels: Record<StandardTrialBalanceSubty
 
 /** User-driven FX revaluation applied to the report (from fx-revaluation.ts). */
 export interface TrialBalanceRevaluation {
-  /** Restated local (base) amounts per foreign journal line. */
-  lineAdjustments: Record<string, { debit: string; credit: string }>
+  /** Restated less recorded local (base) amounts per account. */
+  changes: LedgerRevaluation['changes']
   /** Signed base gain/loss total (6-decimal string). */
   total: string
   /** The chart account holding unrealized FX gains/losses; null = not available. */
@@ -99,7 +99,7 @@ interface AccountFigures {
 }
 
 export function buildStandardTrialBalance(
-  snapshot: FinancialSnapshot,
+  snapshot: BalanceSnapshot,
   options: StandardTrialBalanceOptions,
 ): { report: EmbeddedReport; warnings: string[] } {
   const { subtype, startDate, endDate } = options
@@ -116,24 +116,17 @@ export function buildStandardTrialBalance(
 
   const accountType = (value: number) => (Number.isInteger(value) && value >= 0 && value <= 4 ? value : -1)
   const filters = options.ledgerFilters
-  // The snapshot query has already applied any G/L transaction-source
-  // filtering at the database level; the builder consumes its lines as-is.
-  const eligibleLines = snapshot.lines
-  const accounts = new Map(snapshot.accounts.map((a) => [a.id, { ...a, type: accountType(a.type) }]))
-  for (const line of eligibleLines)
-    if (!accounts.has(line.accountId))
-      accounts.set(line.accountId, {
-        id: line.accountId,
-        number: '[historical]',
-        name: line.accountName || 'Unavailable account',
-        type: accountType(line.type),
-      })
+  const accounts = new Map<string, ReportAccount>(snapshot.accounts.map((a) => [a.id, { ...a, type: accountType(a.type) }]))
+  const historical = snapshot.postedAccounts.filter((posted) => !accounts.has(posted.id))
+  for (const { id, name, type } of historical)
+    if (!accounts.has(id))
+      accounts.set(id, { id, number: '[historical]', name: name || 'Unavailable account', type: accountType(type) })
   const accountList = [...accounts.values()].sort(
     (a, b) => a.type - b.type || a.number.localeCompare(b.number, 'en', { numeric: true }) || a.id.localeCompare(b.id),
   )
 
   const accountFilter = options.accountId || ''
-  if (accountFilter && !accounts.has(accountFilter) && !eligibleLines.some((l) => l.accountId === accountFilter))
+  if (accountFilter && !accounts.has(accountFilter))
     throw Error('Selected account is no longer available. Reload the report options.')
 
   const figures = new Map<string, AccountFigures>()
@@ -147,34 +140,30 @@ export function buildStandardTrialBalance(
   }
   const centerFilter = options.costCenterId || ''
   const revalue = options.revalue?.fxAccount ? options.revalue : null
-  let matchedLines = 0
-  for (const line of eligibleLines) {
-    if (accountFilter && line.accountId !== accountFilter) continue
-    if (centerFilter && (centerFilter === 'unassigned' ? line.costCenterId : line.costCenterId !== centerFilter)) continue
-    matchedLines++
-    // Revaluation restates the in-scope foreign lines' local equivalents at
-    // the entered rates; recorded base amounts are the fallback.
-    const adjustment = revalue?.lineAdjustments[line.id]
-    const dr = adjustment ? micros(adjustment.debit) : micros(line.debit)
-    const cr = adjustment ? micros(adjustment.credit) : micros(line.credit)
-    const row = bucket(line.accountId)
-    if (line.date < startDate) row.beginning += dr - cr
-    else if (line.date <= endDate) {
-      row.debit += dr
-      row.credit += cr
+  for (const posted of snapshot.balances) {
+    const row = bucket(posted.accountId)
+    if (posted.date < startDate) row.beginning += micros(posted.debit) - micros(posted.credit)
+    else if (posted.date <= endDate) {
+      row.debit += micros(posted.debit)
+      row.credit += micros(posted.credit)
       row.hasTransactions = true
     }
-    if (line.date <= endDate) row.ending += dr - cr
+  }
+  // Foreign lines of the period at the entered rates instead of the recorded ones.
+  for (const change of revalue?.changes ?? []) {
+    const row = bucket(change.accountId)
+    row.debit += micros(change.debit)
+    row.credit += micros(change.credit)
   }
   for (const row of figures.values()) row.ending = row.beginning + row.debit - row.credit
 
   const warnings: string[] = []
-  if (!matchedLines)
+  if (!snapshot.balances.length)
     warnings.push('No posted ledger lines match this scope. Draft, approved-only, voided and unposted entries are excluded.')
   if (!snapshot.companyName) warnings.push('Company profile is not configured.')
-  if (eligibleLines.some((line) => accounts.get(line.accountId)?.type !== line.type))
+  if (snapshot.postedAccounts.some((posted) => accounts.get(posted.id)?.type !== posted.type))
     warnings.push('Historical account types differ from the current chart. Statements use the current chart classification; review reclassifications.')
-  if (eligibleLines.some((l) => !snapshot.accounts.some((a) => a.id === l.accountId)))
+  if (historical.length)
     warnings.push('Historical deleted/unavailable accounts are included using their posted line identity; review their AccountType in the Chart of Accounts.')
   if (centerFilter)
     warnings.push('Cost-center-filtered trial balance may not balance if only one side of a journal carries this cost center.')
@@ -216,7 +205,7 @@ export function buildStandardTrialBalance(
     : centerFilter === 'unassigned'
       ? 'Unassigned cost center'
       : options.costCenterName?.trim() ||
-        snapshot.lines.find((l) => l.costCenterId === centerFilter && l.costCenter)?.costCenter ||
+        snapshot.costCenters.find((center) => center.id === centerFilter)?.name ||
         'Unavailable cost center'
   const scopeLabel =
     scope === 'with-transactions'

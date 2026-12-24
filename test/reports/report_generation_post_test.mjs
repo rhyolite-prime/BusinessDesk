@@ -70,6 +70,17 @@ check(tbPayload.params.startDate === '2026-10-01' && tbPayload.params.endDate ==
 check(tbPayload.params.accountScope === 'with-transactions' && tbPayload.params.revalue === true, 'trial balance scope/flags in body')
 check(tbPayload.params.costCenterId === center && tbPayload.params.accountId === account, 'trial balance OU/account in body')
 
+// Revalue sends the rates entered in the modal, and only with Revalue.
+const revalued = (tbRevalue) => buildReportGenerationRequest({
+  accountingUnitId: unit, selection: { typeId: 'trial-balance', optionId: 'trial-balance', subtype: 'I' },
+  params: { ...params, tbRevalue }, revalueRates: { USD: '11.2500' },
+})
+check(!('rates' in revalued(false).params), 'no rates without Revalue')
+check(validateReportGenerationRequest(revalued(true)).params.rates.USD === '11.2500', 'entered rates validate')
+check(Object.keys(validateReportGenerationRequest(tbPayload).params.rates).length === 0, 'Revalue without rates asks for the current ones')
+for (const rates of [{ USD: '0' }, { USD: '-1' }, { USD: '1e3' }, { USD: 11 }, { USD: '1.00000000001' }, { DOLLAR: '11' }, { '': '11' }, ['11'], 'USD'])
+  assert.throws(() => validateReportGenerationRequest({ ...tbPayload, params: { ...tbPayload.params, rates } }), /xchange rate/), checks++
+
 // Validation accepts the built payloads and normalizes defaults.
 const chart = validateReportGenerationRequest(chartPayload)
 check(chart.reportOption.id === 'chart-of-accounts' && Object.keys(chart.params).length === 0, 'chart request validates')
@@ -164,9 +175,9 @@ check(fs.readFileSync('frontend/server/api/ledger/reports/generate.post.ts', 'ut
 check(page.includes("data.kind === 'prior-period-trial-balance'") && page.includes('buildPriorPeriodTrialBalance'), 'page builds prior period trial balance')
 const server = fs.readFileSync('frontend/server/utils/report-generation-api.ts', 'utf8')
 check(server.includes("reportOption.id === 'prior-period'") && server.includes('kind: \'prior-period-trial-balance\''), 'server implements prior period trial balance')
-check(server.includes('accountingPeriodForReport') && server.includes('financialSnapshot(event, accountingUnitId, period.endDate, true)'), 'server resolves selected period and loads snapshot through its end date')
-check(server.includes('financialSnapshot(event, accountingUnitId, through, params.gl ?? true)'), 'standard trial balance sends validated G/L flag to snapshot service')
-check(server.includes('query: { accountingUnitId, through, gl: glOnly }'), 'snapshot request carries G/L flag to database service')
+check(server.includes('accountingPeriodForReport') && server.includes('through: period.endDate'), 'server resolves selected period and loads balances through its end date')
+check(server.includes('/api/v1/ledger/financial-reports/balances') && !server.includes('/financial-reports`'), 'server loads posted totals, never the ledger lines')
+check(!page.includes('snapshot.lines'), 'page never reads ledger lines')
 const reportService = fs.readFileSync('domain_services/reports/FinancialReportService.cc', 'utf8')
 check(reportService.includes("lower(btrim(b.transaction_source)) IN ('gl','general_journal','general')"), 'database snapshot query applies G/L source filter')
 check(reportService.includes('round(l.base_debit_amount,6)::text') && reportService.includes('round(l.base_credit_amount,6)::text') && reportService.includes('round(l.debit_amount,6)::text') && reportService.includes('round(l.credit_amount,6)::text'), 'database snapshot rounds ledger amounts to six places')
