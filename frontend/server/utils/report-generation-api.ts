@@ -1,4 +1,6 @@
 import { createError, readBody, setHeader, type H3Event } from 'h3'
+import { monthEnd, type BalanceSheetChart } from '../../app/features/reports/balance-sheet'
+import type { BalanceSnapshot } from '../../app/features/reports/financial-reports'
 import {
   validateReportGenerationRequest,
   type ReportGenerationResponse,
@@ -27,19 +29,59 @@ async function allSetupPages(event: H3Event, resource: 'accounts' | 'account-con
   throw createError({ statusCode: 400, statusMessage: 'This chart exceeds 100,000 records. Contact your administrator.' })
 }
 
-async function financialSnapshot(event: H3Event, accountingUnitId: string, through: string, glOnly = true) {
+/** Chart headings and Default GL earnings mappings for the balance sheets. */
+async function balanceSheetChart(event: H3Event, accountingUnitId: string): Promise<BalanceSheetChart> {
+  const [controls, heads, defaults] = await Promise.all([
+    allSetupPages(event, 'account-controls', accountingUnitId),
+    allSetupPages(event, 'account-heads', accountingUnitId),
+    // Not required: without it, earnings print as an unnumbered line and the
+    // report says why. The totals are the same either way.
+    ledgerSetupRequest(event, 'default-gl-numbers', 'GET', { accountingUnitId }).catch(() => null),
+  ])
+  const mapping = defaults?.data?.[0]
+  return {
+    controls: controls.map(({ id, accountHeaderName, accountGroupId, parentAccountHeaderId }) => ({ id, accountHeaderName, accountGroupId, parentAccountHeaderId })),
+    heads: heads.map(({ id, name, parentId }) => ({ id, name, parentId })),
+    currentEarningsAccountId: String(mapping?.currentEarningsAccountId || ''),
+    retainedEarningsAccountId: String(mapping?.retainedEarningsAccountId || ''),
+    earningsMappingsUnavailable: !defaults,
+  }
+}
+
+interface BalanceQuery {
+  /** First day of the period; earlier postings are totalled separately. */
+  from?: string
+  /** Last posting date included. */
+  through: string
+  accountId?: string
+  costCenterId?: string
+  /** Posted G/L transaction sources only (the default). */
+  gl?: boolean
+  /** Also restate foreign-currency lines of the period at `rates`. */
+  revalue?: boolean
+  rates?: Record<string, string>
+}
+
+/** Posted totals per account: the database filters and adds up the ledger lines. */
+async function postedBalances(event: H3Event, accountingUnitId: string, query: BalanceQuery): Promise<BalanceSnapshot> {
   const { accessToken } = await requireBusinessDeskSession(event)
   const config = useRuntimeConfig(event)
   const base = String(config.ledgerApiBaseUrl || config.authApiBaseUrl || '').replace(/\/$/, '')
   if (!base) throw createError({ statusCode: 503, statusMessage: 'Financial reporting API is not configured.' })
   try {
-    const result = await $fetch<{ success: boolean; result: any; error?: { code: string; message: string } }>(
-      `${base}/api/v1/ledger/financial-reports`,
+    const result = await $fetch<{ success: boolean; result: BalanceSnapshot; error?: { code: string; message: string } }>(
+      `${base}/api/v1/ledger/financial-reports/balances`,
       {
         method: 'GET',
-        // G/L transaction-source filtering happens in the database snapshot
-        // query (transaction_source gl/general_journal/general), not here.
-        query: { accountingUnitId, through, gl: glOnly },
+        query: {
+          accountingUnitId,
+          from: query.from,
+          through: query.through,
+          accountId: query.accountId || undefined,
+          costCenterId: query.costCenterId || undefined,
+          gl: query.gl ?? true,
+          ...(query.revalue ? { revalue: true, rates: JSON.stringify(query.rates ?? {}) } : {}),
+        },
         headers: { authorization: `Bearer ${accessToken}` },
         retry: 0,
         timeout: 60000,
@@ -50,17 +92,15 @@ async function financialSnapshot(event: H3Event, accountingUnitId: string, throu
     return result.result
   } catch (e: any) {
     const status = e?.response?.status || e?.statusCode
-    const detail = e?.response?._data?.error?.message
-    const safe = typeof detail === 'string' && detail.startsWith('Report exceeds 50,000 posted lines') ? detail : undefined
     const messages: Record<number, string> = {
-      400: 'Check the dates and report size limit.',
+      400: 'Check the report dates and filters.',
       401: 'Sign in again.',
       403: 'Tenant access required.',
       404: 'Active unit or base currency not found.',
     }
     throw createError({
       statusCode: messages[status] ? status : 503,
-      statusMessage: safe || messages[status] || 'Financial report service unavailable. Verify ledger prerequisites.',
+      statusMessage: messages[status] || 'Financial report service unavailable. Verify ledger prerequisites.',
     })
   }
 }
@@ -77,6 +117,12 @@ function isValidReportDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const parsed = new Date(`${value}T00:00:00Z`)
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
+function dayAfter(date: string): string {
+  const next = new Date(`${date}T00:00:00Z`)
+  next.setUTCDate(next.getUTCDate() + 1)
+  return next.toISOString().slice(0, 10)
 }
 
 /**
@@ -211,9 +257,9 @@ export async function reportGenerationRequest(event: H3Event): Promise<ReportGen
   }
 
   if (reportType.id === 'trial-balance' && reportOption.id === 'trial-balance') {
-    const through = params.endDate!
+    const { startDate, endDate, accountId, costCenterId, gl, revalue, rates } = params
     const [snapshot, unit] = await Promise.all([
-      financialSnapshot(event, accountingUnitId, through, params.gl ?? true),
+      postedBalances(event, accountingUnitId, { from: startDate, through: endDate!, accountId, costCenterId, gl, revalue, rates }),
       ledgerSetupRequest(event, `accounting-units/${accountingUnitId}`, 'GET', undefined, undefined, 'accounting-units')
         .catch(() => null),
     ])
@@ -229,7 +275,12 @@ export async function reportGenerationRequest(event: H3Event): Promise<ReportGen
     const period = await accountingPeriodForReport(event, accountingUnitId, params.selectedPeriodId!)
     const [snapshot, unit] = await Promise.all([
       // Prior Period has no G/L checkbox: reports default to G/L transactions.
-      financialSnapshot(event, accountingUnitId, period.endDate, true),
+      postedBalances(event, accountingUnitId, {
+        from: period.beginDate,
+        through: period.endDate,
+        accountId: params.accountId,
+        costCenterId: params.costCenterId,
+      }),
       ledgerSetupRequest(event, `accounting-units/${accountingUnitId}`, 'GET', undefined, undefined, 'accounting-units')
         .catch(() => null),
     ])
@@ -240,6 +291,27 @@ export async function reportGenerationRequest(event: H3Event): Promise<ReportGen
       unitTimeZone: String(unit?.timeZone || 'UTC'),
       period,
     }
+  }
+
+  if (reportType.id === 'balance-sheet') {
+    const period = reportOption.id === 'prior-period'
+      ? await accountingPeriodForReport(event, accountingUnitId, params.selectedPeriodId!)
+      : null
+    // Comparative: the later month starts the day after the earlier month ends.
+    const months = params.firstMonth && params.secondMonth ? [params.firstMonth, params.secondMonth].sort() : null
+    const from = months ? dayAfter(monthEnd(months[0]!)) : undefined
+    const through = period?.endDate ?? params.endDate ?? monthEnd(months![1]!)
+    const [snapshot, chart, unit] = await Promise.all([
+      // Only the standard report has a G/L checkbox; the others use the same
+      // G/L default as the trial balance, so the two reports agree.
+      postedBalances(event, accountingUnitId, { from, through, costCenterId: params.costCenterId, gl: params.gl }),
+      balanceSheetChart(event, accountingUnitId),
+      ledgerSetupRequest(event, `accounting-units/${accountingUnitId}`, 'GET', undefined, undefined, 'accounting-units')
+        .catch(() => null),
+    ])
+    const data = { implemented: true as const, snapshot, chart, unitTimeZone: String(unit?.timeZone || 'UTC') }
+    if (period) return { ...data, kind: 'prior-period-balance-sheet', period }
+    return { ...data, kind: reportOption.id === 'balance-sheet' ? 'standard-balance-sheet' : 'comparative-balance-sheet' }
   }
 
   return {

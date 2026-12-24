@@ -1,4 +1,4 @@
-import type { FinancialSnapshot } from './financial-reports'
+import type { BalanceSnapshot } from './financial-reports'
 import { formatReportDate } from './report-timestamp'
 import { buildStandardTrialBalance } from './standard-trial-balance'
 
@@ -13,8 +13,8 @@ import { buildStandardTrialBalance } from './standard-trial-balance'
  * The selected period bounds the optional "without transactions" scope:
  * when enabled, only accounts with a non-zero closing balance and no posted
  * transactions dated inside the selected period are included. Amounts come
- * from the posted-ledger snapshot (through the period end); the snapshot
- * query defaults to G/L transactions only at the database level
+ * from the posted totals through the period end; the database query
+ * defaults to G/L transactions only
  * (transaction_source `gl`, `general_journal`, or `general`).
  */
 export interface PriorPeriodTrialBalanceOptions {
@@ -29,7 +29,7 @@ export interface PriorPeriodTrialBalanceOptions {
 }
 
 export function buildPriorPeriodTrialBalance(
-  snapshot: FinancialSnapshot,
+  snapshot: BalanceSnapshot,
   options: PriorPeriodTrialBalanceOptions,
 ): { report: ReturnType<typeof buildStandardTrialBalance>['report']; warnings: string[] } {
   const periodState = 'Closed Period'

@@ -161,11 +161,9 @@ const groups = computed(() => isLedgerWorkspace.value ? ledgerGroups : (props.na
 const ledgerSetupLinks: NavigationLink[] = [
   { label: 'Accounting units', icon: 'building-office', comingSoon: true },
   { label: 'Preferences', icon: 'cog-6-tooth', to: '/preferences' },
-  { label: 'Account & subscription', icon: 'building-office', to: '/account' },
 ]
 const moduleSetupLinks: NavigationLink[] = [
   { label: 'Preferences', icon: 'cog-6-tooth', to: '/preferences' },
-  { label: 'Account & subscription', icon: 'building-office', to: '/account' },
   { label: 'User access', icon: 'user-group', comingSoon: true },
   { label: 'Data connections', icon: 'arrow-path', comingSoon: true },
 ]

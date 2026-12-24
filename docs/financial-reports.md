@@ -41,27 +41,44 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 | Report Type | Report Options (sub-types) |
 |---|---|
 | Chart of Accounts | Chart of Accounts (no sub-types, no parameters) |
-| Trial Balance | Standard Trial Balance (Closing Balances Only · Activity Detail — Accounts with Transactions · Full Account Listing — All Accounts) · Prior Period (none) · Fx Revaluations (I, II) |
-| Balance Sheet | Balance Sheet (I, II, III) · Prior Period (I, II) · Comparative Balance Sheet (to be confirmed) |
+| Trial Balance | Standard Trial Balance (Closing Balances Only · Activity Detail — Accounts with Transactions · Full Account Listing — All Accounts) · Prior Period (none) |
+| Balance Sheet | Standard Balance Sheet (Account Detail — With Subtotals · Summary — Main Headings Only · Expanded Summary — All Headings) · Prior Period (Account Detail — With Subtotals · Summary — Main Headings Only) · Comparative Balance Sheet (none) |
 
 Params are per report option (OU — the cost-center searchable dropdown, as
 on the journal entry form — account number, plus dates/accounting period
 and include checkboxes as specified for the option). The accounting unit
 itself comes from the shared ledger unit selection.
 All reports are accounting-unit aware: every fetch (accounts, cost
-centers, accounting periods, posted snapshot) follows the globally
+centers, accounting periods, posted totals) follows the globally
 selected accounting unit from the shared ledger selection, and the
 backend re-validates tenant + active unit server-side. Report amounts
 are based solely on posted ledger transactions — never drafts,
 approved-only, voided or unposted entries. The G/L include checkbox
-(Standard Trial Balance and Fx Revaluations) defaults to true. That flag
-is sent to the financial-report snapshot service, which applies the
-filter in PostgreSQL (`lower(btrim(transaction_source)) IN ('gl',
-'general_journal', 'general')`) before returning lines; the report
-builders do not filter by source. Prior Period Trial Balance has no G/L
-checkbox and uses the same database-level G/L-only default. Clearing
-G/L on Standard Trial Balance sends `gl=false` and includes all posted
-transaction sources.
+(Standard Trial Balance and Standard Balance Sheet) defaults to true and
+limits the report to posted G/L sources (`lower(btrim(transaction_source))
+IN ('gl', 'general_journal', 'general')`); clearing it includes all posted
+transaction sources. Reports without the checkbox use the same G/L-only
+default.
+
+### Where the work happens
+
+PostgreSQL filters and adds up the ledger; the browser never receives
+ledger lines for the trial balances and balance sheets.
+`GET /api/v1/ledger/financial-reports/balances`
+(`FinancialReportService::balances`) runs one statement and returns:
+
+| Field | Content |
+|---|---|
+| `accounts` | Live chart accounts with their type, control and group. |
+| `balances` | Posted base debit and credit per account and account type, for the selected unit, dates, G/L flag, account and OU. Split at `from` and at the fiscal year starts, so the report can tell opening, period, current-year and earlier-year amounts apart. |
+| `postedAccounts` | Accounts posted to that are missing from the chart or now have another type, whatever the account and OU filters. |
+| `costCenters` | Cost centers found on posted lines, for the picker and titles. |
+| `revaluation` | With `revalue=true`: the foreign currencies in scope and the change per account. |
+
+Parameters: `accountingUnitId`, `through`, and optionally `from`, `accountId`,
+`costCenterId` (an ID or `unassigned`), `gl`, `revalue` and `rates` (JSON
+object of new rates by currency code). The browser arranges these totals under
+the account headings and creates the preview and exports.
 
 The sidebar links to All Reports, not individual report pages. Old
 financial/chart URLs redirect here.
@@ -77,18 +94,15 @@ financial/chart URLs redirect here.
 > **Prior Period Trial Balance** from `report-templates/prior-period.pdf`
 > (see `frontend/app/features/reports/prior-period-trial-balance.ts`). For
 > Prior Period, the server resolves the selected accounting period by ID and
-> loads the posted snapshot through that period's end date; the report shows
+> loads the posted totals through that period's end date; the report shows
 > closing Debit/Credit balances as of the period ending, with the heading
 > always marked "(Closed Period)". The "Accounts without
 > transactions" option further limits it to accounts with a non-zero closing
-> balance and no posted transactions dated inside the selected period. Other report
-> options remain UI-only pending their functionality details, except the
-> Standard Trial Balance **Revalue** option, which is implemented and
-> documented below. Balance
-> Sheet-type params and Comparative Balance Sheet sub-types are provisional
-> pending specification. The AccountType engine and variants documented
-> below are retained in code pending that step; they are not currently
-> selectable on the page.
+> balance and no posted transactions dated inside the selected period. The
+> Standard Trial Balance **Revalue** option and the **Balance Sheet** reports
+> are implemented and documented below. The AccountType engine and variants
+> documented below are retained in code; they are not currently selectable on
+> the page.
 
 Financial Report Mappings has been removed from the workflow and navigation.
 Its old page redirects to All Reports. Its old Nuxt PUT endpoint requires the
@@ -146,20 +160,67 @@ percentage column or included in income totals. Statements warn that their total
 may be incomplete. Unknown balances are never plugged into equity, revenue or
 expense. Correct the AccountType in the Chart of Accounts when its purpose is known.
 
+### Balance sheets
+
+Built to the samples in `report-templates/`; see
+`frontend/app/features/reports/balance-sheet.ts`.
+
+Sub-types keep the stable values I, II and III in requests and file names.
+
+| Report | Sub-type | Sample | Params |
+|---|---|---|---|
+| Standard I | Account Detail — With Subtotals | `balance-sheet-detail.pdf` | End date, OU, G/L · A/R · AP |
+| Standard II | Summary — Main Headings Only | `balance-sheet-summary-type-i.pdf` | End date, OU, G/L · A/R · AP |
+| Standard III | Expanded Summary — All Headings | `balance-sheet-summary-type-ii.pdf` | End date, OU, G/L · A/R · AP |
+| Prior Period I | Account Detail — With Subtotals | `balance-sheet-prior-period.pdf` | Accounting period, OU |
+| Prior Period II | Summary — Main Headings Only | `balance-sheet-prior-period-summary.pdf` | Accounting period, OU |
+| Comparative | — | `balance-comparative-balance.pdf` | 1st month, 2nd month, OU, Accounts |
+
+- Balances are cumulative through the end date, period end or month end.
+  Assets are debit-positive; liabilities and equity are credit-positive.
+- Headings follow account heads, then account controls. A root head named after
+  the type is kept ("Asset / Assets / Current Assets"), as in the samples.
+  Prior Period I and Comparative stop at two heading levels.
+- Unclosed revenue less expense is added to equity: the current fiscal year on
+  the Current Earnings account and earlier years on Retained Earnings, both
+  mapped in **Default GL Numbers**. An unmapped one prints without an account
+  number under "Earnings", with a warning. The mapping never changes the totals.
+  The fiscal year starts in the Company Profile's first month.
+- G/L (default on) filters by transaction source in the database, as on the
+  trial balance. A/R and AP do not change amounts yet and add a warning: posted
+  batches carry no A/R or A/P source. Prior Period and Comparative have no
+  checkboxes and use the G/L default.
+- Comparative "Accounts": **All** lists every asset, liability and equity
+  account; **with transactions** keeps those posted to by the later month end,
+  so totals stay complete; **without transactions** lists the rest.
+- Unknown accounts are listed after the totals. A difference between assets and
+  liabilities plus equity is never plugged.
+- Warnings, including that difference, appear on the page above the report.
+  They are not part of the report, so prints and exports do not carry them.
+
+The samples contain errors that are deliberately not reproduced: Prior Period
+II prints the loss as positive equity (1,244.00 instead of 1,224.00),
+Comparative leaves out accounts with no balance in the first month, and
+Standard III repeats amounts on unlabelled rows.
+
 ### Standard Trial Balance revalue
 
 The Standard Trial Balance form's **Revalue** checkbox runs an FX revaluation
 over the report period. Checking it opens a small modal listing the distinct
 foreign currencies found on multi-currency journal lines inside the report
-scope as `Currency | Current Rate | New Rate`. Each current rate is the
+scope as `Currency | Current Rate | New Rate`. Lines without an amount are
+ignored. Each current rate is the
 latest in-scope line's rate for that currency and each new rate defaults to
 it, so an untouched Run restates consistently and cannot break the report.
 Reports stay in company-local currency; only the entered rates change.
 
-Run recomputes every in-scope foreign line's local equivalent at its
-currency's new rate (the normalized local leg of each double-entry pair is
-untouched), accumulates the per-account and running total of unrealized
-gains/losses in exact BigInt arithmetic, and renders the restated report:
+Run requests the report again with the entered rates. PostgreSQL recomputes
+every in-scope foreign line's local equivalent at its currency's new rate,
+rounded to six places line by line as posting does (the normalized local leg
+of each double-entry pair is untouched), and returns the change per account.
+Lines posted between opening the modal and Run are therefore included. The
+page adds up the unrealized gains/losses in exact BigInt arithmetic and
+renders the restated report:
 
 - The signed total appears as an FX gain/loss row under a new **Other Income**
   section (credited for a gain, debited for a loss), so the grand totals stay
@@ -180,8 +241,8 @@ gains/losses in exact BigInt arithmetic, and renders the restated report:
   unchecking Revalue, tears the flow down.
 - A checked Revalue without a provisioned account keeps the
   "not applied yet" warning (also emitted when A/R or AP is checked —
-  neither changes amounts yet; G/L is applied by the database snapshot
-  query instead). Applied runs add no report note; the
+  neither changes amounts yet; G/L is applied by the database query
+  instead). Applied runs add no report note; the
   subtitle's `· Revalued` marker identifies them.
 
 ## Accounting and display rules
@@ -190,8 +251,8 @@ gains/losses in exact BigInt arithmetic, and renders the restated report:
   voided/unposted entries and archived batches/lines are excluded.
 - Financial dates use transaction-date basis. As-of reports include all posted
   history through the selected date. Income excludes opening-balance entries.
-- Snapshot monetary amounts are rounded to six places by the snapshot query and
-  calculated with exact BigInt arithmetic, not Number. Any longer decimal
+- Amounts are added up in PostgreSQL as exact numerics with six places, and
+  calculated in the browser with exact BigInt arithmetic, not Number. Any longer decimal
   representation supplied to a report builder is rounded half-up to the nearest
   micro. Company Profile controls display precision only (0–6, default 2).
 - Revenue is credit-minus-debit; expenses are debit-minus-credit. Net income is
@@ -235,8 +296,10 @@ prerequisites still apply. No new migration is required for AccountType-only
 reporting. Historical migration 027 remains in upgrade history; it is not a report
 configuration prerequisite. This change does not modify the application database.
 
-- More than **50,000** historical posted lines through the date is rejected,
-  including when a narrow recent From would otherwise hide earlier history.
+- Trial balances and balance sheets have no limit on the number of posted lines.
+  The size of the response depends on the number of accounts, not on the ledger.
+- The older line snapshot, `GET /api/v1/ledger/financial-reports`, still rejects
+  more than **50,000** posted lines through the date. The page no longer uses it.
 - Monthly/cross-tab reports support at most **12** dimensions; excess is rejected,
   not silently omitted.
 - Setup listings/picker loading has explicit pagination/capacity guards.
@@ -250,6 +313,8 @@ npm --prefix frontend run build
 node test/reports/financial_reports_test.mjs
 node test/reports/report_timestamp_test.mjs
 node test/reports/standard_trial_balance_test.mjs
+node test/reports/prior_period_trial_balance_test.mjs
+node test/reports/balance_sheet_test.mjs
 node test/reports/fx_revaluation_test.mjs
 node test/reports/export_test.mjs
 node test/ledger/chart_of_accounts_report_test.mjs
@@ -267,5 +332,7 @@ external temporary Playwright/Chromium dependencies, documented in the script.
 using a Drogon transport seam. Supply REPORT_TEST_DATABASE_URL,
 JSONCPP_SOURCE_DIR and LIBPQ_LIB_DIR (plus the library loader path if needed).
 It verifies tenant isolation, posted-only data, exact decimals, budgets, Unknown
-types and successful reads with mapping tables absent. Never target production.
+types and successful reads with mapping tables absent. For the posted totals it
+also covers the date splits, account, OU and G/L filters, removed and retyped
+accounts, and revaluation rates and rounding. Never target production.
 Native export test artifacts are written outside Git to `/tmp`.

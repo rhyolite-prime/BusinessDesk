@@ -55,8 +55,9 @@ const tbPayload = buildReportGenerationRequest({
   params,
 })
 check(tbPayload.reportSubtype === 'II', 'trial balance subtype in body')
-check(params.tbGl === true && params.fxGl === true, 'G/L checkboxes default to true')
+check(params.tbGl === true, 'G/L checkbox defaults to true')
 check(tbPayload.params.gl === true, 'trial balance G/L param defaults to true')
+check(!findReportType('trial-balance').options.some((o) => o.id === 'fx-revaluations'), 'fx-revaluations option removed from trial-balance')
 const standardOption = findReportOption(findReportType('trial-balance'), 'trial-balance')
 check(standardOption.subtypes.map((s) => s.value).join('|') === 'I|II|III', 'standard subtype stable values retained')
 check(
@@ -68,6 +69,17 @@ check(reportSubtypeLabel(standardOption, 'II') === 'Activity Detail — Accounts
 check(tbPayload.params.startDate === '2026-10-01' && tbPayload.params.endDate === '2026-10-15', 'trial balance dates in body')
 check(tbPayload.params.accountScope === 'with-transactions' && tbPayload.params.revalue === true, 'trial balance scope/flags in body')
 check(tbPayload.params.costCenterId === center && tbPayload.params.accountId === account, 'trial balance OU/account in body')
+
+// Revalue sends the rates entered in the modal, and only with Revalue.
+const revalued = (tbRevalue) => buildReportGenerationRequest({
+  accountingUnitId: unit, selection: { typeId: 'trial-balance', optionId: 'trial-balance', subtype: 'I' },
+  params: { ...params, tbRevalue }, revalueRates: { USD: '11.2500' },
+})
+check(!('rates' in revalued(false).params), 'no rates without Revalue')
+check(validateReportGenerationRequest(revalued(true)).params.rates.USD === '11.2500', 'entered rates validate')
+check(Object.keys(validateReportGenerationRequest(tbPayload).params.rates).length === 0, 'Revalue without rates asks for the current ones')
+for (const rates of [{ USD: '0' }, { USD: '-1' }, { USD: '1e3' }, { USD: 11 }, { USD: '1.00000000001' }, { DOLLAR: '11' }, { '': '11' }, ['11'], 'USD'])
+  assert.throws(() => validateReportGenerationRequest({ ...tbPayload, params: { ...tbPayload.params, rates } }), /xchange rate/), checks++
 
 // Validation accepts the built payloads and normalizes defaults.
 const chart = validateReportGenerationRequest(chartPayload)
@@ -83,7 +95,33 @@ const prior = validateReportGenerationRequest(buildReportGenerationRequest({
   selection: { typeId: 'balance-sheet', optionId: 'prior-period', subtype: 'I' },
   params: { ...params, selectedPeriodId: period },
 }))
-check(prior.params.selectedPeriodId === period && prior.params.withoutTransactions === false, 'balance-sheet prior period validates')
+check(JSON.stringify(prior.params) === JSON.stringify({ costCenterId: center, selectedPeriodId: period }), 'balance-sheet prior period takes a period and OU only')
+
+// Balance sheets: params per option, exactly as specified.
+const sheetType = findReportType('balance-sheet')
+check(sheetType.options.map((o) => o.label).join('|') === 'Standard Balance Sheet|Prior Period|Comparative Balance Sheet', 'balance sheet option names')
+check(sheetType.options.map((o) => o.subtypes.map((s) => s.value).join(',')).join('|') === 'I,II,III|I,II|', 'balance sheet sub-type stable values retained')
+const sheetLabels = ['Account Detail — With Subtotals', 'Summary — Main Headings Only', 'Expanded Summary — All Headings']
+check(sheetType.options.map((o) => o.subtypes.map((s) => s.label).join(',')).join('|') === `${sheetLabels.join(',')}|${sheetLabels.slice(0, 2).join(',')}|`, 'balance sheet sub-type descriptive labels')
+const sheetPayload = (optionId, subtype, extra = {}) => buildReportGenerationRequest({
+  accountingUnitId: unit,
+  selection: { typeId: 'balance-sheet', optionId, subtype },
+  params: { ...params, selectedPeriodId: period, ...extra },
+})
+for (const subtype of ['I', 'II', 'III']) {
+  const payload = sheetPayload('balance-sheet', subtype)
+  check(JSON.stringify(payload.params) === JSON.stringify({ endDate: '2026-10-15', costCenterId: center, gl: true, ar: false, ap: false }), `standard balance sheet ${subtype} params`)
+  check(validateReportGenerationRequest(payload).reportSubtype === subtype, `standard balance sheet ${subtype} validates`)
+}
+check(validateReportGenerationRequest(sheetPayload('balance-sheet', 'I', { bsGl: false, bsAr: true })).params.gl === false, 'standard balance sheet G/L box can be cleared')
+const months = sheetPayload('comparative-balance-sheet', '')
+check(JSON.stringify(months.params) === JSON.stringify({ firstMonth: '2025-10', secondMonth: '2026-10', costCenterId: center, accountScope: 'all' }), 'comparative params default to the same month last year')
+check(validateReportGenerationRequest(sheetPayload('comparative-balance-sheet', '', { bsAccountScope: 'with-transactions' })).params.accountScope === 'with-transactions', 'comparative validates')
+throws(() => validateReportGenerationRequest({ ...months, params: { ...months.params, secondMonth: '2026-13' } }), 'invalid month rejected')
+throws(() => validateReportGenerationRequest({ ...months, params: { ...months.params, secondMonth: '2025-10' } }), 'same month twice rejected')
+throws(() => validateReportGenerationRequest({ ...months, params: { ...months.params, accountScope: 'some' } }), 'invalid comparative scope rejected')
+throws(() => validateReportGenerationRequest({ ...sheetPayload('balance-sheet', 'I'), params: { endDate: '2026-10-15', accountId: account } }), 'balance sheet has no account param')
+throws(() => validateReportGenerationRequest({ ...sheetPayload('prior-period', 'I'), reportSubtype: 'III' }), 'prior period has no sub-type III')
 const tbPriorPayload = buildReportGenerationRequest({
   accountingUnitId: unit,
   selection: { typeId: 'trial-balance', optionId: 'prior-period', subtype: '' },
@@ -111,6 +149,13 @@ throws(() => validateReportGenerationRequest({
   reportSubtype: '',
   params: { accountId: '', costCenterId: '' },
 }), 'prior period without selected period rejected')
+throws(() => validateReportGenerationRequest({
+  accountingUnitId: unit,
+  reportTypeId: 'trial-balance',
+  reportOptionId: 'fx-revaluations',
+  reportSubtype: 'I',
+  params: { startDate: '2026-10-01', endDate: '2026-10-15' },
+}), 'removed fx-revaluations report option rejected')
 
 // Page contract: POST generation, memory-only selection, FAB + modal.
 const page = fs.readFileSync('frontend/app/pages/ledger/reports/index.vue', 'utf8')
@@ -130,9 +175,9 @@ check(fs.readFileSync('frontend/server/api/ledger/reports/generate.post.ts', 'ut
 check(page.includes("data.kind === 'prior-period-trial-balance'") && page.includes('buildPriorPeriodTrialBalance'), 'page builds prior period trial balance')
 const server = fs.readFileSync('frontend/server/utils/report-generation-api.ts', 'utf8')
 check(server.includes("reportOption.id === 'prior-period'") && server.includes('kind: \'prior-period-trial-balance\''), 'server implements prior period trial balance')
-check(server.includes('accountingPeriodForReport') && server.includes('financialSnapshot(event, accountingUnitId, period.endDate, true)'), 'server resolves selected period and loads snapshot through its end date')
-check(server.includes('financialSnapshot(event, accountingUnitId, through, params.gl ?? true)'), 'standard trial balance sends validated G/L flag to snapshot service')
-check(server.includes('query: { accountingUnitId, through, gl: glOnly }'), 'snapshot request carries G/L flag to database service')
+check(server.includes('accountingPeriodForReport') && server.includes('through: period.endDate'), 'server resolves selected period and loads balances through its end date')
+check(server.includes('/api/v1/ledger/financial-reports/balances') && !server.includes('/financial-reports`'), 'server loads posted totals, never the ledger lines')
+check(!page.includes('snapshot.lines'), 'page never reads ledger lines')
 const reportService = fs.readFileSync('domain_services/reports/FinancialReportService.cc', 'utf8')
 check(reportService.includes("lower(btrim(b.transaction_source)) IN ('gl','general_journal','general')"), 'database snapshot query applies G/L source filter')
 check(reportService.includes('round(l.base_debit_amount,6)::text') && reportService.includes('round(l.base_credit_amount,6)::text') && reportService.includes('round(l.debit_amount,6)::text') && reportService.includes('round(l.credit_amount,6)::text'), 'database snapshot rounds ledger amounts to six places')

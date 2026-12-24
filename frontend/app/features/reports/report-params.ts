@@ -1,4 +1,5 @@
 export type TrialBalanceAccountScope = 'all' | 'without-transactions' | 'with-transactions'
+export type BalanceSheetAccountScope = TrialBalanceAccountScope
 
 /**
  * Every report parameter rendered by ReportParamsForm. The same flat state
@@ -18,10 +19,13 @@ export interface ReportParamsState {
   tbAr: boolean
   tbAp: boolean
   priorWithoutTransactions: boolean
-  fxGl: boolean
-  fxAr: boolean
-  fxAp: boolean
-  bsPriorWithoutTransactions: boolean
+  bsGl: boolean
+  bsAr: boolean
+  bsAp: boolean
+  /** Comparative Balance Sheet months, as YYYY-MM. */
+  bsFirstMonth: string
+  bsSecondMonth: string
+  bsAccountScope: BalanceSheetAccountScope
 }
 
 export function createReportParams(todayIso: string): ReportParamsState {
@@ -38,9 +42,12 @@ export function createReportParams(todayIso: string): ReportParamsState {
     tbAr: false,
     tbAp: false,
     priorWithoutTransactions: false,
-    fxGl: true,
-    fxAr: false,
-    fxAp: false,
-    bsPriorWithoutTransactions: false,
+    bsGl: true,
+    bsAr: false,
+    bsAp: false,
+    // Same month last year against this month.
+    bsFirstMonth: `${Number(todayIso.slice(0, 4)) - 1}${todayIso.slice(4, 7)}`,
+    bsSecondMonth: todayIso.slice(0, 7),
+    bsAccountScope: 'all',
   }
 }

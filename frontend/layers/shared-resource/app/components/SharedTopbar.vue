@@ -482,6 +482,9 @@ onBeforeUnmount(() => document.removeEventListener('click', handleDocumentClick)
                 <p class="truncate text-sm font-semibold text-ink">{{ currentName }}</p>
                 <p class="mt-0.5 truncate text-[11px] text-ink-faint">{{ user?.username }} · {{ user?.accountId }}</p>
               </div>
+              <NuxtLink to="/account" class="flex items-center gap-3 px-4 py-3 text-sm text-ink-soft transition hover:bg-primary-soft/60" @click="userMenuOpen = false">
+                <Building2 :size="16" class="text-ink-faint" /> Account &amp; subscription
+              </NuxtLink>
               <NuxtLink to="/modules" class="flex items-center gap-3 px-4 py-3 text-sm text-ink-soft transition hover:bg-primary-soft/60" @click="userMenuOpen = false">
                 <LayoutGrid :size="16" class="text-ink-faint" /> Switch workspace
               </NuxtLink>

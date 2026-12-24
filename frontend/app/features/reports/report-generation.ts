@@ -1,6 +1,7 @@
 import type { AccountDetail } from '../ledger/account-detail-types'
 import type { LedgerAccountControl } from '../ledger/setup-data'
-import type { FinancialSnapshot } from './financial-reports'
+import type { BalanceSheetChart } from './balance-sheet'
+import type { BalanceSnapshot } from './financial-reports'
 import type { ReportParamsState, TrialBalanceAccountScope } from './report-params'
 import {
   findReportOption,
@@ -19,7 +20,7 @@ export interface ReportGenerationRequest {
   reportTypeId: string
   reportOptionId: string
   reportSubtype: string
-  params: Record<string, string | boolean>
+  params: Record<string, string | boolean | Record<string, string>>
 }
 
 export interface ReportGenerationParams {
@@ -30,10 +31,14 @@ export interface ReportGenerationParams {
   selectedPeriodId?: string
   accountScope?: TrialBalanceAccountScope
   revalue?: boolean
+  /** New rate by currency code, with Revalue; other currencies keep their current rate. */
+  rates?: Record<string, string>
   gl?: boolean
   ar?: boolean
   ap?: boolean
   withoutTransactions?: boolean
+  firstMonth?: string
+  secondMonth?: string
 }
 
 export interface ValidatedReportGenerationRequest {
@@ -72,13 +77,28 @@ export type ReportGenerationResponse =
   | {
       implemented: true
       kind: 'standard-trial-balance'
-      snapshot: FinancialSnapshot
+      snapshot: BalanceSnapshot
       unitTimeZone: string
     }
   | {
       implemented: true
       kind: 'prior-period-trial-balance'
-      snapshot: FinancialSnapshot
+      snapshot: BalanceSnapshot
+      unitTimeZone: string
+      period: ReportGenerationPeriod
+    }
+  | {
+      implemented: true
+      kind: 'standard-balance-sheet' | 'comparative-balance-sheet'
+      snapshot: BalanceSnapshot
+      chart: BalanceSheetChart
+      unitTimeZone: string
+    }
+  | {
+      implemented: true
+      kind: 'prior-period-balance-sheet'
+      snapshot: BalanceSnapshot
+      chart: BalanceSheetChart
       unitTimeZone: string
       period: ReportGenerationPeriod
     }
@@ -93,11 +113,12 @@ export function buildReportGenerationRequest(input: {
   accountingUnitId: string
   selection: { typeId: string; optionId: string; subtype: string }
   params: ReportParamsState
+  revalueRates?: Record<string, string>
 }): ReportGenerationRequest {
   const { selection, params } = input
   const type = findReportType(selection.typeId)
   const option = type ? findReportOption(type, selection.optionId) : undefined
-  let requestParams: Record<string, string | boolean> = {}
+  let requestParams: ReportGenerationRequest['params'] = {}
   if (option) {
     const common = { accountId: params.accountId, costCenterId: params.costCenterId }
     switch (option.params) {
@@ -111,6 +132,7 @@ export function buildReportGenerationRequest(input: {
           ...common,
           accountScope: params.trialBalanceAccountScope,
           revalue: params.tbRevalue,
+          ...(params.tbRevalue ? { rates: input.revalueRates ?? {} } : {}),
           gl: params.tbGl,
           ar: params.tbAr,
           ap: params.tbAp,
@@ -123,25 +145,24 @@ export function buildReportGenerationRequest(input: {
           withoutTransactions: params.priorWithoutTransactions,
         }
         break
-      case 'fx-revaluations':
+      case 'balance-sheet':
         requestParams = {
-          startDate: params.startDate,
           endDate: params.endDate,
-          ...common,
-          gl: params.fxGl,
-          ar: params.fxAr,
-          ap: params.fxAp,
+          costCenterId: params.costCenterId,
+          gl: params.bsGl,
+          ar: params.bsAr,
+          ap: params.bsAp,
         }
         break
-      case 'balance-sheet':
-      case 'comparative-balance-sheet':
-        requestParams = { endDate: params.endDate, ...common }
-        break
       case 'balance-sheet-prior-period':
+        requestParams = { selectedPeriodId: params.selectedPeriodId, costCenterId: params.costCenterId }
+        break
+      case 'comparative-balance-sheet':
         requestParams = {
-          selectedPeriodId: params.selectedPeriodId,
-          ...common,
-          withoutTransactions: params.bsPriorWithoutTransactions,
+          firstMonth: params.bsFirstMonth,
+          secondMonth: params.bsSecondMonth,
+          costCenterId: params.costCenterId,
+          accountScope: params.bsAccountScope,
         }
         break
     }
@@ -183,10 +204,41 @@ function requiredDate(value: unknown, label: string): string {
   return value
 }
 
+function requiredMonth(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}$/.test(value)) throw new Error(`Select a valid ${label}.`)
+  return requiredDate(`${value}-01`, label).slice(0, 7)
+}
+
+function optionalScope(value: unknown): TrialBalanceAccountScope {
+  if (value === undefined) return 'all'
+  if (typeof value !== 'string' || !accountScopes.includes(value as TrialBalanceAccountScope))
+    throw new Error('Select a valid accounts scope.')
+  return value as TrialBalanceAccountScope
+}
+
+function requiredPeriodId(value: unknown): string {
+  if (typeof value !== 'string' || !uuidPattern.test(value)) throw new Error('Select an accounting period.')
+  return value
+}
+
 function optionalBoolean(value: unknown, label: string, defaultValue = false): boolean {
   if (value === undefined) return defaultValue
   if (typeof value !== 'boolean') throw new Error(`${label} must be true or false.`)
   return value
+}
+
+/** Same limits as the journal API: positive, up to 10 whole and 10 decimal digits. */
+function optionalRates(value: unknown): Record<string, string> {
+  if (value === undefined) return {}
+  if (!isRecord(value) || Object.keys(value).length > 200) throw new Error('Exchange rates must be listed by currency code.')
+  return Object.fromEntries(
+    Object.entries(value).map(([code, rate]) => {
+      if (!/^.{1,3}$/.test(code)) throw new Error('Exchange rates must be listed by currency code.')
+      if (typeof rate !== 'string' || !/^\d{1,10}(\.\d{1,10})?$/.test(rate) || !/[1-9]/.test(rate))
+        throw new Error(`Enter a valid exchange rate for ${code}.`)
+      return [code, rate]
+    }),
+  )
 }
 
 export function validateReportGenerationRequest(value: unknown): ValidatedReportGenerationRequest {
@@ -212,48 +264,48 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
     return { accountingUnitId: value.accountingUnitId, reportType, reportOption, reportSubtype: subtype, params }
   }
 
-  params.accountId = optionalId(rawParams.accountId, 'account')
+  if (reportType.id !== 'balance-sheet') params.accountId = optionalId(rawParams.accountId, 'account')
   params.costCenterId = optionalId(rawParams.costCenterId, 'cost center', true)
 
   switch (reportOption.params) {
     case 'trial-balance': {
-      assertAllowedKeys(rawParams, ['startDate', 'endDate', 'accountId', 'costCenterId', 'accountScope', 'revalue', 'gl', 'ar', 'ap'], 'report parameter')
+      assertAllowedKeys(rawParams, ['startDate', 'endDate', 'accountId', 'costCenterId', 'accountScope', 'revalue', 'rates', 'gl', 'ar', 'ap'], 'report parameter')
       params.startDate = requiredDate(rawParams.startDate, 'start date')
       params.endDate = requiredDate(rawParams.endDate, 'end date')
       if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
-      const scope = rawParams.accountScope === undefined ? 'all' : rawParams.accountScope
-      if (typeof scope !== 'string' || !accountScopes.includes(scope as TrialBalanceAccountScope))
-        throw new Error('Select a valid accounts scope.')
-      params.accountScope = scope as TrialBalanceAccountScope
+      params.accountScope = optionalScope(rawParams.accountScope)
       params.revalue = optionalBoolean(rawParams.revalue, 'Revalue')
+      params.rates = optionalRates(rawParams.rates)
       params.gl = optionalBoolean(rawParams.gl, 'G/L', true)
       params.ar = optionalBoolean(rawParams.ar, 'A/R')
       params.ap = optionalBoolean(rawParams.ap, 'AP')
       break
     }
-    case 'prior-period':
-    case 'balance-sheet-prior-period': {
+    case 'prior-period': {
       assertAllowedKeys(rawParams, ['selectedPeriodId', 'accountId', 'costCenterId', 'withoutTransactions'], 'report parameter')
-      if (typeof rawParams.selectedPeriodId !== 'string' || !uuidPattern.test(rawParams.selectedPeriodId))
-        throw new Error('Select an accounting period.')
-      params.selectedPeriodId = rawParams.selectedPeriodId
+      params.selectedPeriodId = requiredPeriodId(rawParams.selectedPeriodId)
       params.withoutTransactions = optionalBoolean(rawParams.withoutTransactions, 'Accounts without transactions')
       break
     }
-    case 'fx-revaluations': {
-      assertAllowedKeys(rawParams, ['startDate', 'endDate', 'accountId', 'costCenterId', 'gl', 'ar', 'ap'], 'report parameter')
-      params.startDate = requiredDate(rawParams.startDate, 'start date')
+    case 'balance-sheet': {
+      assertAllowedKeys(rawParams, ['endDate', 'costCenterId', 'gl', 'ar', 'ap'], 'report parameter')
       params.endDate = requiredDate(rawParams.endDate, 'end date')
-      if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
       params.gl = optionalBoolean(rawParams.gl, 'G/L', true)
       params.ar = optionalBoolean(rawParams.ar, 'A/R')
       params.ap = optionalBoolean(rawParams.ap, 'AP')
       break
     }
-    case 'balance-sheet':
+    case 'balance-sheet-prior-period': {
+      assertAllowedKeys(rawParams, ['selectedPeriodId', 'costCenterId'], 'report parameter')
+      params.selectedPeriodId = requiredPeriodId(rawParams.selectedPeriodId)
+      break
+    }
     case 'comparative-balance-sheet': {
-      assertAllowedKeys(rawParams, ['endDate', 'accountId', 'costCenterId'], 'report parameter')
-      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      assertAllowedKeys(rawParams, ['firstMonth', 'secondMonth', 'costCenterId', 'accountScope'], 'report parameter')
+      params.firstMonth = requiredMonth(rawParams.firstMonth, '1st month')
+      params.secondMonth = requiredMonth(rawParams.secondMonth, '2nd month')
+      if (params.firstMonth === params.secondMonth) throw new Error('Select two different months to compare.')
+      params.accountScope = optionalScope(rawParams.accountScope)
       break
     }
   }

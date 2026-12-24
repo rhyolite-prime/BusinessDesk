@@ -11,7 +11,6 @@ export type ReportParamsKey =
   | 'none'
   | 'trial-balance'
   | 'prior-period'
-  | 'fx-revaluations'
   | 'balance-sheet'
   | 'balance-sheet-prior-period'
   | 'comparative-balance-sheet'
@@ -38,10 +37,6 @@ export interface ReportTypeDef {
   description: string
   options: readonly ReportOptionDef[]
 }
-
-/** Sub-types whose display label is simply their stable Roman-numeral value. */
-const romanSubtypes = (values: readonly string[]): readonly ReportSubtypeDef[] =>
-  values.map((value) => ({ value, label: value }))
 
 export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
   {
@@ -81,13 +76,6 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
         subtypes: [],
         params: 'prior-period',
       },
-      {
-        id: 'fx-revaluations',
-        label: 'Fx Revaluations',
-        description: 'Foreign-exchange revaluation for a start and end date.',
-        subtypes: romanSubtypes(['I', 'II']),
-        params: 'fx-revaluations',
-      },
     ],
   },
   {
@@ -97,23 +85,29 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
     options: [
       {
         id: 'balance-sheet',
-        label: 'Balance Sheet',
-        description: 'Balance sheet as of an end date.',
-        subtypes: romanSubtypes(['I', 'II', 'III']),
+        label: 'Standard Balance Sheet',
+        description: 'Standard balance sheet as of an end date.',
+        subtypes: [
+          { value: 'I', label: 'Account Detail — With Subtotals' },
+          { value: 'II', label: 'Summary — Main Headings Only' },
+          { value: 'III', label: 'Expanded Summary — All Headings' },
+        ],
         params: 'balance-sheet',
       },
       {
         id: 'prior-period',
         label: 'Prior Period',
         description: 'Balance sheet for a prior accounting period.',
-        subtypes: romanSubtypes(['I', 'II']),
+        subtypes: [
+          { value: 'I', label: 'Account Detail — With Subtotals' },
+          { value: 'II', label: 'Summary — Main Headings Only' },
+        ],
         params: 'balance-sheet-prior-period',
       },
       {
         id: 'comparative-balance-sheet',
         label: 'Comparative Balance Sheet',
-        description: 'Comparative balance sheet as of an end date.',
-        // Sub-types not specified yet; treated as none pending confirmation.
+        description: 'Balances as of the end of two months, side by side.',
         subtypes: [],
         params: 'comparative-balance-sheet',
       },

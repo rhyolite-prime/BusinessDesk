@@ -11,7 +11,6 @@ export const hrNavigationGroups = [
   ] },
   { title: 'Account', icon: 'user', links: [
     { label: 'Preferences', to: '/preferences', icon: 'cog-6-tooth' },
-    { label: 'Account & subscription', to: '/account', icon: 'building-office' },
   ] },
 ]
 export const hrSearchItems = [

@@ -9,6 +9,33 @@ export interface ReportAccount { id:string; number:string; name:string; type:num
 export interface ReportLine { id:string; accountId:string; accountName:string; type:number; batchId:string; batchNumber:string; date:string; batchDate:string; description:string; reference:string; source:string; costCenterId:string|null; costCenter:string|null; currency:string; rate:string; debit:string; credit:string; transactionDebit:string; transactionCredit:string; opening:boolean }
 export interface ReportBudget { accountId:string; costCenterId:string|null; year:number; month:number; original:string; revised:string }
 export interface FinancialSnapshot { companyName:string; unitName:string; currencyCode:string; decimals:number; fiscalMonth:number; generatedAt:string; through:string; accounts:ReportAccount[]; lines:ReportLine[]; budgets:ReportBudget[] }
+/**
+ * Posted totals from `/api/v1/ledger/financial-reports/balances`, which the
+ * trial balances and balance sheets are built from. PostgreSQL adds up the
+ * lines and applies the G/L, account and cost-center filters.
+ */
+export interface BalanceSnapshot extends Omit<FinancialSnapshot, 'accounts' | 'lines' | 'budgets'> {
+ accounts: (ReportAccount & { accountHeaderId: string | null; accountGroupId: string | null })[]
+ balances: PostedBalance[]
+ /** Posted accounts, in any cost center, that are not in the chart or have another type there. */
+ postedAccounts: { id: string; name: string | null; type: number }[]
+ /** Every cost center on the posted lines. */
+ costCenters: { id: string; name: string | null }[]
+ /** Only when a revaluation was requested. */
+ revaluation: LedgerRevaluation | null
+}
+/**
+ * An account's postings between two dates that matter to the report: the start
+ * of the period and of each fiscal year involved. All of them fall on the same
+ * side of those dates as `date`, the first posting date.
+ */
+export interface PostedBalance { accountId: string; type: number; date: string; debit: string; credit: string }
+/** Foreign-currency lines of the period, restated at the new rates. */
+export interface LedgerRevaluation {
+ currencies: { code: string; currentRate: string; newRate: string }[]
+ /** Restated less recorded base amounts, for accounts with an unrealized gain or loss. */
+ changes: { accountId: string; currencyCode: string; debit: string; credit: string }[]
+}
 export interface FinancialFilters { kind:ReportKind; from:string; to:string; accountId?:string; costCenterId?:string; costCenterName?:string; budgetBasis?:'original'|'revised' }
 const scale=1000000n
 /**

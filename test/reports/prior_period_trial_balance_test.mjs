@@ -42,30 +42,30 @@ const accounts = [
   { id: 'sales', number: '4001', name: 'Sales', type: 3 },
   { id: 'expense', number: '5001', name: 'Expenses', type: 4 },
 ]
-let index = 0
-const lines = []
-function pair(date, debit, credit, amount, opening = false, tagged = false) {
-  const batchId = String(++index)
+// Posted totals as the report service returns them. The database applies the
+// G/L, account and cost-center filters (covered by service_pg_test.cc), so a
+// filtered report gets only the matching postings.
+const postings = []
+function pair(date, debit, credit, amount, tagged = false) {
   for (const [accountId, dr, cr] of [[debit, amount, '0'], [credit, '0', amount]])
-    lines.push({
-      id: String(++index), batchId, batchNumber: 'JV-' + batchId, date, batchDate: date,
-      accountId, accountName: accountId, type: accounts.find((a) => a.id === accountId).type,
-      description: 'Test posting', reference: 'ref', source: 'general_journal',
-      costCenterId: tagged ? 'center-a' : null, costCenter: tagged ? 'Operations' : null, currency: 'GHS', rate: '1',
-      debit: dr, credit: cr, transactionDebit: dr, transactionCredit: cr, opening,
-    })
+    postings.push({ accountId, type: accounts.find((a) => a.id === accountId).type, date, debit: dr, credit: cr, tagged })
 }
-pair('2021-11-15', 'cash', 'equity', '100', true) // carried into the selected period
-pair('2021-12-10', 'cash', 'sales', '50', false, true)
+const totals = ({ accountId, costCenterId } = {}) =>
+  postings
+    .filter((p) => (!accountId || p.accountId === accountId) && (!costCenterId || (costCenterId === 'unassigned') === !p.tagged))
+    .map(({ tagged, ...posting }) => posting)
+pair('2021-11-15', 'cash', 'equity', '100') // carried into the selected period
+pair('2021-12-10', 'cash', 'sales', '50', true)
 pair('2021-12-15', 'expense', 'cash', '20')
 pair('2021-12-20', 'payable', 'bank', '30')
 pair('2022-01-05', 'cash', 'sales', '999') // after the selected period: ignored
 const snapshot = {
   companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
-  generatedAt: '2022-02-01T10:00:00Z', through: '2022-01-31', accounts, lines, budgets: [],
+  generatedAt: '2022-02-01T10:00:00Z', through: '2022-01-31', accounts, balances: totals(),
+  postedAccounts: [], costCenters: [{ id: 'center-a', name: 'Operations' }], revaluation: null,
 }
 const period = { beginDate: '2021-12-01', endDate: '2021-12-31' }
-const build = (extra = {}, data = snapshot) => buildPriorPeriodTrialBalance(data, { ...period, ...extra })
+const build = (extra = {}) => buildPriorPeriodTrialBalance({ ...snapshot, balances: totals(extra) }, { ...period, ...extra })
 const rowsOf = (result) => result.report.sections.flatMap((s) => s.rows)
 const byNumber = (result, number) => rowsOf(result).find((r) => r[0] === number)
 
@@ -75,7 +75,7 @@ const check = (condition, label) => { assert.ok(condition, label); checks++ }
 // Sample shape: an empty report still has the ending-date title, the
 // Debit/Credit columns and a single (blank-amount) Grand Total row.
 const empty = buildPriorPeriodTrialBalance(
-  { ...snapshot, companyName: 'SISCO-DEMO-Unlicensed', through: '2021-12-31', lines: [] },
+  { ...snapshot, companyName: 'SISCO-DEMO-Unlicensed', through: '2021-12-31', balances: [] },
   period,
 )
 check(empty.report.id === 'prior-period-trial-balance', 'prior period id')
