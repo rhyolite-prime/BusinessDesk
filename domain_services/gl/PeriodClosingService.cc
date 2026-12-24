@@ -53,10 +53,10 @@ LEFT JOIN gl_journal_batches b ON b.id=r.closing_journal_batch_id AND b.tenant_i
 LEFT JOIN gl_accounting_periods np ON np.id=r.next_period_id AND np.tenant_id=r.tenant_id
 LEFT JOIN users u1 ON u1.id=r.started_by_user_id AND u1.tenant_id=r.tenant_id AND u1.is_deleted=false
 LEFT JOIN users u2 ON u2.id=r.completed_by_user_id AND u2.tenant_id=r.tenant_id AND u2.is_deleted=false
-WHERE r.tenant_id=$1 AND r.accounting_unit_id=$2 AND r.period_id=$3 AND r.is_deleted=false)";
+WHERE r.tenant_id=$1::uuid AND r.accounting_unit_id=$2::uuid AND r.period_id=$3::uuid AND r.is_deleted=false)";
 }
 std::string periodFields() {
-  return R"(SELECT jsonb_build_object('id',id,'period',period,'beginDate',period_start_date::text,'endDate',period_end_date::text,'status',status,'version',version) AS record FROM gl_accounting_periods WHERE tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false)";
+  return R"(SELECT jsonb_build_object('id',id,'period',period,'beginDate',period_start_date::text,'endDate',period_end_date::text,'status',status,'version',version) AS record FROM gl_accounting_periods WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid AND is_deleted=false)";
 }
 
 struct Computed {
@@ -118,9 +118,9 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
 
   auto unposted = co_await db->execSqlCoro(
       "SELECT count(*)::bigint AS n,coalesce(sum(total_debit+total_credit),0)::text AS amt "
-      "FROM gl_journal_batches WHERE tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false "
+      "FROM gl_journal_batches WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid AND is_deleted=false "
       "AND status IN ('draft','pending_approval','approved') "
-      "AND (period_id=$3 OR (period_id IS NULL AND batch_date BETWEEN $4::date AND $5::date))",
+      "AND (period_id=$3::uuid OR (period_id IS NULL AND batch_date BETWEEN $4::date AND $5::date))",
       who.tenantId, unit, pid, begin, end);
   const auto unpostedCount =
       static_cast<int64_t>(unposted[0]["n"].as<uint64_t>());
@@ -142,9 +142,9 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
   }
 
   auto rejected = co_await db->execSqlCoro(
-      "SELECT count(*)::bigint AS n FROM gl_journal_batches WHERE tenant_id=$1 "
-      "AND accounting_unit_id=$2 AND is_deleted=false AND status='rejected' "
-      "AND (period_id=$3 OR (period_id IS NULL AND batch_date BETWEEN $4::date AND $5::date))",
+      "SELECT count(*)::bigint AS n FROM gl_journal_batches WHERE tenant_id=$1::uuid "
+      "AND accounting_unit_id=$2::uuid AND is_deleted=false AND status='rejected' "
+      "AND (period_id=$3::uuid OR (period_id IS NULL AND batch_date BETWEEN $4::date AND $5::date))",
       who.tenantId, unit, pid, begin, end);
   const auto rejectedCount =
       static_cast<int64_t>(rejected[0]["n"].as<uint64_t>());
@@ -158,9 +158,9 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
            countExtra(rejectedCount));
 
   auto imbalanced = co_await db->execSqlCoro(
-      "SELECT count(*)::bigint AS n FROM gl_journal_batches WHERE tenant_id=$1 "
-      "AND accounting_unit_id=$2 AND is_deleted=false AND status='posted' "
-      "AND (period_id=$3 OR batch_date BETWEEN $4::date AND $5::date) "
+      "SELECT count(*)::bigint AS n FROM gl_journal_batches WHERE tenant_id=$1::uuid "
+      "AND accounting_unit_id=$2::uuid AND is_deleted=false AND status='posted' "
+      "AND (period_id=$3::uuid OR batch_date BETWEEN $4::date AND $5::date) "
       "AND total_debit<>total_credit",
       who.tenantId, unit, pid, begin, end);
   const auto imbalancedCount =
@@ -178,13 +178,13 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
   // Adjusted trial balance through the period end (PDF §7): a single
   // snapshot over posted lines, grouped by standard account type.
   auto tb = co_await db->execSqlCoro(
-      "SELECT jsonb_build_object('throughDate',$5::text,'totalDebit',coalesce(sum(base_debit_amount),0)::text,"
+      "SELECT jsonb_build_object('throughDate',$3::date::text,'totalDebit',coalesce(sum(base_debit_amount),0)::text,"
       "'totalCredit',coalesce(sum(base_credit_amount),0)::text,"
       "'balanced',coalesce(sum(base_debit_amount),0)=coalesce(sum(base_credit_amount),0),"
       "'difference',(coalesce(sum(base_debit_amount),0)-coalesce(sum(base_credit_amount),0))::text) AS record "
       "FROM gl_journal_lines l JOIN gl_journal_batches b ON b.id=l.journal_batch_id AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id "
-      "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$5::date",
-      who.tenantId, unit, pid, begin, end);
+      "WHERE l.tenant_id=$1::uuid AND l.accounting_unit_id=$2::uuid AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$3::date",
+      who.tenantId, unit, end);
   c.trial = decode(tb[0]);
   {
     Json::Value extra;
@@ -205,7 +205,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
       "SELECT l.standard_account_type AS t,coalesce(sum(l.base_debit_amount),0)::text AS d,"
       "coalesce(sum(l.base_credit_amount),0)::text AS cr FROM gl_journal_lines l "
       "JOIN gl_journal_batches b ON b.id=l.journal_batch_id AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id "
-      "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$3::date "
+      "WHERE l.tenant_id=$1::uuid AND l.accounting_unit_id=$2::uuid AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$3::date "
       "GROUP BY l.standard_account_type",
       who.tenantId, unit, end);
   static const char *labels[] = {"Asset", "Liability", "Equity", "Revenue",
@@ -230,7 +230,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
       "coalesce(sum(CASE WHEN l.standard_account_type=4 THEN l.base_debit_amount-l.base_credit_amount ELSE 0 END),0)::text AS exp,"
       "count(DISTINCT b.id)::bigint AS batches,count(*)::bigint AS lines "
       "FROM gl_journal_lines l JOIN gl_journal_batches b ON b.id=l.journal_batch_id AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id "
-      "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date BETWEEN $3::date AND $4::date",
+      "WHERE l.tenant_id=$1::uuid AND l.accounting_unit_id=$2::uuid AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date BETWEEN $3::date AND $4::date",
       who.tenantId, unit, begin, end);
   c.trial["periodActivity"] = Json::objectValue;
   c.trial["periodActivity"]["revenueNetCredit"] =
@@ -246,13 +246,13 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
       "SELECT (coalesce(sum(CASE WHEN l.standard_account_type=3 THEN l.base_credit_amount-l.base_debit_amount ELSE 0 END),0)"
       "-coalesce(sum(CASE WHEN l.standard_account_type=4 THEN l.base_debit_amount-l.base_credit_amount ELSE 0 END),0))::text AS net "
       "FROM gl_journal_lines l JOIN gl_journal_batches b ON b.id=l.journal_batch_id AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id "
-      "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date BETWEEN $3::date AND $4::date",
+      "WHERE l.tenant_id=$1::uuid AND l.accounting_unit_id=$2::uuid AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date BETWEEN $3::date AND $4::date",
       who.tenantId, unit, begin, end);
   c.trial["periodActivity"]["netResult"] = net[0]["net"].as<std::string>();
 
   auto bank = co_await db->execSqlCoro(
-      "SELECT count(*)::bigint AS n FROM gl_bank_reconciliations WHERE tenant_id=$1 "
-      "AND accounting_unit_id=$2 AND is_deleted=false "
+      "SELECT count(*)::bigint AS n FROM gl_bank_reconciliations WHERE tenant_id=$1::uuid "
+      "AND accounting_unit_id=$2::uuid AND is_deleted=false "
       "AND status IN ('draft','pending_approval','approved') "
       "AND statement_end_date>=$3::date AND statement_start_date<=$4::date",
       who.tenantId, unit, begin, end);
@@ -271,8 +271,8 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
       "SELECT to_regclass('inv_period_closes') IS NOT NULL AS present");
   if (invTable[0]["present"].as<bool>()) {
     auto inv = co_await db->execSqlCoro(
-        "SELECT status FROM inv_period_closes WHERE tenant_id=$1 AND accounting_unit_id=$2 "
-        "AND period_id=$3 AND is_deleted=false ORDER BY created_at DESC LIMIT 1",
+        "SELECT status FROM inv_period_closes WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid "
+        "AND period_id=$3::uuid AND is_deleted=false ORDER BY created_at DESC LIMIT 1",
         who.tenantId, unit, pid);
     if (inv.empty())
       addCheck(c, "inventory_period", "Inventory period aligned", "pass",
@@ -293,7 +293,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
   auto suspense = co_await db->execSqlCoro(
       "SELECT count(*)::bigint AS n FROM (SELECT l.account_id FROM gl_journal_lines l "
       "JOIN gl_journal_batches b ON b.id=l.journal_batch_id AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id "
-      "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$3::date "
+      "WHERE l.tenant_id=$1::uuid AND l.accounting_unit_id=$2::uuid AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$3::date "
       "GROUP BY l.account_id HAVING sum(l.base_debit_amount)<>sum(l.base_credit_amount) "
       "AND bool_or(lower(coalesce(l.account_name,'')) LIKE '%suspense%' OR lower(coalesce(l.account_name,'')) LIKE '%clearing%')) s",
       who.tenantId, unit, end);
@@ -310,8 +310,8 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
            countExtra(suspenseCount));
 
   auto next = co_await db->execSqlCoro(
-      "SELECT id,period::text AS code,status FROM gl_accounting_periods WHERE tenant_id=$1 "
-      "AND accounting_unit_id=$2 AND is_deleted=false AND period_start_date>$3::date "
+      "SELECT id,period::text AS code,status FROM gl_accounting_periods WHERE tenant_id=$1::uuid "
+      "AND accounting_unit_id=$2::uuid AND is_deleted=false AND period_start_date>$3::date "
       "ORDER BY period_start_date,id LIMIT 1",
       who.tenantId, unit, end);
   if (next.empty()) {
@@ -338,8 +338,8 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
         "SELECT a.id,a.account_number,a.account_name,a.standard_account_type,a.status,"
         "CASE WHEN d.retained_earnings_account_id IS NOT NULL THEN 'retained_earnings_account_id' ELSE 'current_earnings_account_id' END AS source "
         "FROM gl_default_accounts d JOIN gl_accounts a ON a.id=coalesce(d.retained_earnings_account_id,d.current_earnings_account_id) "
-        "AND a.tenant_id=d.tenant_id AND a.accounting_unit_id=$2 AND a.is_deleted=false "
-        "WHERE d.tenant_id=$1 AND d.accounting_unit_id=$2 AND d.is_deleted=false "
+        "AND a.tenant_id=d.tenant_id AND a.accounting_unit_id=$2::uuid AND a.is_deleted=false "
+        "WHERE d.tenant_id=$1::uuid AND d.accounting_unit_id=$2::uuid AND d.is_deleted=false "
         "AND coalesce(d.retained_earnings_account_id,d.current_earnings_account_id) IS NOT NULL LIMIT 1",
         who.tenantId, unit);
     if (retained.empty()) {
@@ -375,11 +375,11 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
     auto orphans = co_await db->execSqlCoro(
         "SELECT count(*)::bigint AS n FROM (SELECT l.account_id FROM gl_journal_lines l "
         "JOIN gl_journal_batches b ON b.id=l.journal_batch_id AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id "
-        "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' "
+        "WHERE l.tenant_id=$1::uuid AND l.accounting_unit_id=$2::uuid AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' "
         "AND l.transaction_date<=$3::date AND l.standard_account_type IN (3,4) "
         "GROUP BY l.account_id HAVING sum(l.base_debit_amount)<>sum(l.base_credit_amount)) nb "
-        "WHERE NOT EXISTS (SELECT 1 FROM gl_accounts a WHERE a.id=nb.account_id AND a.tenant_id=$1 "
-        "AND a.accounting_unit_id=$2 AND a.is_deleted=false)",
+        "WHERE NOT EXISTS (SELECT 1 FROM gl_accounts a WHERE a.id=nb.account_id AND a.tenant_id=$1::uuid "
+        "AND a.accounting_unit_id=$2::uuid AND a.is_deleted=false)",
         who.tenantId, unit, end);
     const auto orphanCount =
         static_cast<int64_t>(orphans[0]["n"].as<uint64_t>());
@@ -402,7 +402,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
         " SELECT l.account_id,l.organization_unit_id AS center_id,max(l.organization_unit_name) AS center_name,l.standard_account_type AS type,"
         " sum(l.base_debit_amount) AS deb,sum(l.base_credit_amount) AS cred"
         " FROM gl_journal_lines l JOIN gl_journal_batches b ON b.id=l.journal_batch_id AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id"
-        " WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted'"
+        " WHERE l.tenant_id=$1::uuid AND l.accounting_unit_id=$2::uuid AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted'"
         " AND l.transaction_date<=$3::date AND l.standard_account_type IN (3,4)"
         " GROUP BY l.account_id,l.organization_unit_id,l.standard_account_type"
         " HAVING sum(l.base_debit_amount)<>sum(l.base_credit_amount)),"
@@ -414,7 +414,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
         "SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('accountId',l.account_id,'accountNumber',a.account_number,"
         "'accountName',a.account_name,'accountType',l.type,'costCenterId',l.center_id,'costCenterName',l.center_name,'kind','nominal',"
         "'debit',l.debit::text,'credit',l.credit::text) ORDER BY a.account_number,a.account_name,l.center_id)"
-        " FROM lines l JOIN gl_accounts a ON a.id=l.account_id AND a.tenant_id=$1 AND a.accounting_unit_id=$2 AND a.is_deleted=false),'[]'::jsonb) AS preview,"
+        " FROM lines l JOIN gl_accounts a ON a.id=l.account_id AND a.tenant_id=$1::uuid AND a.accounting_unit_id=$2::uuid AND a.is_deleted=false),'[]'::jsonb) AS preview,"
         "(SELECT td::text FROM totals) AS total_debit,(SELECT tc::text FROM totals) AS total_credit,"
         "(SELECT (td-tc)::text FROM totals) AS difference",
         who.tenantId, unit, end);
@@ -469,7 +469,7 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
   const bool write = op != "listRuns" && op != "get";
   auto units = co_await db->execSqlCoro(
       "SELECT id,code,name,base_currency_id::text AS base_currency_id FROM "
-      "core_accounting_units WHERE tenant_id=$1 AND id=$2 AND is_deleted=false "
+      "core_accounting_units WHERE tenant_id=$1::uuid AND id=$2::uuid AND is_deleted=false "
       "AND is_active=true" +
           std::string(write ? " FOR UPDATE" : ""),
       who.tenantId, unit);
@@ -493,7 +493,7 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
   }
 
   auto periodRows = co_await db->execSqlCoro(
-      periodFields() + " AND id=$3" + std::string(write ? " FOR SHARE" : ""),
+      periodFields() + " AND id=$3::uuid" + std::string(write ? " FOR SHARE" : ""),
       who.tenantId, unit, periodId);
   if (periodRows.empty())
     co_return fail("not_found", "Accounting period not found.");
@@ -524,19 +524,19 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
         co_await compute(db, who, unit, period, "", unitLabel);
     auto inserted = co_await db->execSqlCoro(
         "INSERT INTO gl_period_close_runs(tenant_id,accounting_unit_id,period_id,status,checks,trial_balance,created_by_user_id,started_by_user_id) "
-        "VALUES($1,$2,$3,'preparing',$4::jsonb,$5::jsonb,$6,$6) RETURNING id",
+        "VALUES($1::uuid,$2::uuid,$3::uuid,'preparing',$4::jsonb,$5::jsonb,$6::uuid,$6::uuid) RETURNING id",
         who.tenantId, unit, periodId, Json::FastWriter().write(computed.checks),
         Json::FastWriter().write(computed.trial), who.userId);
     const std::string newId = inserted[0]["id"].as<std::string>();
     auto saved = co_await db->execSqlCoro(
-        runSelection() + " AND r.id=$4", who.tenantId, unit, periodId, newId);
+        runSelection() + " AND r.id=$4::uuid", who.tenantId, unit, periodId, newId);
     result.success = true;
     result.result = decode(saved[0]);
     co_return result;
   }
 
   auto runRows = co_await db->execSqlCoro(
-      runSelection() + " AND r.id=$4" +
+      runSelection() + " AND r.id=$4::uuid" +
           std::string(write ? " FOR UPDATE OF r" : ""),
       who.tenantId, unit, periodId, runId);
   if (runRows.empty())
@@ -556,11 +556,11 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
                      "Only a preparing or ready close run can be cancelled.");
     co_await db->execSqlCoro(
         "UPDATE gl_period_close_runs SET status='cancelled',version=version+1,"
-        "last_modified_at=now(),last_modified_by_user_id=$4 WHERE tenant_id=$1 "
-        "AND accounting_unit_id=$2 AND period_id=$3 AND id=$5 AND is_deleted=false",
+        "last_modified_at=now(),last_modified_by_user_id=$4::uuid WHERE tenant_id=$1::uuid "
+        "AND accounting_unit_id=$2::uuid AND period_id=$3::uuid AND id=$5::uuid AND is_deleted=false",
         who.tenantId, unit, periodId, who.userId, runId);
     auto saved = co_await db->execSqlCoro(
-        runSelection() + " AND r.id=$4", who.tenantId, unit, periodId, runId);
+        runSelection() + " AND r.id=$4::uuid", who.tenantId, unit, periodId, runId);
     result.success = true;
     result.result = decode(saved[0]);
     co_return result;
@@ -582,15 +582,15 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
         "UPDATE gl_period_close_runs SET status=$4,policy=NULLIF($5,''),checks=$6::jsonb,"
         "trial_balance=$7::jsonb,closing_preview=$8::jsonb,next_period_id=NULLIF($9,'')::uuid,"
         "warnings_acknowledged=false,acknowledged_warning_keys='[]'::jsonb,version=version+1,"
-        "last_modified_at=now(),last_modified_by_user_id=$10 WHERE tenant_id=$1 "
-        "AND accounting_unit_id=$2 AND period_id=$3 AND id=$11 AND is_deleted=false",
+        "last_modified_at=now(),last_modified_by_user_id=$10::uuid WHERE tenant_id=$1::uuid "
+        "AND accounting_unit_id=$2::uuid AND period_id=$3::uuid AND id=$11::uuid AND is_deleted=false",
         who.tenantId, unit, periodId, status, policy,
         Json::FastWriter().write(computed.checks),
         Json::FastWriter().write(computed.trial),
         Json::FastWriter().write(computed.preview), computed.nextPeriodId,
         who.userId, runId);
     auto saved = co_await db->execSqlCoro(
-        runSelection() + " AND r.id=$4", who.tenantId, unit, periodId, runId);
+        runSelection() + " AND r.id=$4::uuid", who.tenantId, unit, periodId, runId);
     result.success = true;
     result.result = decode(saved[0]);
     co_return result;
@@ -626,7 +626,7 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
   std::string batchId, batchNumber;
   if (policy == "transfer" && !computed.preview.empty()) {
     auto settings = co_await db->execSqlCoro(
-        "SELECT * FROM core_system_numbers WHERE tenant_id=$1 AND module_id=1 "
+        "SELECT * FROM core_system_numbers WHERE tenant_id=$1::uuid AND module_id=1 "
         "AND lower(key)='journal-batch-id' AND is_deleted=false",
         who.tenantId);
     if (settings.empty())
@@ -644,8 +644,8 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
         co_return fail("conflict", "Journal system number is exhausted.");
       batchNumber = batchFormat(config, counter);
       auto used = co_await db->execSqlCoro(
-          "SELECT id FROM gl_journal_batches WHERE tenant_id=$1 AND "
-          "accounting_unit_id=$2 AND batch_number=$3 LIMIT 1",
+          "SELECT id FROM gl_journal_batches WHERE tenant_id=$1::uuid AND "
+          "accounting_unit_id=$2::uuid AND batch_number=$3::text LIMIT 1",
           who.tenantId, unit, batchNumber);
       if (used.empty()) break;
       ++counter;
@@ -658,7 +658,7 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
         who.userId);
     co_await db->execSqlCoro(
         "UPDATE core_system_numbers SET last_no=GREATEST(last_no,$2::bigint)::integer,"
-        "last_modified_at=now(),last_modified_by_user_id=$3 WHERE id=$1",
+        "last_modified_at=now(),last_modified_by_user_id=$3::uuid WHERE id=$1::uuid",
         systemNumberId, counter, who.userId);
 
     std::string totalDebit = "0", totalCredit = "0";
@@ -674,7 +674,7 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
         "earnings (period " +
         std::to_string(period["period"].asInt()) + ")";
     auto currencies = co_await db->execSqlCoro(
-        "SELECT code,name FROM core_currencies WHERE id=$1 AND is_deleted=false "
+        "SELECT code,name FROM core_currencies WHERE id=$1::uuid AND is_deleted=false "
         "AND is_active=true",
         baseCurrency);
     if (currencies.empty())
@@ -687,15 +687,15 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
         "INSERT INTO gl_journal_batches(tenant_id,accounting_unit_id,batch_number,"
         "transaction_source,batch_date,batch_description,total_debit,total_credit,"
         "status,period_id,posted_at,posted_by_user_id,created_by_user_id) "
-        "VALUES($1,$2,$3,'period_close',$4::date,$5,$6::numeric,$7::numeric,"
-        "'posted',$8,now(),$9,$9) RETURNING id",
+        "VALUES($1::uuid,$2::uuid,$3::text,'period_close',$4::date,$5,$6::numeric,$7::numeric,"
+        "'posted',$8::uuid,now(),$9::uuid,$9::uuid) RETURNING id",
         who.tenantId, unit, batchNumber, period["endDate"].asString(),
         description, totalDebit, totalCredit, periodId, who.userId);
     batchId = inserted[0]["id"].as<std::string>();
 
     auto accounts = co_await db->execSqlCoro(
         "SELECT id,account_name,standard_account_type FROM gl_accounts "
-        "WHERE tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false",
+        "WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid AND is_deleted=false",
         who.tenantId, unit);
     std::map<std::string, Json::Value> accountMap;
     for (const auto &r : accounts) {
@@ -728,9 +728,9 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
           "description,debit_amount,credit_amount,base_debit_amount,base_credit_amount,"
           "transaction_date,is_multi_currency,currency_id,currency_name,currency_code,"
           "buy_rate,sell_rate,batch_date,standard_account_type,batch_number,"
-          "line_number,created_by_user_id) VALUES($1,$2,$3,$4,$5,"
+          "line_number,created_by_user_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,"
           "NULLIF($6,'')::uuid,NULLIF($7,''),$8,$9::numeric,$10::numeric,$9::numeric,"
-          "$10::numeric,$11::date,false,$12,$13,$14,1,1,$11::date,$15,$16,$17,$18)",
+          "$10::numeric,$11::date,false,$12::uuid,$13,$14,1,1,$11::date,$15,$16,$17,$18::uuid)",
           who.tenantId, unit, batchId, accountId,
           accountMap[accountId]["name"].asString(),
           line["costCenterId"].isNull()
@@ -753,8 +753,8 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
         "foreign_debit_balance,foreign_credit_balance,buy_rate,sell_rate) "
         "SELECT tenant_id,accounting_unit_id,account_id,NULL::uuid,organization_unit_id,"
         "currency_id,sum(base_debit_amount),sum(base_credit_amount),sum(debit_amount),"
-        "sum(credit_amount),1,1 FROM gl_journal_lines WHERE tenant_id=$1 "
-        "AND accounting_unit_id=$2 AND journal_batch_id=$3 AND is_deleted=false "
+        "sum(credit_amount),1,1 FROM gl_journal_lines WHERE tenant_id=$1::uuid "
+        "AND accounting_unit_id=$2::uuid AND journal_batch_id=$3::uuid AND is_deleted=false "
         "GROUP BY tenant_id,accounting_unit_id,account_id,organization_unit_id,currency_id "
         "ON CONFLICT ON CONSTRAINT uq_gl_account_balances_dimensions DO UPDATE SET "
         "debit_balance=gl_account_balances.debit_balance+EXCLUDED.debit_balance,"
@@ -770,10 +770,10 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
         "total_debit,coalesce((SELECT jsonb_agg(jsonb_build_object('accountId',l.account_id,"
         "'accountName',l.account_name,'debit',l.debit_amount::text,'credit',l.credit_amount::text,"
         "'baseDebit',l.base_debit_amount::text,'baseCredit',l.base_credit_amount::text) "
-        "ORDER BY l.line_number) FROM gl_journal_lines l WHERE l.tenant_id=$1 "
-        "AND l.accounting_unit_id=$2 AND l.journal_batch_id=$3 AND l.is_deleted=false),'[]'::jsonb),"
-        "$4,$4 FROM gl_journal_batches WHERE tenant_id=$1 AND accounting_unit_id=$2 "
-        "AND id=$3 AND is_deleted=false",
+        "ORDER BY l.line_number) FROM gl_journal_lines l WHERE l.tenant_id=$1::uuid "
+        "AND l.accounting_unit_id=$2::uuid AND l.journal_batch_id=$3::uuid AND l.is_deleted=false),'[]'::jsonb),"
+        "$4::uuid,$4::uuid FROM gl_journal_batches WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid "
+        "AND id=$3::uuid AND is_deleted=false",
         who.tenantId, unit, batchId, who.userId);
   }
 
@@ -785,15 +785,15 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
     auto verify = co_await db->execSqlCoro(
         "SELECT (SELECT count(*) FROM (SELECT 1 FROM gl_journal_lines l "
         "JOIN gl_journal_batches b ON b.id=l.journal_batch_id AND b.tenant_id=l.tenant_id "
-        "AND b.accounting_unit_id=l.accounting_unit_id WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 "
+        "AND b.accounting_unit_id=l.accounting_unit_id WHERE l.tenant_id=$1::uuid AND l.accounting_unit_id=$2::uuid "
         "AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$3::date "
         "AND l.standard_account_type IN (3,4) GROUP BY l.account_id,l.organization_unit_id "
         "HAVING sum(l.base_debit_amount)<>sum(l.base_credit_amount)) residual) AS residual_rows,"
         "(coalesce((SELECT sum(l.base_debit_amount) FROM gl_journal_lines l JOIN gl_journal_batches b ON b.id=l.journal_batch_id "
-        "AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 "
+        "AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id WHERE l.tenant_id=$1::uuid AND l.accounting_unit_id=$2::uuid "
         "AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$3::date),0)="
         " coalesce((SELECT sum(l.base_credit_amount) FROM gl_journal_lines l JOIN gl_journal_batches b ON b.id=l.journal_batch_id "
-        "AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 "
+        "AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id WHERE l.tenant_id=$1::uuid AND l.accounting_unit_id=$2::uuid "
         "AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$3::date),0)) AS balanced",
         who.tenantId, unit, period["endDate"].asString());
     const bool nominalZero =
@@ -810,9 +810,9 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
     co_return fail("conflict", "Period version exhausted.");
   auto closedRows = co_await db->execSqlCoro(
       "UPDATE gl_accounting_periods SET status='closed',version=version+1,"
-      "last_modified_at=now(),last_modified_by_user_id=$4,last_closed_at=now(),"
-      "closed_by_user_id=$5,close_reason=$6 WHERE tenant_id=$1 AND "
-      "accounting_unit_id=$2 AND id=$3 AND is_deleted=false AND status='open' "
+      "last_modified_at=now(),last_modified_by_user_id=$4::uuid,last_closed_at=now(),"
+      "closed_by_user_id=$5::uuid,close_reason=$6 WHERE tenant_id=$1::uuid AND "
+      "accounting_unit_id=$2::uuid AND id=$3::uuid AND is_deleted=false AND status='open' "
       "AND version=$7::int RETURNING id",
       who.tenantId, unit, periodId, who.userId, who.userId, reason,
       period["version"].asInt());
@@ -821,9 +821,9 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
   co_await db->execSqlCoro(
       "INSERT INTO gl_accounting_period_events(tenant_id,accounting_unit_id,"
       "period_id,action,previous_status,new_status,version,reason,created_by_user_id) "
-      "SELECT tenant_id,accounting_unit_id,id,'closed','open',status,version,$4,$5 "
-      "FROM gl_accounting_periods WHERE tenant_id=$1 AND accounting_unit_id=$2 "
-      "AND id=$3 AND is_deleted=false",
+      "SELECT tenant_id,accounting_unit_id,id,'closed','open',status,version,$4,$5::uuid "
+      "FROM gl_accounting_periods WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid "
+      "AND id=$3::uuid AND is_deleted=false",
       who.tenantId, unit, periodId, reason, who.userId);
 
   co_await db->execSqlCoro(
@@ -832,9 +832,9 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
       "closing_journal_batch_id=NULLIF($7,'')::uuid,next_period_id=NULLIF($8,'')::uuid,"
       "carry_forward_verified=$9,cutoff_confirmed=true,warnings_acknowledged=$10,"
       "acknowledged_warning_keys=$11::jsonb,reason=$12,completed_at=now(),"
-      "completed_by_user_id=$13,version=version+1,last_modified_at=now(),"
-      "last_modified_by_user_id=$13 WHERE tenant_id=$1 AND accounting_unit_id=$2 "
-      "AND period_id=$3 AND id=$14 AND is_deleted=false",
+      "completed_by_user_id=$13::uuid,version=version+1,last_modified_at=now(),"
+      "last_modified_by_user_id=$13::uuid WHERE tenant_id=$1::uuid AND accounting_unit_id=$2::uuid "
+      "AND period_id=$3::uuid AND id=$14::uuid AND is_deleted=false",
       who.tenantId, unit, periodId, Json::FastWriter().write(computed.checks),
       Json::FastWriter().write(computed.trial),
       Json::FastWriter().write(computed.preview), batchId,
@@ -844,7 +844,7 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
   (void)batchNumber;
 
   auto saved = co_await db->execSqlCoro(
-      runSelection() + " AND r.id=$4", who.tenantId, unit, periodId, runId);
+      runSelection() + " AND r.id=$4::uuid", who.tenantId, unit, periodId, runId);
   result.success = true;
   result.result = decode(saved[0]);
   co_return result;
