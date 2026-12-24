@@ -34,31 +34,29 @@ const accounts = [
   { id: 'sales', number: '4001', name: 'Sales', type: 3 },
   { id: 'expense', number: '5001', name: 'Expenses', type: 4 },
 ]
-let index = 0
-const lines = []
-function pair(date, debit, credit, amount, opening = false, tagged = false) {
-  const batchId = String(++index)
+// Posted totals as the report service returns them. The database applies the
+// G/L, account and cost-center filters (covered by service_pg_test.cc), so a
+// filtered report gets only the matching postings.
+const postings = []
+function pair(date, debit, credit, amount, tagged = false) {
   for (const [accountId, dr, cr] of [[debit, amount, '0'], [credit, '0', amount]])
-    lines.push({
-      id: String(++index), batchId, batchNumber: 'JV-' + batchId, date, batchDate: date,
-      accountId, accountName: accountId, type: accounts.find((a) => a.id === accountId).type,
-      description: 'Test posting', reference: 'ref', source: 'general_journal',
-      costCenterId: tagged ? 'center-a' : null, costCenter: tagged ? 'Operations' : null, currency: 'GHS', rate: '1',
-      debit: dr, credit: cr, transactionDebit: dr, transactionCredit: cr, opening,
-    })
+    postings.push({ accountId, type: accounts.find((a) => a.id === accountId).type, date, debit: dr, credit: cr, tagged })
 }
-pair('2025-12-31', 'cash', 'equity', '100', true) // opening balances before the period
-pair('2026-01-10', 'cash', 'sales', '50', false, true)
+const totals = ({ accountId, costCenterId } = {}) =>
+  postings
+    .filter((p) => (!accountId || p.accountId === accountId) && (!costCenterId || (costCenterId === 'unassigned') === !p.tagged))
+    .map(({ tagged, ...posting }) => posting)
+pair('2025-12-31', 'cash', 'equity', '100') // opening balances before the period
+pair('2026-01-10', 'cash', 'sales', '50', true)
 pair('2026-01-15', 'expense', 'cash', '20')
 pair('2026-01-20', 'payable', 'bank', '30') // AP payment: payable Dr, bank Cr
-// Fixture lines are the already G/L-filtered snapshot the database returns;
-// transaction-source filtering itself is covered by the PostgreSQL service test.
 const snapshot = {
   companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
-  generatedAt: '2026-02-01T10:00:00Z', through: '2026-01-31', accounts, lines, budgets: [],
+  generatedAt: '2026-02-01T10:00:00Z', through: '2026-01-31', accounts, balances: totals(),
+  postedAccounts: [], costCenters: [{ id: 'center-a', name: 'Operations' }], revaluation: null,
 }
 const base = { startDate: '2026-01-01', endDate: '2026-01-31' }
-const build = (subtype, extra = {}) => buildStandardTrialBalance(snapshot, { ...base, subtype, ...extra })
+const build = (subtype, extra = {}) => buildStandardTrialBalance({ ...snapshot, balances: totals(extra) }, { ...base, subtype, ...extra })
 const rowsOf = (result) => result.report.sections.flatMap((s) => s.rows)
 const byNumber = (result, number) => rowsOf(result).find((r) => r[0] === number)
 
@@ -129,6 +127,18 @@ check(byNumber(unassigned, '4001').join('|') === '4001|Sales|0.00|0.00|0.00|0.00
 
 check(build('III', { accountId: 'petty' }).warnings.some((w) => w.includes('No posted ledger lines')), 'posted-only basis warning when nothing posted in scope')
 
+// Accounts posted to but gone from the chart, or posted under another type:
+// disclosed even when the cost-center filter leaves out their postings.
+const changedChart = {
+  ...snapshot, balances: [...totals({ costCenterId: 'center-a' }), { accountId: 'gone', type: 1, date: '2026-01-10', debit: '0', credit: '7' }],
+  postedAccounts: [{ id: 'gone', name: 'Closed loan', type: 1 }, { id: 'older', name: null, type: 0 }, { id: 'cash', name: 'Cash', type: 1 }],
+}
+const changed = buildStandardTrialBalance(changedChart, { ...base, subtype: 'III', costCenterId: 'center-a' })
+check(changed.report.sections.find((s) => s.title === 'Liability').rows.some((r) => r.join('|') === '[historical]|Closed loan|0.00|0.00|7.00|(7.00)'), 'historical account keeps its posted name and type')
+check(rowsOf(changed).some((r) => r.join('|') === '[historical]|Unavailable account|0.00|0.00|0.00|0.00'), 'unnamed historical account listed')
+check(changed.warnings.some((w) => w.startsWith('Historical account types differ')) && changed.warnings.some((w) => w.startsWith('Historical deleted')), 'chart changes explained')
+check(changed.report.subtitle.includes('Cost center: Operations'), 'cost center name falls back to the posted one')
+
 assert.throws(() => build('I', { startDate: '2026-02-01' }), /Start date must be on or before/)
 checks++
 assert.throws(() => build('I', { endDate: '2026-02-28' }), /within the loaded snapshot/)
@@ -143,22 +153,16 @@ const fxFixtureAccounts = [
   { id: 'fxusd', number: '10007', name: 'Cash in Bank - USD Account', type: 0 },
   { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains', type: 3 },
 ]
-const fxFixtureLines = []
-{
-  const base = {
-    batchId: 'fx-batch', batchNumber: 'JV-9', date: '2026-01-05', batchDate: '2026-01-05',
-    description: 'FX pair', reference: '', source: 'general_journal',
-    costCenterId: null, costCenter: null, opening: false,
-  }
-  fxFixtureLines.push({ id: 'fx-local', ...base, accountId: 'fxrecv', accountName: 'Trade Receivables', type: 0,
-    currency: 'GHS', rate: '1', debit: '10500', credit: '0', transactionDebit: '10500', transactionCredit: '0' })
-  fxFixtureLines.push({ id: 'fx-foreign', ...base, accountId: 'fxusd', accountName: 'Cash in Bank - USD Account', type: 0,
-    currency: 'USD', rate: '10.50', debit: '0', credit: '10500', transactionDebit: '0', transactionCredit: '1000' })
-}
+const fxFixtureBalances = [
+  { accountId: 'fxrecv', type: 0, date: '2026-01-05', debit: '10500.000000', credit: '0.000000' },
+  { accountId: 'fxusd', type: 0, date: '2026-01-05', debit: '0.000000', credit: '10500.000000' },
+]
+/** Restated less recorded credit on the USD bank account. */
+const usdChange = (credit) => [{ accountId: 'fxusd', currencyCode: 'USD', debit: '0.000000', credit }]
 const fxSnapshot = {
   companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
   generatedAt: '2026-02-01T10:00:00Z', through: '2026-01-31', accounts: fxFixtureAccounts,
-  lines: fxFixtureLines, budgets: [],
+  balances: fxFixtureBalances, postedAccounts: [], costCenters: [], revaluation: null,
 }
 const fxBuilt = (options) =>
   buildStandardTrialBalance(fxSnapshot, { startDate: '2026-01-01', endDate: '2026-01-31', subtype: 'I', ...options })
@@ -166,7 +170,7 @@ const fxBuilt = (options) =>
 // Gain run: foreign leg restated to 10,000 (new rate 10.00) -> +500 gain.
 const gain = fxBuilt({
   revalue: {
-    lineAdjustments: { 'fx-foreign': { debit: '0.000000', credit: '10000.000000' } },
+    changes: usdChange('-500.000000'),
     total: '500.000000',
     fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains' },
     sectionTitle: 'Other Income',
@@ -191,7 +195,7 @@ for (const section of gain.report.sections)
 // Loss run: foreign leg restated up to 11,000 -> 500 loss, debited.
 const loss = fxBuilt({
   revalue: {
-    lineAdjustments: { 'fx-foreign': { debit: '0.000000', credit: '11000.000000' } },
+    changes: usdChange('500.000000'),
     total: '-500.000000',
     fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Loss' },
     sectionTitle: 'Other Income',
@@ -207,7 +211,7 @@ check(lossTotal.rows[0][2] === lossTotal.rows[0][3] && lossTotal.rows[0][2] === 
 const gainII = fxBuilt({
   subtype: 'II',
   revalue: {
-    lineAdjustments: { 'fx-foreign': { debit: '0.000000', credit: '10000.000000' } },
+    changes: usdChange('-500.000000'),
     total: '500.000000',
     fxAccount: { id: 'fxgain', number: '9101', name: 'Unrealized Foreign Exchange Gains' },
     sectionTitle: 'Other Income',
@@ -219,7 +223,7 @@ check(byNumber(gainII, '9101').join('|') === '9101|Unrealized Foreign Exchange G
 
 // Checked Revalue without a provisioned account: nothing applied, legacy warning.
 const unapplied = fxBuilt({
-  revalue: { lineAdjustments: {}, total: '0.000000', fxAccount: null, sectionTitle: 'Other Income' },
+  revalue: { changes: usdChange('-500.000000'), total: '0.000000', fxAccount: null, sectionTitle: 'Other Income' },
   ledgerFilters: { revalue: true, ar: false, ap: false },
 })
 check(unapplied.warnings.some((w) => w.includes('Revalue') && w.includes('not applied yet')), 'unapplied revalue warning')

@@ -59,23 +59,21 @@ const ledger = [
   ['2940', 'Retained Earnings', 2, 'stockholder', 0, 0], ['2950', 'Current Earning <Loss>', 2, 'stockholder', 0, 0],
   ['4000', 'Sales', 3, 'sales', 0, -3403.75], ['5000', 'Expenses', 4, 'costs', 10, 40000],
 ]
-const accounts = ledger.map(([number, name, type]) => ({ id: number, number, name, type }))
-const line = (accountId, date, amount, extra = {}) => {
-  const [, accountName, type] = ledger.find(([number]) => number === accountId) ?? [accountId, 'Closed account', 0]
-  return { id: `${accountId}-${date}`, accountId, accountName, type, date, costCenterId: null, costCenter: null, debit: String(Math.max(amount, 0)), credit: String(Math.max(-amount, 0)), ...extra }
-}
-const lines = ledger.flatMap(([number, , , , prior, current]) => [
-  ...(prior ? [line(number, '2025-12-15', prior)] : []),
-  ...(current ? [line(number, '2026-06-15', current)] : []),
+const accounts = ledger.map(([number, name, type, accountHeaderId]) => ({ id: number, number, name, type, accountHeaderId, accountGroupId: null }))
+// Posted totals as the report service returns them, filtered and added up by the
+// database (covered by service_pg_test.cc).
+const posted = (accountId, date, amount, type = ledger.find(([number]) => number === accountId)?.[2] ?? 0) =>
+  ({ accountId, type, date, debit: String(Math.max(amount, 0)), credit: String(Math.max(-amount, 0)) })
+const balances = ledger.flatMap(([number, , , , prior, current]) => [
+  ...(prior ? [posted(number, '2025-12-15', prior)] : []),
+  ...(current ? [posted(number, '2026-06-15', current)] : []),
 ])
 const snapshot = {
   companyName: 'SISCO-DEMO', unitName: 'Head office', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
-  generatedAt: '23-Dec-2026, 20:42', through: '2026-12-31', accounts, lines, budgets: [],
+  generatedAt: '23-Dec-2026, 20:42', through: '2026-12-31', accounts, balances,
+  postedAccounts: [], costCenters: [{ id: 'ops', name: 'Operations' }], revaluation: null,
 }
-const chart = {
-  accounts: ledger.map(([id, , , accountHeaderId]) => ({ id, accountHeaderId, accountGroupId: '' })),
-  controls, heads, currentEarningsAccountId: '2950', retainedEarningsAccountId: '2940',
-}
+const chart = { controls, heads, currentEarningsAccountId: '2950', retainedEarningsAccountId: '2940' }
 const rowsOf = ({ report }) => reportHierarchyRows(report)
 const printed = (result) => rowsOf(result).map((row) => (row.kind === 'heading' ? row.label : row.cells.filter(Boolean).join(' | ')))
 const amountOf = (result, label) => rowsOf(result).find((row) => row.kind === 'record' && row.cells.includes(label))?.cells.slice(result.report.columns.findIndex((c) => c.alignment === 'right'))
@@ -165,7 +163,7 @@ equal([monthEnd('2024-02'), monthEnd('2025-02'), monthEnd('2026-12')], ['2024-02
 equal(amountOf(standard('I', { endDate: '2026-01-31' }), '2950'), ['0.00'], 'as-of date excludes later postings')
 const july = standard('I', {}, { ...snapshot, fiscalMonth: 7 })
 equal([amountOf(july, '2940'), amountOf(july, '2950')], [['(36,606.25)'], ['0.00']], 'fiscal year start moves the earnings split')
-const closed = standard('I', {}, { ...snapshot, lines: [...lines, line('5000', '2025-12-31', -10), line('2940', '2025-12-31', 10)] })
+const closed = standard('I', {}, { ...snapshot, balances: [...balances, posted('5000', '2025-12-31', -10), posted('2940', '2025-12-31', 10)] })
 equal(amountOf(closed, '2940'), ['(10.00)'], 'a posted year-end close is not counted twice')
 
 const unmapped = standard('I', {}, snapshot, { ...chart, currentEarningsAccountId: '', retainedEarningsAccountId: '1200' })
@@ -176,29 +174,30 @@ check(unmapped.warnings.some((w) => w.startsWith('No equity account is mapped'))
 const unread = standard('I', {}, snapshot, { ...chart, currentEarningsAccountId: '', retainedEarningsAccountId: '', earningsMappingsUnavailable: true })
 check(unread.warnings.some((w) => w.startsWith('Default GL Numbers could not be read')), 'a failed lookup is not reported as a missing mapping')
 
-const centred = { ...snapshot, lines: lines.map((l) => (l.accountId === '1206' ? { ...l, costCenterId: 'ops', costCenter: 'Operations' } : l)) }
-const ops = standard('I', { costCenterId: 'ops' }, centred)
-equal(amountOf(ops, 'Total For Asset'), ['24,834.00'], 'cost center filter')
+const ops = standard('I', { costCenterId: 'ops' })
 check(ops.report.subtitle.endsWith('Cost center: Operations'), 'cost center named in the subtitle')
-equal(amountOf(standard('I', { costCenterId: 'unassigned' }, centred), 'Total For Asset'), ['(48,424.25)'], 'unassigned cost center filter')
+check(ops.warnings.some((w) => w.startsWith('Cost-center-filtered')), 'cost center balances may not balance')
+check(standard('I', { costCenterId: 'unassigned' }).report.subtitle.endsWith('Cost center: Unassigned cost center'), 'unassigned scope named in the subtitle')
 
 const odd = standard('I', {}, {
   ...snapshot,
-  accounts: [...accounts, { id: 'x', number: '9999', name: 'Suspense', type: -1 }],
-  lines: [...lines, line('x', '2026-06-01', 5, { type: -1 }), line('gone', '2026-06-01', 7)],
+  accounts: [...accounts, { id: 'x', number: '9999', name: 'Suspense', type: -1, accountHeaderId: null, accountGroupId: null }],
+  balances: [...balances, posted('x', '2026-06-01', 5, -1), posted('gone', '2026-06-01', 7)],
+  postedAccounts: [{ id: 'gone', name: 'Closed account', type: 0 }],
 })
 equal(amountOf(odd, '9999'), ['5.00'], 'unknown account disclosed')
 equal(amountOf(odd, 'Total For Asset'), ['(23,583.25)'], 'unknown excluded and historical account included')
+equal(amountOf(odd, 'Closed account'), ['7.00'], 'historical account keeps its posted name')
 check(odd.warnings.some((w) => w.startsWith('Unknown AccountType')) && odd.warnings.some((w) => w.startsWith('Historical deleted')), 'unusual accounts explained')
 check(standard('I', { ledgerFilters: { ar: true, ap: true } }).warnings.some((w) => w.startsWith('A/R and AP ledger-type filters not applied yet')), 'A/R and AP boxes do not pretend to filter')
 check(!detail.warnings.some((w) => w.includes('ledger-type')), 'no filter warning by default')
-const empty = standard('I', {}, { ...snapshot, lines: [] })
+const empty = standard('I', {}, { ...snapshot, balances: [] })
 equal(amountOf(empty, 'Total Liability & Equity'), ['0.00'], 'empty ledger still prints totals')
 assert.throws(() => standard('I', { endDate: '2027-01-31' }), /within the loaded snapshot/); checks++
 assert.throws(() => standard('I', { endDate: '2026-02-30' }), /valid report dates/); checks++
 
 // --- Warnings stay on the page and are never printed ------------------------
-const unbalanced = { ...snapshot, lines: [...lines, line('1201', '2025-12-20', 5)] }
+const unbalanced = { ...snapshot, balances: [...balances, posted('1201', '2025-12-20', 5)] }
 for (const result of [...['I', 'II', 'III'].map((s) => standard(s, {}, unbalanced)), prior('I', unbalanced), prior('II', unbalanced), compare({}, unbalanced)]) {
   check(result.warnings.some((w) => w.startsWith('Balance sheet does not balance')), `${result.report.id} still warns on the page`)
   check(!printed(result).some((row) => row.includes('Report notes') || result.warnings.some((w) => row.includes(w))), `${result.report.id} prints no report notes`)

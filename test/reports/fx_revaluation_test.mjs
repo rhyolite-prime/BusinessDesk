@@ -39,7 +39,7 @@ async function loadTsModule(rel) {
 }
 
 const fxMod = await import(await loadTsModule('frontend/app/features/reports/fx-revaluation.ts'))
-const { foreignCurrenciesForReport, computeFxRevaluation, fxAccountDefaultName, findFxAccounts, buildFxJournalProposal } = fxMod
+const { fxRevaluationPlan, fxAccountDefaultName, findFxAccounts, buildFxJournalProposal } = fxMod
 const { parseLedgerAmount, formatLedgerAmount, convertBaseToTransactionAmount, convertLedgerAmount, parseLedgerRate } = await import(
   await loadTsModule('frontend/app/features/ledger/money.ts')
 )
@@ -48,10 +48,6 @@ const { buildStandardTrialBalance } = await import(
   await loadTsModule('frontend/app/features/reports/standard-trial-balance.ts')
 )
 
-// --- Sample transactions (each pairs a foreign cash line with the local
-// 11001-Trade Receivables leg, "normalized to a local equivalent"):
-// T1 05/01/2026 USD 1,000 @10.50 = 10,500 | T2 12/01/2026 GBP 2,000 @13.40 = 26,800
-// T3 20/01/2026 USD 2,500 @10.65 = 26,625 | T5 15/02/2026 GBP 3,200 @13.70 = 43,840
 const accounts = [
   { id: 'acc-recv', accountNumber: '11001', accountName: 'Trade Receivables', type: 0, currencyId: null, status: 'active', isControlAccount: false, allowManualPosting: true, accountHeaderId: 'head-a' },
   { id: 'acc-usd', accountNumber: '10007', accountName: 'Cash in Bank - USD Account', type: 0, currencyId: 'cur-usd', status: 'active', isControlAccount: false, allowManualPosting: true, accountHeaderId: 'head-a' },
@@ -59,79 +55,22 @@ const accounts = [
   { id: 'acc-fx', accountNumber: '9101', accountName: 'Unrealized Foreign Exchange Gains', type: 3, currencyId: null, status: 'active', isControlAccount: false, allowManualPosting: true, accountHeaderId: 'head-o' },
   { id: 'acc-cash', accountNumber: '10001', accountName: 'Cash', type: 0, currencyId: null, status: 'active', isControlAccount: false, allowManualPosting: true, accountHeaderId: 'head-a' },
 ]
-const lines = []
-let seq = 0
-function pair(date, localAmount, foreign) {
-  const batchId = `b${++seq}`
-  const base = {
-    batchId, batchNumber: `JV-${seq}`, description: 'Sample pair', reference: '', source: 'general_journal',
-    costCenterId: null, costCenter: null, date, batchDate: date, opening: false,
-  }
-  lines.push({ id: `l${++seq}`, ...base, accountId: 'acc-recv', accountName: 'Trade Receivables', type: 0,
-    currency: 'GHS', rate: '1', debit: localAmount, credit: '0', transactionDebit: localAmount, transactionCredit: '0' })
-  lines.push({ id: `l${++seq}`, ...base, accountId: foreign.accountId, accountName: foreign.accountName, type: 0,
-    currency: foreign.currency, rate: foreign.rate, debit: '0', credit: localAmount,
-    transactionDebit: '0', transactionCredit: foreign.amount })
-}
-pair('2026-01-05', '10500', { accountId: 'acc-usd', accountName: 'Cash in Bank - USD Account', currency: 'USD', rate: '10.50', amount: '1000' })
-pair('2026-01-12', '26800', { accountId: 'acc-gbp', accountName: 'Cash in Bank - GBP Account', currency: 'GBP', rate: '13.40', amount: '2000' })
-pair('2026-01-20', '26625', { accountId: 'acc-usd', accountName: 'Cash in Bank - USD Account', currency: 'USD', rate: '10.65', amount: '2500' })
-pair('2026-02-15', '43840', { accountId: 'acc-gbp', accountName: 'Cash in Bank - GBP Account', currency: 'GBP', rate: '13.70', amount: '3200' })
-
-const snapshot = {
-  companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
-  generatedAt: '2026-03-01T08:00:00Z', through: '2026-02-28', accounts, lines, budgets: [],
-}
-const fullPeriod = { startDate: '2026-01-01', endDate: '2026-02-28' }
-const foreignLineIds = lines.filter((l) => l.currency !== 'GHS').map((l) => l.id)
-const localLineIds = lines.filter((l) => l.currency === 'GHS').map((l) => l.id)
-
-// --- foreignCurrenciesForReport: distinct foreign currencies only, latest rate
+// The report service finds the currencies and restates the lines (covered by
+// service_pg_test.cc); the plan nets its changes per account and in total.
 {
-  const currencies = foreignCurrenciesForReport(snapshot, fullPeriod)
-  check(currencies.length === 2, 'two distinct foreign currencies in period')
-  check(currencies[0].code === 'GBP' && currencies[0].currentRate === '13.70', 'GBP latest rate from the Feb pair')
-  check(currencies[1].code === 'USD' && currencies[1].currentRate === '10.65', 'USD latest rate from the Jan 20 pair')
-  const january = foreignCurrenciesForReport(snapshot, { startDate: '2026-01-01', endDate: '2026-01-31' })
-  check(january.find((c) => c.code === 'GBP')?.currentRate === '13.40', 'rate respects the report period')
-  check(foreignCurrenciesForReport(snapshot, { startDate: '2026-03-01', endDate: '2026-03-31' }).length === 0, 'empty period has no currencies')
-}
-
-// --- computeFxRevaluation: pair-by-pair restatement at the entered rates
-{
-  const plan = computeFxRevaluation(snapshot, fullPeriod, { USD: '11.00', GBP: '13.00' })
-  check(plan.accountDeltas.length === 2, 'one delta per foreign account')
-  check(plan.accountDeltas[0].accountId === 'acc-gbp' && plan.accountDeltas[0].delta === '3040.000000',
-    'GBP gain: (2000+3200)x13 restated vs 26800+43840 recorded')
-  check(plan.accountDeltas[1].accountId === 'acc-usd' && plan.accountDeltas[1].delta === '-1375.000000',
-    'USD loss: (1000+2500)x11 restated vs 10500+26625 recorded')
-  check(plan.total === '1665.000000', 'running total of gains/losses across transactions')
-  check(plan.currencies.find((c) => c.code === 'USD')?.newRate === '11.00', 'entered USD rate recorded')
-  check(plan.currencies.find((c) => c.code === 'GBP')?.newRate === '13.00', 'entered GBP rate recorded')
-  // Only the foreign legs are restated; the normalized local legs stay put.
-  for (const id of foreignLineIds) {
-    const adj = plan.lineAdjustments[id]
-    check(!!adj && typeof adj.credit === 'string' && typeof adj.debit === 'string', `adjustment present for ${id}`)
-  }
-  for (const id of localLineIds) check(plan.lineAdjustments[id] === undefined, `local leg untouched (${id})`)
-  const t1 = plan.lineAdjustments[foreignLineIds[0]]
-  check(t1.credit === '11000.000000' && t1.debit === '0.000000', 'T1 USD 1,000 restated at 11.00')
-  const t3 = plan.lineAdjustments[foreignLineIds[2]]
-  check(t3.credit === '27500.000000', 'T3 USD 2,500 restated at 11.00')
-}
-
-// --- default rates (untouched modal) restate older pairs to the latest rate
-{
-  const plan = computeFxRevaluation(snapshot, fullPeriod, {})
-  check(plan.currencies.every((c) => c.newRate === c.currentRate), 'defaults equal current rates')
-  check(plan.accountDeltas.find((d) => d.accountId === 'acc-usd')?.delta === '-150.000000',
-    'USD: T1 restated 1000x10.65=10650 vs 10500, T3 already at 10.65')
-  check(plan.accountDeltas.find((d) => d.accountId === 'acc-gbp')?.delta === '-600.000000',
-    'GBP: T2 restated 2000x13.70=27400 vs 26800, T5 already at 13.70')
-  check(plan.total === '-750.000000', 'default-rate running total')
-  // Invalid/zero rates cannot break the run: they fall back to the current rate.
-  const safe = computeFxRevaluation(snapshot, fullPeriod, { USD: '0', GBP: 'nonsense' })
-  check(safe.currencies.every((c) => c.newRate === c.currentRate), 'invalid rates fall back to current')
+  const plan = fxRevaluationPlan({
+    currencies: [],
+    changes: [
+      { accountId: 'acc-gbp', currencyCode: 'GBP', debit: '3040.000000', credit: '0.000000' },
+      { accountId: 'acc-usd', currencyCode: 'USD', debit: '-0.250000', credit: '1374.750000' },
+      { accountId: 'acc-cash', currencyCode: 'EUR', debit: '5.000001', credit: '5.000001' },
+    ],
+  })
+  check(plan.accountDeltas.map((d) => `${d.accountId} ${d.currencyCode} ${d.delta}`).join() ===
+    'acc-gbp GBP 3040.000000,acc-usd USD -1375.000000,acc-cash EUR 0.000000', 'debit less credit change per account')
+  check(plan.total === '1665.000000', 'signed total of gains and losses')
+  const none = fxRevaluationPlan({ currencies: [], changes: [] })
+  check(none.accountDeltas.length === 0 && none.total === '0.000000', 'nothing to restate')
 }
 
 // --- fxAccountDefaultName / findFxAccounts
@@ -244,16 +183,27 @@ for (const [units, text] of [
 
 // --- An edited rate producing a fractional net loss renders and is proposed
 // in full (regression: "Invalid ledger decimal in report snapshot.").
-for (const [rate, total] of [['10.6501', '-150.350000'], ['10.6073', '-0.550000']]) {
-  const usd = { ...snapshot, lines: lines.filter((l) => ['2026-01-05', '2026-01-20'].includes(l.date)) }
-  const plan = computeFxRevaluation(usd, fullPeriod, { USD: rate })
+const snapshot = {
+  companyName: 'Example', unitName: 'HQ', currencyCode: 'GHS', decimals: 2, fiscalMonth: 1,
+  generatedAt: '2026-03-01T08:00:00Z', through: '2026-02-28',
+  accounts: accounts.map((a) => ({ id: a.id, number: a.accountNumber, name: a.accountName, type: a.type })),
+  balances: [
+    { accountId: 'acc-recv', type: 0, date: '2026-01-05', debit: '37125.000000', credit: '0.000000' },
+    { accountId: 'acc-usd', type: 0, date: '2026-01-05', debit: '0.000000', credit: '37125.000000' },
+  ],
+  postedAccounts: [], costCenters: [], revaluation: null,
+}
+for (const [rate, total, change] of [['10.6501', '-150.350000', '150.350000'], ['10.6073', '-0.550000', '0.550000']]) {
+  // USD 1,000 and 2,500 paid out at 10.50 and 10.65, restated at the new rate.
+  const changes = [{ accountId: 'acc-usd', currencyCode: 'USD', debit: '0.000000', credit: change }]
+  const plan = fxRevaluationPlan({ currencies: [], changes })
   check(plan.total === total && plan.accountDeltas[0].delta === total, `fractional loss at ${rate}`)
   check(fxAccountDefaultName(plan.total) === 'Unrealized Foreign Exchange Loss', 'fractional loss is named a loss')
   const fxAccount = { id: 'acc-fx', number: '9101', name: 'Unrealized Foreign Exchange Loss' }
   for (const subtype of ['I', 'II', 'III']) {
     const { report, warnings } = buildStandardTrialBalance(
-      { ...usd, accounts: accounts.map((a) => ({ id: a.id, number: a.accountNumber, name: a.accountName, type: a.type })) },
-      { subtype, ...fullPeriod, revalue: { lineAdjustments: plan.lineAdjustments, total, fxAccount, sectionTitle: 'Other Income' } },
+      snapshot,
+      { subtype, startDate: '2026-01-01', endDate: '2026-02-28', revalue: { changes, total, fxAccount, sectionTitle: 'Other Income' } },
     )
     const row = report.sections.find((s) => s.title === 'Other Income').rows[0]
     check(row[subtype === 'I' ? 2 : 3] === total.slice(1, -4), `type ${subtype} presents the loss as a debit`)

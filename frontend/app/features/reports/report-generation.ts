@@ -1,7 +1,7 @@
 import type { AccountDetail } from '../ledger/account-detail-types'
 import type { LedgerAccountControl } from '../ledger/setup-data'
 import type { BalanceSheetChart } from './balance-sheet'
-import type { FinancialSnapshot } from './financial-reports'
+import type { BalanceSnapshot } from './financial-reports'
 import type { ReportParamsState, TrialBalanceAccountScope } from './report-params'
 import {
   findReportOption,
@@ -20,7 +20,7 @@ export interface ReportGenerationRequest {
   reportTypeId: string
   reportOptionId: string
   reportSubtype: string
-  params: Record<string, string | boolean>
+  params: Record<string, string | boolean | Record<string, string>>
 }
 
 export interface ReportGenerationParams {
@@ -31,6 +31,8 @@ export interface ReportGenerationParams {
   selectedPeriodId?: string
   accountScope?: TrialBalanceAccountScope
   revalue?: boolean
+  /** New rate by currency code, with Revalue; other currencies keep their current rate. */
+  rates?: Record<string, string>
   gl?: boolean
   ar?: boolean
   ap?: boolean
@@ -75,27 +77,27 @@ export type ReportGenerationResponse =
   | {
       implemented: true
       kind: 'standard-trial-balance'
-      snapshot: FinancialSnapshot
+      snapshot: BalanceSnapshot
       unitTimeZone: string
     }
   | {
       implemented: true
       kind: 'prior-period-trial-balance'
-      snapshot: FinancialSnapshot
+      snapshot: BalanceSnapshot
       unitTimeZone: string
       period: ReportGenerationPeriod
     }
   | {
       implemented: true
       kind: 'standard-balance-sheet' | 'comparative-balance-sheet'
-      snapshot: FinancialSnapshot
+      snapshot: BalanceSnapshot
       chart: BalanceSheetChart
       unitTimeZone: string
     }
   | {
       implemented: true
       kind: 'prior-period-balance-sheet'
-      snapshot: FinancialSnapshot
+      snapshot: BalanceSnapshot
       chart: BalanceSheetChart
       unitTimeZone: string
       period: ReportGenerationPeriod
@@ -111,11 +113,12 @@ export function buildReportGenerationRequest(input: {
   accountingUnitId: string
   selection: { typeId: string; optionId: string; subtype: string }
   params: ReportParamsState
+  revalueRates?: Record<string, string>
 }): ReportGenerationRequest {
   const { selection, params } = input
   const type = findReportType(selection.typeId)
   const option = type ? findReportOption(type, selection.optionId) : undefined
-  let requestParams: Record<string, string | boolean> = {}
+  let requestParams: ReportGenerationRequest['params'] = {}
   if (option) {
     const common = { accountId: params.accountId, costCenterId: params.costCenterId }
     switch (option.params) {
@@ -129,6 +132,7 @@ export function buildReportGenerationRequest(input: {
           ...common,
           accountScope: params.trialBalanceAccountScope,
           revalue: params.tbRevalue,
+          ...(params.tbRevalue ? { rates: input.revalueRates ?? {} } : {}),
           gl: params.tbGl,
           ar: params.tbAr,
           ap: params.tbAp,
@@ -223,6 +227,20 @@ function optionalBoolean(value: unknown, label: string, defaultValue = false): b
   return value
 }
 
+/** Same limits as the journal API: positive, up to 10 whole and 10 decimal digits. */
+function optionalRates(value: unknown): Record<string, string> {
+  if (value === undefined) return {}
+  if (!isRecord(value) || Object.keys(value).length > 200) throw new Error('Exchange rates must be listed by currency code.')
+  return Object.fromEntries(
+    Object.entries(value).map(([code, rate]) => {
+      if (!/^.{1,3}$/.test(code)) throw new Error('Exchange rates must be listed by currency code.')
+      if (typeof rate !== 'string' || !/^\d{1,10}(\.\d{1,10})?$/.test(rate) || !/[1-9]/.test(rate))
+        throw new Error(`Enter a valid exchange rate for ${code}.`)
+      return [code, rate]
+    }),
+  )
+}
+
 export function validateReportGenerationRequest(value: unknown): ValidatedReportGenerationRequest {
   if (!isRecord(value)) throw new Error('Report request must be an object.')
   assertAllowedKeys(value, ['accountingUnitId', 'reportTypeId', 'reportOptionId', 'reportSubtype', 'params'], 'report request field')
@@ -251,12 +269,13 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
 
   switch (reportOption.params) {
     case 'trial-balance': {
-      assertAllowedKeys(rawParams, ['startDate', 'endDate', 'accountId', 'costCenterId', 'accountScope', 'revalue', 'gl', 'ar', 'ap'], 'report parameter')
+      assertAllowedKeys(rawParams, ['startDate', 'endDate', 'accountId', 'costCenterId', 'accountScope', 'revalue', 'rates', 'gl', 'ar', 'ap'], 'report parameter')
       params.startDate = requiredDate(rawParams.startDate, 'start date')
       params.endDate = requiredDate(rawParams.endDate, 'end date')
       if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
       params.accountScope = optionalScope(rawParams.accountScope)
       params.revalue = optionalBoolean(rawParams.revalue, 'Revalue')
+      params.rates = optionalRates(rawParams.rates)
       params.gl = optionalBoolean(rawParams.gl, 'G/L', true)
       params.ar = optionalBoolean(rawParams.ar, 'A/R')
       params.ap = optionalBoolean(rawParams.ap, 'AP')
