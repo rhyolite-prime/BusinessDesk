@@ -1,8 +1,13 @@
 import { createError, readBody, setHeader, type H3Event } from 'h3'
 import { monthEnd, type BalanceSheetChart } from '../../app/features/reports/balance-sheet'
-import type { BalanceSnapshot } from '../../app/features/reports/financial-reports'
+import type { BalanceSnapshot, ReportBudget } from '../../app/features/reports/financial-reports'
+import {
+  crossTabMonths,
+  crossTabQuarters,
+} from '../../app/features/reports/operating-statement'
 import {
   validateReportGenerationRequest,
+  type OperatingStatementChart,
   type ReportGenerationResponse,
 } from '../../app/features/reports/report-generation'
 import { checkAuthOrigin } from '../../layers/shared/server/utils/tenant-auth'
@@ -103,6 +108,123 @@ async function postedBalances(event: H3Event, accountingUnitId: string, query: B
       statusMessage: messages[status] || 'Financial report service unavailable. Verify ledger prerequisites.',
     })
   }
+}
+
+/** Chart headings for the operating statements: controls and account heads. */
+async function statementChart(event: H3Event, accountingUnitId: string): Promise<OperatingStatementChart> {
+  const [controls, heads] = await Promise.all([
+    allSetupPages(event, 'account-controls', accountingUnitId),
+    allSetupPages(event, 'account-heads', accountingUnitId),
+  ])
+  return {
+    controls: controls.map(({ id, accountHeaderName, accountGroupId, parentAccountHeaderId }) => ({
+      id,
+      accountHeaderName,
+      accountGroupId,
+      parentAccountHeaderId,
+    })),
+    heads: heads.map(({ id, name, parentId }) => ({ id, name, parentId })),
+  }
+}
+
+/**
+ * Approved/closed monthly budgets as the financial snapshot reports them,
+ * limited to months up to `through` (the same cut-off the line snapshot
+ * applies). Cost-center and period scoping happen in the report builder.
+ */
+async function approvedBudgets(event: H3Event, accountingUnitId: string, through: string): Promise<ReportBudget[]> {
+  const { accessToken } = await requireBusinessDeskSession(event)
+  const config = useRuntimeConfig(event)
+  const base = String(config.ledgerApiBaseUrl || config.authApiBaseUrl || '').replace(/\/$/, '')
+  if (!base) throw createError({ statusCode: 503, statusMessage: 'Budget API is not configured.' })
+  const cutoff = through.slice(0, 7)
+  try {
+    const result = await $fetch<{ success: boolean; result?: { data?: unknown[] }; error?: { code?: string; message?: string } }>(
+      `${base}/api/v1/ledger/budgets`,
+      {
+        method: 'GET',
+        query: { accountingUnitId },
+        headers: { authorization: `Bearer ${accessToken}` },
+        retry: 0,
+        timeout: 60000,
+      },
+    )
+    if (!result.success)
+      throw createError({ statusCode: result.error?.code === 'validation_error' ? 400 : 503, statusMessage: result.error?.message || 'Budget service returned an unexpected response.' })
+    const rows: ReportBudget[] = []
+    for (const budget of Array.isArray(result.result?.data) ? result.result!.data! : []) {
+      const record = budget as { status?: unknown; accountId?: unknown; costCenterId?: unknown; details?: unknown }
+      if (!['approved', 'closed'].includes(String(record.status))) continue
+      if (typeof record.accountId !== 'string') continue
+      for (const detail of Array.isArray(record.details) ? record.details : []) {
+        const line = detail as { year?: unknown; month?: unknown; budgetAmount?: unknown; revisedAmount?: unknown }
+        const year = Number(line.year),
+          month = Number(line.month)
+        if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) continue
+        const key = `${year}-${String(month).padStart(2, '0')}`
+        if (key > cutoff) continue
+        rows.push({
+          accountId: record.accountId,
+          costCenterId: typeof record.costCenterId === 'string' && record.costCenterId ? record.costCenterId : null,
+          year,
+          month,
+          original: String(line.budgetAmount ?? '0'),
+          revised: String(line.revisedAmount ?? '0'),
+        })
+      }
+    }
+    return rows
+  } catch (e: any) {
+    if (e?.statusCode || e?.status) throw e
+    const status = e?.response?.status
+    const code = e?.data?.error?.code || e?.response?._data?.error?.code
+    if (code === 'schema_not_ready')
+      throw createError({
+        statusCode: 503,
+        statusMessage: 'Budget database upgrade required. Apply migrations 011_budgets.sql, 048_budget_approval.sql, 049_budgets_cost_center.sql and 050_budget_schedule_index.sql to the backend database.',
+      })
+    const messages: Record<number, string> = {
+      400: 'Check the report dates and budget scope.',
+      401: 'Sign in again.',
+      403: 'Tenant access required.',
+      404: 'Active accounting unit not found.',
+    }
+    throw createError({ statusCode: messages[status] ? status : 503, statusMessage: messages[status] || 'Budget service unavailable. Please retry.' })
+  }
+}
+
+/** First day of the calendar month containing an ISO date. */
+const monthStartOf = (date: string) => `${date.slice(0, 7)}-01`
+
+/** Last day of the YYYY-MM month. */
+function monthEndOf(month: string): string {
+  const date = new Date(`${month}-01T00:00:00Z`)
+  date.setUTCMonth(date.getUTCMonth() + 1, 0)
+  return date.toISOString().slice(0, 10)
+}
+
+/**
+ * One snapshot for a multi-column report: the latest column's metadata with
+ * the cost centers and posted accounts of every column. The amounts live on
+ * the columns; the builder never reads `balances` for these kinds.
+ */
+function mergedColumnSnapshot(snapshots: BalanceSnapshot[], through: string): BalanceSnapshot {
+  const base = snapshots.reduce((latest, item) => (item.through > latest.through ? item : latest), snapshots[0]!)
+  const centers = new Map(snapshots.flatMap((item) => item.costCenters).map((center) => [center.id, center]))
+  const posted = new Map(
+    snapshots.flatMap((item) => item.postedAccounts).map((account) => [`${account.id}:${account.type}`, account]),
+  )
+  return { ...base, through, balances: [], costCenters: [...centers.values()], postedAccounts: [...posted.values()] }
+}
+
+/** The unit's first fiscal-year month; a missing profile means January. */
+async function fiscalMonthFor(event: H3Event): Promise<number> {
+  const profile = await companyProfileRequest(event, 'GET').catch((e: any) => {
+    if (e?.statusCode === 404 || e?.status === 404) return null
+    throw e
+  })
+  const month = Number((profile as { firstMonthOfFiscalYear?: unknown } | null)?.firstMonthOfFiscalYear)
+  return Number.isInteger(month) && month >= 1 && month <= 12 ? month : 1
 }
 
 interface ReportAccountingPeriod {
@@ -312,6 +434,118 @@ export async function reportGenerationRequest(event: H3Event): Promise<ReportGen
     const data = { implemented: true as const, snapshot, chart, unitTimeZone: String(unit?.timeZone || 'UTC') }
     if (period) return { ...data, kind: 'prior-period-balance-sheet', period }
     return { ...data, kind: reportOption.id === 'balance-sheet' ? 'standard-balance-sheet' : 'comparative-balance-sheet' }
+  }
+
+  // Operating Statement reports: Basic, Budget, Prior period, Expenditure
+  // Returns, Comparative, Revenue and Cross Tab. Each loads the posted
+  // totals the report needs — one query per amount window for the two
+  // multi-column reports, so every month/quarter column is exact — plus the
+  // chart headings and, where the sample budgets, the approved budgets.
+  if (reportType.id === 'operating-statement') {
+    const optionId = reportOption.id
+    const period =
+      optionId === 'prior-period' ? await accountingPeriodForReport(event, accountingUnitId, params.selectedPeriodId!) : null
+    const [chart, unit] = await Promise.all([
+      statementChart(event, accountingUnitId),
+      ledgerSetupRequest(event, `accounting-units/${accountingUnitId}`, 'GET', undefined, undefined, 'accounting-units').catch(
+        () => null,
+      ),
+    ])
+    const unitTimeZone = String(unit?.timeZone || 'UTC')
+    const through = period?.endDate ?? params.endDate!
+    const costCenterId = params.costCenterId
+    const load = (from: string | undefined, to: string) =>
+      postedBalances(event, accountingUnitId, { from, through: to, costCenterId, gl: params.gl })
+
+    if (optionId === 'basic') {
+      const snapshot = await load(monthStartOf(through), through)
+      return { implemented: true, kind: 'operating-basic', snapshot, chart, unitTimeZone }
+    }
+
+    if (optionId === 'budget') {
+      const [snapshot, budgets] = await Promise.all([
+        load(monthStartOf(through), through),
+        approvedBudgets(event, accountingUnitId, through),
+      ])
+      return { implemented: true, kind: 'operating-budget', snapshot, chart, budgets, unitTimeZone }
+    }
+
+    if (optionId === 'prior-period') {
+      // Prior period has no G/L checkbox: reports default to G/L transactions.
+      const snapshot = await load(period!.beginDate, period!.endDate)
+      return { implemented: true, kind: 'operating-prior-period', snapshot, chart, unitTimeZone, period: period! }
+    }
+
+    if (optionId === 'expenditure-returns') {
+      const [snapshot, budgets] = await Promise.all([
+        load(monthStartOf(through), through),
+        approvedBudgets(event, accountingUnitId, through),
+      ])
+      return { implemented: true, kind: 'operating-expenditure', snapshot, chart, budgets, unitTimeZone }
+    }
+
+    if (optionId === 'comparative') {
+      // One query per month: the posted totals only split at the period
+      // start and fiscal-year boundaries, so each month needs its own window.
+      const months = [params.firstMonth!, params.secondMonth!]
+      const loaded = await Promise.all(
+        months.map(async (month) => {
+          const start = `${month}-01`
+          const end = monthEndOf(month)
+          const snapshot = await postedBalances(event, accountingUnitId, { from: start, through: end, costCenterId })
+          return { snapshot, column: { start, end, balances: snapshot.balances } }
+        }),
+      )
+      return {
+        implemented: true,
+        kind: 'operating-comparative',
+        snapshot: mergedColumnSnapshot(loaded.map((item) => item.snapshot), loaded.map((item) => item.column.end).sort().at(-1)!),
+        chart,
+        columns: loaded.map((item) => item.column),
+        unitTimeZone,
+      }
+    }
+
+    if (optionId === 'revenue') {
+      const [snapshot, budgets] = await Promise.all([
+        postedBalances(event, accountingUnitId, { through, costCenterId }),
+        approvedBudgets(event, accountingUnitId, through),
+      ])
+      return { implemented: true, kind: 'operating-revenue', snapshot, chart, budgets, unitTimeZone }
+    }
+
+    if (optionId === 'cross-tab') {
+      // One query per month (Cumulative) or per quarter (Quarter 1..4), so
+      // every column holds exactly its own window's posted totals.
+      const fiscalMonth = await fiscalMonthFor(event)
+      const windows =
+        reportSubtype === 'cumulative'
+          ? crossTabMonths(through, fiscalMonth)
+          : crossTabQuarters(through, fiscalMonth, Number(reportSubtype.slice(1)) || 0)
+      const loaded = await Promise.all(
+        windows.map(async (window) => {
+          if (window.start > through) return null
+          const end = window.end < through ? window.end : through
+          const snapshot = await postedBalances(event, accountingUnitId, { from: window.start, through: end, costCenterId, gl: params.gl })
+          return { snapshot, column: { start: window.start, end, balances: snapshot.balances } }
+        }),
+      )
+      const snapshots = loaded.flatMap((item) => (item ? [item.snapshot] : []))
+      const meta = snapshots.length
+        ? mergedColumnSnapshot(snapshots, through)
+        : await postedBalances(event, accountingUnitId, { through, costCenterId, gl: params.gl })
+      return {
+        implemented: true,
+        kind: 'operating-cross-tab',
+        snapshot: meta,
+        chart,
+        columns: windows.map(
+          (window, index) => loaded[index]?.column ?? { start: window.start, end: window.end, balances: [] },
+        ),
+        subtype: reportSubtype,
+        unitTimeZone,
+      }
+    }
   }
 
   return {

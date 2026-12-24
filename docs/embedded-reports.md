@@ -97,6 +97,9 @@ After installing frontend dependencies:
 - `node test/ledger/chart_of_accounts_report_test.mjs`
 - `node test/ledger/report_export_files_test.mjs` (real 500-record wrapped PDF,
   XLSX and DOCX exports; artifacts written only to `/tmp/businessdesk-report-tests`)
+- `node test/reports/operating_statement_test.mjs` and
+  `node test/reports/operating_statement_post_test.mjs` (Operating Statement
+  builders and request contract; same shared viewer/export model)
 - `PICKER_BROWSER_DEPS=/path/to/deps node test/ledger/reports_browser_test.mjs`
   requires playwright-core, @playwright/test and @sparticuz/chromium plus its
   platform libraries. Uses built Nuxt with a controlled upstream, not live Drogon.

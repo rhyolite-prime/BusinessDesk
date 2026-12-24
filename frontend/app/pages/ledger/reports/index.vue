@@ -10,6 +10,10 @@ import {
   type BalanceSheetResult,
 } from '../../../features/reports/balance-sheet'
 import { chartOfAccountsReport } from '../../../features/reports/chart-of-accounts'
+import {
+  buildOperatingReport,
+  isOperatingReportResponse,
+} from '../../../features/reports/operating-statement'
 import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import type { EmbeddedReport } from '../../../features/reports/report-types'
 import type { BalanceSnapshot, LedgerRevaluation } from '../../../features/reports/financial-reports'
@@ -481,6 +485,33 @@ async function generate({ ratesConfirmed = false } = {}) {
       data.kind === 'comparative-balance-sheet'
     ) {
       const result = balanceSheetReport(data, costCenterName)
+      report.value = result.report
+      reportWarnings.value = result.warnings
+      return
+    }
+    // Operating Statement reports: Basic, Budget, Prior period, Expenditure
+    // Returns, Comparative, Revenue and Cross Tab, built to the samples in
+    // report-templates/ from the posted totals and chart headings.
+    if (isOperatingReportResponse(data)) {
+      const result = buildOperatingReport(
+        {
+          ...data,
+          snapshot: {
+            ...data.snapshot,
+            generatedAt: formatReportTimestamp(data.snapshot.generatedAt, data.unitTimeZone || 'UTC'),
+          },
+        },
+        {
+          endDate: params.endDate,
+          firstMonth: params.osFirstMonth,
+          secondMonth: params.osSecondMonth,
+          withoutTransactions: params.osWithoutTransactions,
+          ledgerFilters: { ar: params.osAr, ap: params.osAp },
+          costCenterId: params.costCenterId,
+          costCenterName,
+        },
+      )
+      if (current !== generation) return
       report.value = result.report
       reportWarnings.value = result.warnings
       return
