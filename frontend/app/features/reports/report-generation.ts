@@ -1,7 +1,7 @@
 import type { AccountDetail } from '../ledger/account-detail-types'
 import type { LedgerAccountControl } from '../ledger/setup-data'
 import type { BalanceSheetChart } from './balance-sheet'
-import type { BalanceSnapshot } from './financial-reports'
+import type { BalanceSnapshot, PostedBalance, ReportBudget } from './financial-reports'
 import type { ReportParamsState, TrialBalanceAccountScope } from './report-params'
 import {
   findReportOption,
@@ -63,6 +63,27 @@ export interface ReportGenerationPeriod {
   status: string
 }
 
+/**
+ * Chart headings for the operating statements: the same account controls and
+ * account heads the balance sheets group by, without the Default GL Numbers
+ * earnings mappings.
+ */
+export interface OperatingStatementChart {
+  controls: { id: string; accountHeaderName: string; accountGroupId: string; parentAccountHeaderId: string | null }[]
+  heads: { id: string; name: string; parentId?: string | null }[]
+}
+
+/**
+ * One amount column of a multi-column operating statement (a month of the
+ * comparative, or a month/quarter of the cross tab): posted totals for the
+ * column window, added up per account by the report builder.
+ */
+export interface OperatingStatementColumn {
+  start: string
+  end: string
+  balances: PostedBalance[]
+}
+
 export type ReportGenerationResponse =
   | {
       implemented: true
@@ -101,6 +122,63 @@ export type ReportGenerationResponse =
       chart: BalanceSheetChart
       unitTimeZone: string
       period: ReportGenerationPeriod
+    }
+  | {
+      implemented: true
+      kind: 'operating-basic'
+      snapshot: BalanceSnapshot
+      chart: OperatingStatementChart
+      unitTimeZone: string
+    }
+  | {
+      implemented: true
+      kind: 'operating-budget'
+      snapshot: BalanceSnapshot
+      chart: OperatingStatementChart
+      budgets: ReportBudget[]
+      unitTimeZone: string
+    }
+  | {
+      implemented: true
+      kind: 'operating-prior-period'
+      snapshot: BalanceSnapshot
+      chart: OperatingStatementChart
+      unitTimeZone: string
+      period: ReportGenerationPeriod
+    }
+  | {
+      implemented: true
+      kind: 'operating-expenditure'
+      snapshot: BalanceSnapshot
+      chart: OperatingStatementChart
+      budgets: ReportBudget[]
+      unitTimeZone: string
+    }
+  | {
+      implemented: true
+      kind: 'operating-comparative'
+      snapshot: BalanceSnapshot
+      chart: OperatingStatementChart
+      columns: OperatingStatementColumn[]
+      unitTimeZone: string
+    }
+  | {
+      implemented: true
+      kind: 'operating-revenue'
+      snapshot: BalanceSnapshot
+      chart: OperatingStatementChart
+      budgets: ReportBudget[]
+      unitTimeZone: string
+    }
+  | {
+      implemented: true
+      kind: 'operating-cross-tab'
+      snapshot: BalanceSnapshot
+      chart: OperatingStatementChart
+      columns: OperatingStatementColumn[]
+      /** Stable sub-type value: cumulative, q1 … q4. */
+      subtype: string
+      unitTimeZone: string
     }
   | {
       implemented: false
@@ -163,6 +241,53 @@ export function buildReportGenerationRequest(input: {
           secondMonth: params.bsSecondMonth,
           costCenterId: params.costCenterId,
           accountScope: params.bsAccountScope,
+        }
+        break
+      case 'operating-basic':
+        requestParams = {
+          endDate: params.endDate,
+          costCenterId: params.costCenterId,
+          gl: params.osGl,
+          ar: params.osAr,
+          ap: params.osAp,
+          withoutTransactions: params.osWithoutTransactions,
+        }
+        break
+      case 'operating-budget':
+        requestParams = {
+          endDate: params.endDate,
+          costCenterId: params.costCenterId,
+          withoutTransactions: params.osWithoutTransactions,
+        }
+        break
+      case 'operating-prior-period':
+        requestParams = {
+          selectedPeriodId: params.selectedPeriodId,
+          costCenterId: params.costCenterId,
+          withoutTransactions: params.osWithoutTransactions,
+        }
+        break
+      case 'operating-expenditure':
+        requestParams = { endDate: params.endDate, costCenterId: params.costCenterId }
+        break
+      case 'operating-comparative':
+        requestParams = {
+          firstMonth: params.osFirstMonth,
+          secondMonth: params.osSecondMonth,
+          costCenterId: params.costCenterId,
+        }
+        break
+      case 'operating-revenue':
+        requestParams = { endDate: params.endDate, costCenterId: params.costCenterId }
+        break
+      case 'operating-crosstab':
+        requestParams = {
+          endDate: params.endDate,
+          costCenterId: params.costCenterId,
+          gl: params.osGl,
+          ar: params.osAr,
+          ap: params.osAp,
+          withoutTransactions: params.osWithoutTransactions,
         }
         break
     }
@@ -306,6 +431,53 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
       params.secondMonth = requiredMonth(rawParams.secondMonth, '2nd month')
       if (params.firstMonth === params.secondMonth) throw new Error('Select two different months to compare.')
       params.accountScope = optionalScope(rawParams.accountScope)
+      break
+    }
+    case 'operating-basic': {
+      assertAllowedKeys(rawParams, ['endDate', 'costCenterId', 'gl', 'ar', 'ap', 'withoutTransactions'], 'report parameter')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      params.gl = optionalBoolean(rawParams.gl, 'G/L', true)
+      params.ar = optionalBoolean(rawParams.ar, 'A/R')
+      params.ap = optionalBoolean(rawParams.ap, 'AP')
+      params.withoutTransactions = optionalBoolean(rawParams.withoutTransactions, 'Accounts without transactions')
+      break
+    }
+    case 'operating-budget': {
+      assertAllowedKeys(rawParams, ['endDate', 'costCenterId', 'withoutTransactions'], 'report parameter')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      params.withoutTransactions = optionalBoolean(rawParams.withoutTransactions, 'Accounts without transactions')
+      break
+    }
+    case 'operating-prior-period': {
+      assertAllowedKeys(rawParams, ['selectedPeriodId', 'costCenterId', 'withoutTransactions'], 'report parameter')
+      params.selectedPeriodId = requiredPeriodId(rawParams.selectedPeriodId)
+      params.withoutTransactions = optionalBoolean(rawParams.withoutTransactions, 'Accounts without transactions')
+      break
+    }
+    case 'operating-expenditure': {
+      assertAllowedKeys(rawParams, ['endDate', 'costCenterId'], 'report parameter')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      break
+    }
+    case 'operating-comparative': {
+      assertAllowedKeys(rawParams, ['firstMonth', 'secondMonth', 'costCenterId'], 'report parameter')
+      params.firstMonth = requiredMonth(rawParams.firstMonth, '1st month')
+      params.secondMonth = requiredMonth(rawParams.secondMonth, '2nd month')
+      if (params.firstMonth === params.secondMonth) throw new Error('Select two different months to compare.')
+      break
+    }
+    case 'operating-revenue': {
+      assertAllowedKeys(rawParams, ['endDate', 'costCenterId'], 'report parameter')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      break
+    }
+    case 'operating-crosstab': {
+      assertAllowedKeys(rawParams, ['endDate', 'costCenterId', 'gl', 'ar', 'ap', 'withoutTransactions'], 'report parameter')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      params.gl = optionalBoolean(rawParams.gl, 'G/L', true)
+      params.ar = optionalBoolean(rawParams.ar, 'A/R')
+      params.ap = optionalBoolean(rawParams.ap, 'AP')
+      params.withoutTransactions = optionalBoolean(rawParams.withoutTransactions, 'Accounts without transactions')
       break
     }
   }
