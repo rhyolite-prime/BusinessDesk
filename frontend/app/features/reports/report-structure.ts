@@ -14,6 +14,13 @@ export type ReportParamsKey =
   | 'balance-sheet'
   | 'balance-sheet-prior-period'
   | 'comparative-balance-sheet'
+  | 'operating-basic'
+  | 'operating-budget'
+  | 'operating-prior-period'
+  | 'operating-expenditure'
+  | 'operating-comparative'
+  | 'operating-revenue'
+  | 'operating-crosstab'
 
 export interface ReportSubtypeDef {
   /** Stable value sent in the POST body (e.g. `I`, `II`, `III`). */
@@ -110,6 +117,71 @@ export const REPORT_STRUCTURE: readonly ReportTypeDef[] = [
         description: 'Balances as of the end of two months, side by side.',
         subtypes: [],
         params: 'comparative-balance-sheet',
+      },
+    ],
+  },
+  {
+    id: 'operating-statement',
+    label: 'Operating Statement',
+    description: 'Operating statement reports built to the samples in report-templates/.',
+    options: [
+      {
+        id: 'basic',
+        label: 'Basic Operating Statement',
+        description:
+          'Income and expenditure as at an end date: current month against the fiscal year to date.',
+        subtypes: [],
+        params: 'operating-basic',
+      },
+      {
+        id: 'budget',
+        label: 'Budget',
+        description:
+          'Operating statement for the year ending: cumulative and month actual, budget and variance.',
+        subtypes: [],
+        params: 'operating-budget',
+      },
+      {
+        id: 'prior-period',
+        label: 'Prior period',
+        description: 'Operating statement for a selected prior accounting period.',
+        subtypes: [],
+        params: 'operating-prior-period',
+      },
+      {
+        id: 'expenditure-returns',
+        label: 'Expenditure Returns',
+        description:
+          'Budget-execution return per classification: approved estimate, expenditure to date and balance.',
+        subtypes: [],
+        params: 'operating-expenditure',
+      },
+      {
+        id: 'comparative',
+        label: 'Comparative Operating Statement',
+        description: 'Income and expenditure for two selected months, side by side.',
+        subtypes: [],
+        params: 'operating-comparative',
+      },
+      {
+        id: 'revenue',
+        label: 'Revenue',
+        description: 'Revenue sources against the approved budget for the year to date.',
+        subtypes: [],
+        params: 'operating-revenue',
+      },
+      {
+        id: 'cross-tab',
+        label: 'Cross Tab',
+        description: 'Income and expenditure across the months or quarters of the year.',
+        subtypes: [
+          { value: 'cumulative', label: 'Cumulative' },
+          { value: 'q1', label: 'Quarter 1' },
+          { value: 'q2', label: 'Quarter 2' },
+          { value: 'q3', label: 'Quarter 3' },
+          { value: 'q4', label: 'Quarter 4' },
+        ],
+        params: 'operating-crosstab',
       },
     ],
   },

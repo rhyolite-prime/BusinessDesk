@@ -43,6 +43,7 @@ is data-driven (`frontend/app/features/reports/report-structure.ts`):
 | Chart of Accounts | Chart of Accounts (no sub-types, no parameters) |
 | Trial Balance | Standard Trial Balance (Closing Balances Only · Activity Detail — Accounts with Transactions · Full Account Listing — All Accounts) · Prior Period (none) |
 | Balance Sheet | Standard Balance Sheet (Account Detail — With Subtotals · Summary — Main Headings Only · Expanded Summary — All Headings) · Prior Period (Account Detail — With Subtotals · Summary — Main Headings Only) · Comparative Balance Sheet (none) |
+| Operating Statement | Basic Operating Statement · Budget · Prior period · Expenditure Returns · Comparative Operating Statement · Revenue · Cross Tab (Cumulative · Quarter 1 · Quarter 2 · Quarter 3 · Quarter 4) |
 
 Params are per report option (OU — the cost-center searchable dropdown, as
 on the journal entry form — account number, plus dates/accounting period
@@ -100,7 +101,10 @@ financial/chart URLs redirect here.
 > transactions" option further limits it to accounts with a non-zero closing
 > balance and no posted transactions dated inside the selected period. The
 > Standard Trial Balance **Revalue** option and the **Balance Sheet** reports
-> are implemented and documented below. The AccountType engine and variants
+> are implemented and documented below. The **Operating Statement** report
+> type (all seven options and the Cross Tab sub-types) is implemented from
+> the samples in `report-templates/` and documented under
+> [Operating Statement](#operating-statement). The AccountType engine and variants
 > documented below are retained in code; they are not currently selectable on
 > the page.
 
@@ -139,6 +143,47 @@ Chart of Accounts retains its original account/control hierarchy and type, statu
 and search filters. It loads all pages of setup accounts and controls, rather
 than posted transactions. Legacy unimplemented Voucher, Imprest, Reconciliation,
 Petty Cash and H/W menu items remain disabled “coming soon” dropdown entries.
+
+### Operating Statement
+
+The **Operating Statement** report type is built to the samples in
+`report-templates/` (`basic.pdf`, `budget.pdf`, `prior-period.pdf`,
+`comparative-operating-statement.pdf`, `revenue.pdf`, and
+`cross-tab.pdf` / `cross-tab-quater-q1..q4.pdf`). The seven builders live in
+`frontend/app/features/reports/operating-statement.ts`; the BFF branch in
+`frontend/server/utils/report-generation-api.ts` loads one or more
+posted-total windows (plus approved budgets where the option needs them)
+per generation.
+
+| Option | Params | Columns / layout |
+|---|---|---|
+| Basic Operating Statement | End Date, OU, G/L (default on), A/R, AP, Accounts without transactions | `Account · Current · YTD`; revenue and expense types under their headings with subtotals and a single `Net income / (loss)` row. |
+| Budget | End Date, OU, Accounts without transactions | Nine columns: cumulative actual, cumulative revised budget, cumulative variance, month budget, month actual, month variance, then Month % and Cumulative % (`N/A` on a zero budget). All classifications, natural direction. |
+| Prior period | Accounting period, OU, Accounts without transactions | `Account · Current · YTD` for the selected period against the fiscal year to its end. |
+| Expenditure Returns | End Date, OU | Budget-execution scheme: `Account · Classification · A (approved estimate for the fiscal year) · B (reporting month) · C (previous months, D − B) · D (to date) · Balance (A − D)`, grouped by classification with subtotals. A management return, not a statutory/tax filing. |
+| Comparative Operating Statement | 1st Month, 2nd Month (month-year), OU | `Account · <1st month> · <2nd month>`, two complete calendar months side by side in the selected order. |
+| Revenue | End Date, OU | `Account · Actual (fiscal year to date) · Expected (approved budget for the same months)`, revenue type only, with a `Total` row. |
+| Cross Tab | End Date, OU, G/L, A/R, AP, Accounts without transactions, sub-type | Cumulative: `Account · Jan … Dec · Total`, one column per fiscal-year month up to the end date (landscape). Quarters Q1–Q4: `Account · 1st … Nth Quarter` for quarters 1..N. |
+
+Decisions worth knowing:
+
+- Amounts are the natural-direction movement of posted totals inside each
+  window (Revenue `Cr − Dr`, Expense `Dr − Cr`, balance-sheet types
+  `Dr − Cr`); comparative and cross-tab month/quarter columns are query
+  windows, not cumulative. Cross-tab sections are type-level only.
+- Budgets are the revised approved monthly amounts (`status in (approved,
+  closed)`) for the fiscal year through the end date; budget months outside
+  that range are excluded. The OU filter applies to budgets by exact
+  cost-center match — unit-wide (`null`) budgets belong to the whole unit.
+- Fiscal windows follow the Company Profile's first month of fiscal year
+  (default January); cross-tab quarters are fiscal quarters.
+- Gross/Operating Profit rows are not manufactured (AccountType cannot
+  split cost of sales from expenses); a warning discloses this. Unknown
+  (`AccountType -1`) rows are shown in their own section, excluded from
+  totals, with a warning.
+- G/L applies through the posted-totals query; A/R and AP filters are not
+  applied yet and say so in a warning. Without any posted lines the report
+  says so instead of rendering empty totals.
 
 ### Unsupported classifications and subtotals
 
@@ -319,6 +364,8 @@ node test/reports/fx_revaluation_test.mjs
 node test/reports/export_test.mjs
 node test/ledger/chart_of_accounts_report_test.mjs
 node test/reports/report_generation_post_test.mjs
+node test/reports/operating_statement_test.mjs
+node test/reports/operating_statement_post_test.mjs
 node test/ledger/report_export_files_test.mjs
 node test/ledger/report_print_test.mjs
 ```

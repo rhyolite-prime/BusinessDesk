@@ -192,6 +192,127 @@ function periodOptionLabel(period: PeriodOption): string {
       </FormField>
     </template>
 
+    <!-- Basic Operating Statement option -->
+    <template v-else-if="option.params === 'operating-basic'">
+      <FormField label="End date">
+        <input v-model="params.endDate" required type="date" min="1900-01-01" max="2999-12-31" class="report-input tnum" />
+      </FormField>
+      <fieldset :class="compact ? 'sm:col-span-2' : 'sm:col-span-2 xl:col-span-3'">
+        <legend class="param-label">Include</legend>
+        <div class="mt-1.5 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-canvas/50 px-3 py-2">
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.osGl" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            G/L
+          </label>
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.osAr" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            A/R
+          </label>
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.osAp" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            AP
+          </label>
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.osWithoutTransactions" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            Accounts without transactions
+          </label>
+        </div>
+      </fieldset>
+    </template>
+
+    <!-- Budget option (Operating Statement type) -->
+    <template v-else-if="option.params === 'operating-budget'">
+      <FormField label="End date">
+        <input v-model="params.endDate" required type="date" min="1900-01-01" max="2999-12-31" class="report-input tnum" />
+      </FormField>
+      <fieldset :class="compact ? 'sm:col-span-2' : 'sm:col-span-2 xl:col-span-3'">
+        <legend class="param-label">Include</legend>
+        <div class="mt-1.5 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-canvas/50 px-3 py-2">
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.osWithoutTransactions" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            Accounts without transactions
+          </label>
+        </div>
+      </fieldset>
+    </template>
+
+    <!-- Prior Period option (Operating Statement type) -->
+    <template v-else-if="option.params === 'operating-prior-period'">
+      <FormField label="Accounting period" required>
+        <select
+          v-model="params.selectedPeriodId"
+          required
+          aria-label="Accounting period"
+          :disabled="periodsLoading || !hasUnit"
+          class="report-input"
+        >
+          <option value="" disabled>{{ periodsLoading ? 'Loading periods…' : 'Select an accounting period' }}</option>
+          <option v-for="period in periods" :key="period.id" :value="period.id">{{ periodOptionLabel(period) }}</option>
+        </select>
+      </FormField>
+      <fieldset :class="compact ? 'sm:col-span-2' : 'sm:col-span-2 xl:col-span-3'">
+        <legend class="param-label">Include</legend>
+        <div class="mt-1.5 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-canvas/50 px-3 py-2">
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.osWithoutTransactions" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            Accounts without transactions
+          </label>
+        </div>
+      </fieldset>
+    </template>
+
+    <!-- Expenditure Returns option -->
+    <template v-else-if="option.params === 'operating-expenditure'">
+      <FormField label="End date">
+        <input v-model="params.endDate" required type="date" min="1900-01-01" max="2999-12-31" class="report-input tnum" />
+      </FormField>
+    </template>
+
+    <!-- Comparative Operating Statement option -->
+    <template v-else-if="option.params === 'operating-comparative'">
+      <FormField label="1st month" required>
+        <input v-model="params.osFirstMonth" required type="month" min="1900-01" max="2999-12" placeholder="YYYY-MM" pattern="[0-9]{4}-(0[1-9]|1[0-2])" class="report-input tnum" />
+      </FormField>
+      <FormField label="2nd month" required>
+        <input v-model="params.osSecondMonth" required type="month" min="1900-01" max="2999-12" placeholder="YYYY-MM" pattern="[0-9]{4}-(0[1-9]|1[0-2])" class="report-input tnum" />
+      </FormField>
+    </template>
+
+    <!-- Revenue option -->
+    <template v-else-if="option.params === 'operating-revenue'">
+      <FormField label="End date">
+        <input v-model="params.endDate" required type="date" min="1900-01-01" max="2999-12-31" class="report-input tnum" />
+      </FormField>
+    </template>
+
+    <!-- Cross Tab option (Operating Statement type) -->
+    <template v-else-if="option.params === 'operating-crosstab'">
+      <FormField label="End date">
+        <input v-model="params.endDate" required type="date" min="1900-01-01" max="2999-12-31" class="report-input tnum" />
+      </FormField>
+      <fieldset :class="compact ? 'sm:col-span-2' : 'sm:col-span-2 xl:col-span-3'">
+        <legend class="param-label">Include</legend>
+        <div class="mt-1.5 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-canvas/50 px-3 py-2">
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.osGl" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            G/L
+          </label>
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.osAr" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            A/R
+          </label>
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.osAp" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            AP
+          </label>
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.osWithoutTransactions" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            Accounts without transactions
+          </label>
+        </div>
+      </fieldset>
+    </template>
+
     <!-- Comparative Balance Sheet option -->
     <template v-else>
       <FormField label="1st month" required>

@@ -26,6 +26,15 @@ export interface ReportParamsState {
   bsFirstMonth: string
   bsSecondMonth: string
   bsAccountScope: BalanceSheetAccountScope
+  /** Operating Statement include checkboxes (Basic and Cross Tab). */
+  osGl: boolean
+  osAr: boolean
+  osAp: boolean
+  /** Operating Statement "Accounts without transactions" (Basic, Budget, Prior period, Cross Tab). */
+  osWithoutTransactions: boolean
+  /** Comparative Operating Statement months, as YYYY-MM. */
+  osFirstMonth: string
+  osSecondMonth: string
 }
 
 export function createReportParams(todayIso: string): ReportParamsState {
@@ -49,5 +58,13 @@ export function createReportParams(todayIso: string): ReportParamsState {
     bsFirstMonth: `${Number(todayIso.slice(0, 4)) - 1}${todayIso.slice(4, 7)}`,
     bsSecondMonth: todayIso.slice(0, 7),
     bsAccountScope: 'all',
+    // Operating Statement: G/L is posted-ledger default, like the trial balance.
+    osGl: true,
+    osAr: false,
+    osAp: false,
+    osWithoutTransactions: false,
+    // Comparative Operating Statement: same month last year against this month.
+    osFirstMonth: `${Number(todayIso.slice(0, 4)) - 1}${todayIso.slice(4, 7)}`,
+    osSecondMonth: todayIso.slice(0, 7),
   }
 }
