@@ -178,13 +178,13 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
   // Adjusted trial balance through the period end (PDF §7): a single
   // snapshot over posted lines, grouped by standard account type.
   auto tb = co_await db->execSqlCoro(
-      "SELECT jsonb_build_object('throughDate',$5::text,'totalDebit',coalesce(sum(base_debit_amount),0)::text,"
+      "SELECT jsonb_build_object('throughDate',$3::text,'totalDebit',coalesce(sum(base_debit_amount),0)::text,"
       "'totalCredit',coalesce(sum(base_credit_amount),0)::text,"
       "'balanced',coalesce(sum(base_debit_amount),0)=coalesce(sum(base_credit_amount),0),"
       "'difference',(coalesce(sum(base_debit_amount),0)-coalesce(sum(base_credit_amount),0))::text) AS record "
       "FROM gl_journal_lines l JOIN gl_journal_batches b ON b.id=l.journal_batch_id AND b.tenant_id=l.tenant_id AND b.accounting_unit_id=l.accounting_unit_id "
-      "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$5::date",
-      who.tenantId, unit, pid, begin, end);
+      "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.is_deleted=false AND b.is_deleted=false AND b.status='posted' AND l.transaction_date<=$3::date",
+      who.tenantId, unit, end);
   c.trial = decode(tb[0]);
   {
     Json::Value extra;
