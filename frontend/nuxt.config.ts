@@ -23,6 +23,8 @@ export default defineNuxtConfig({
 
   devServer: { host: '0.0.0.0', port: 3000 },
   vite: {
+    // Preview tunnels reach the dev server under a forwarded host name.
+    server: { allowedHosts: true },
     optimizeDeps: {
       include: [
         '@lucide/vue',
