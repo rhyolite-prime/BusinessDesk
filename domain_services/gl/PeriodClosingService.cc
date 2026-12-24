@@ -633,7 +633,7 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
       co_return fail("validation_error",
                      "Configure the General Ledger system number "
                      "journal-batch-id before a year-end transfer.");
-    auto &config = settings[0];
+    const auto &config = settings[0];
     const auto systemNumberId = config["id"].as<std::string>();
     int64_t counter = co_await SystemNumberService::reserveUnitNumber(
         db.get(), who.tenantId, unit, systemNumberId, who.userId);
