@@ -250,9 +250,12 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
       who.tenantId, unit, begin, end);
   c.trial["periodActivity"]["netResult"] = net[0]["net"].as<std::string>();
 
+  // gl_bank_reconciliations has no soft-delete columns (see 001 and its
+  // generated model): rows are retired via status='voided', which the
+  // status filter below already excludes, so no is_deleted predicate applies.
   auto bank = co_await db->execSqlCoro(
       "SELECT count(*)::bigint AS n FROM gl_bank_reconciliations WHERE tenant_id=$1::uuid "
-      "AND accounting_unit_id=$2::uuid AND is_deleted=false "
+      "AND accounting_unit_id=$2::uuid "
       "AND status IN ('draft','pending_approval','approved') "
       "AND statement_end_date>=$3::date AND statement_start_date<=$4::date",
       who.tenantId, unit, begin, end);
@@ -397,6 +400,10 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
     // revenue/expense balance per account and cost center is reversed into
     // retained earnings in base currency. Balance-sheet accounts are never
     // touched, so their balances carry forward untouched (PDF §8.3).
+    // Closing lines reverse each balance: an existing credit balance
+    // (normally revenue) is debited and an existing debit balance
+    // (normally expense) is credited, whichever side the balance sits on,
+    // so every nominal account zeroes out.
     auto preview = co_await db->execSqlCoro(
         "WITH balances AS ("
         " SELECT l.account_id,l.organization_unit_id AS center_id,max(l.organization_unit_name) AS center_name,l.standard_account_type AS type,"
@@ -407,8 +414,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
         " GROUP BY l.account_id,l.organization_unit_id,l.standard_account_type"
         " HAVING sum(l.base_debit_amount)<>sum(l.base_credit_amount)),"
         "lines AS (SELECT account_id,center_id,center_name,type,"
-        " CASE WHEN type=3 THEN greatest(cred-deb,0) ELSE greatest(deb-cred,0) END AS debit,"
-        " CASE WHEN type=3 THEN greatest(deb-cred,0) ELSE greatest(cred-deb,0) END AS credit"
+        " greatest(cred-deb,0) AS debit,greatest(deb-cred,0) AS credit"
         " FROM balances),"
         "totals AS (SELECT coalesce(sum(debit),0) AS td,coalesce(sum(credit),0) AS tc FROM lines)"
         "SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('accountId',l.account_id,'accountNumber',a.account_number,"
