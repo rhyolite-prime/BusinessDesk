@@ -405,7 +405,7 @@ onUnmounted(() => {
         v-if="stepIndex === 0 && !completed"
         title="Step 1 · Prepare & validate"
         icon="shield-check"
-        subtitle="The system checks cut-off, posting completion, reconciliations and the trial balance for you (Procedures §§2–7)."
+        subtitle="The system checks cut-off, posting completion, reconciliations and the trial balance for you."
       >
         <div
           v-if="checksLoaded && hasBlockers"
@@ -505,8 +505,7 @@ onUnmounted(() => {
               every source module (sales, purchases, cash/bank, inventory,
               payroll, fixed assets and others), assigned by accounting date
               rather than entry date, and that late items will follow the
-              controlled late-adjustment process (Procedures §2, checklist
-              item 2).
+              controlled late-adjustment process.
             </span>
           </span>
         </label>
@@ -549,7 +548,7 @@ onUnmounted(() => {
         v-else-if="stepIndex === 1 && !completed"
         title="Step 2 · Review & closing entries"
         icon="scale"
-        subtitle="Review the adjusted trial balance and choose how nominal accounts close (Procedures §§7–8)."
+        subtitle="Review the adjusted trial balance and choose how nominal accounts close."
       >
         <div
           v-if="hasBlockers"
@@ -684,7 +683,7 @@ onUnmounted(() => {
         </h3>
         <p class="mt-1 text-xs text-ink-soft">
           The timing of revenue/expense closing depends on your accounting
-          policy (Procedures §8.2). Balance-sheet accounts are never closed
+          policy. Balance-sheet accounts are never closed
           to zero; they carry forward either way.
         </p>
         <div class="mt-3 grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="Closing policy">
@@ -892,8 +891,7 @@ onUnmounted(() => {
                   .map((check) => check.label)
                   .join(' · ')
               }}.
-              These stay recorded on the closing run as approved exceptions
-              (Procedures §3).
+              These stay recorded on the closing run as approved exceptions.
             </span>
           </span>
         </label>
@@ -1163,8 +1161,7 @@ onUnmounted(() => {
               <span>
                 I understand closing locks period {{ run.period }} against
                 further routine postings, and that the close is recorded with
-                the preparer, timestamp, checklist results and reason
-                (Procedures §9).
+                the preparer, timestamp, checklist results and reason.
               </span>
             </label>
           </div>
