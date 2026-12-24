@@ -56,6 +56,8 @@ class GlReconciliationHistory
         static const std::string _result;
         static const std::string _created_at;
         static const std::string _accounting_unit_id;
+        static const std::string _left_dataset_name;
+        static const std::string _right_dataset_name;
 
     };
 
@@ -193,9 +195,29 @@ class GlReconciliationHistory
     void setAccountingUnitId(std::string &&pAccountingUnitId) noexcept;
     void setAccountingUnitIdToNull() noexcept;
 
+    /**  For column left_dataset_name  */
+    ///Get the value of the column left_dataset_name, returns the default value if the column is null
+    const std::string &getValueOfLeftDatasetName() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getLeftDatasetName() const noexcept;
+    ///Set the value of the column left_dataset_name
+    void setLeftDatasetName(const std::string &pLeftDatasetName) noexcept;
+    void setLeftDatasetName(std::string &&pLeftDatasetName) noexcept;
+    void setLeftDatasetNameToNull() noexcept;
+
+    /**  For column right_dataset_name  */
+    ///Get the value of the column right_dataset_name, returns the default value if the column is null
+    const std::string &getValueOfRightDatasetName() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getRightDatasetName() const noexcept;
+    ///Set the value of the column right_dataset_name
+    void setRightDatasetName(const std::string &pRightDatasetName) noexcept;
+    void setRightDatasetName(std::string &&pRightDatasetName) noexcept;
+    void setRightDatasetNameToNull() noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 9;  }
+
+    static size_t getColumnNumber() noexcept {  return 11;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -227,6 +249,8 @@ class GlReconciliationHistory
     std::shared_ptr<std::string> result_;
     std::shared_ptr<::trantor::Date> createdAt_;
     std::shared_ptr<std::string> accountingUnitId_;
+    std::shared_ptr<std::string> leftDatasetName_;
+    std::shared_ptr<std::string> rightDatasetName_;
 
     struct MetaData
     {
@@ -239,7 +263,7 @@ class GlReconciliationHistory
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[9]={ false };
+    bool dirtyFlag_[11]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -317,6 +341,18 @@ class GlReconciliationHistory
         if(dirtyFlag_[8])
         {
             sql += "accounting_unit_id,";
+            ++parametersCount;
+        }
+
+        if(dirtyFlag_[9])
+        {
+            sql += "left_dataset_name,";
+            ++parametersCount;
+        }
+
+        if(dirtyFlag_[10])
+        {
+            sql += "right_dataset_name,";
             ++parametersCount;
         }
 
@@ -408,6 +444,22 @@ class GlReconciliationHistory
         }
 
         if(dirtyFlag_[8])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[9])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[10])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
