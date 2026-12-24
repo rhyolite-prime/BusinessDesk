@@ -136,8 +136,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
                  : std::to_string(unpostedCount) +
                        " unposted journal(s) totalling " +
                        unposted[0]["amt"].as<std::string>() +
-                       " remain. Post, void or re-date them before closing "
-                       "(PDF §3).",
+                       " remain. Post, void or re-date them before closing.",
              extra);
   }
 
@@ -172,10 +171,10 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
                  "credits)."
                : std::to_string(imbalancedCount) +
                      " posted journal(s) in this period do not balance. "
-                     "Correct them before closing (PDF §3).",
+                     "Correct them before closing.",
            countExtra(imbalancedCount));
 
-  // Adjusted trial balance through the period end (PDF §7): a single
+  // Adjusted trial balance through the period end: a single
   // snapshot over posted lines, grouped by standard account type.
   auto tb = co_await db->execSqlCoro(
       "SELECT jsonb_build_object('throughDate',$3::date::text,'totalDebit',coalesce(sum(base_debit_amount),0)::text,"
@@ -192,7 +191,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
     addCheck(c, "trial_balance", "Adjusted trial balance balances",
              c.trial["balanced"].asBool() ? "pass" : "blocker",
              c.trial["balanced"].asBool()
-                 ? "Debits equal credits through " + end + " (PDF §7)."
+                 ? "Debits equal credits through " + end + "."
                  : "Trial balance through " + end +
                        " is out of balance by " +
                        c.trial["difference"].asString() +
@@ -267,7 +266,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
                : std::to_string(bankCount) +
                      " bank reconciliation(s) overlapping this period are "
                      "not marked reconciled. Timing differences may remain "
-                     "as reconciling items (PDF §5).",
+                     "as reconciling items.",
            countExtra(bankCount));
 
   auto invTable = co_await db->execSqlCoro(
@@ -287,7 +286,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
       addCheck(c, "inventory_period", "Inventory period aligned", "warning",
                "An inventory close run for this period is still open. "
                "Operations and finance may close independently, but confirm "
-               "stock valuation is final (PDF §4).");
+               "stock valuation is final.");
   } else {
     addCheck(c, "inventory_period", "Inventory period aligned", "pass",
              "Inventory module is not installed in this database.");
@@ -309,7 +308,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
                  "this period."
                : std::to_string(suspenseCount) +
                      " suspense/clearing account(s) carry balances. Review "
-                     "them before approval (PDF §7).",
+                     "them before approval.",
            countExtra(suspenseCount));
 
   auto next = co_await db->execSqlCoro(
@@ -320,7 +319,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
   if (next.empty()) {
     addCheck(c, "next_period", "Next period configured", "warning",
              "No later accounting period is configured yet. Create and open "
-             "it after closing so posting can continue (PDF §10).");
+             "it after closing so posting can continue.");
   } else {
     c.nextPeriodId = next[0]["id"].as<std::string>();
     addCheck(c, "next_period", "Next period configured", "pass",
@@ -334,7 +333,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
   if (policy == "retain") {
     addCheck(c, "nominal_policy",
              "Nominal accounts retained year-to-date", "pass",
-             "Monthly/periodic policy (PDF §8.2): no closing journal will "
+             "Monthly/periodic policy: no closing journal will "
              "be posted and revenue/expense balances carry forward.");
   } else if (policy == "transfer") {
     auto retained = co_await db->execSqlCoro(
@@ -350,7 +349,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
                "Retained earnings account configured", "blocker",
                "No retained/current earnings account is configured in "
                "Default GL numbers. Configure one before a year-end "
-               "transfer (PDF §8.1).");
+               "transfer.");
     } else {
       Json::Value ra;
       ra["id"] = retained[0]["id"].as<std::string>();
@@ -396,10 +395,10 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
                        "live; restore them before transferring.",
              countExtra(orphanCount));
 
-    // Closing preview (PDF §8.1, collapsed through Income Summary): each
+    // Closing preview (collapsed through Income Summary): each
     // revenue/expense balance per account and cost center is reversed into
     // retained earnings in base currency. Balance-sheet accounts are never
-    // touched, so their balances carry forward untouched (PDF §8.3).
+    // touched, so their balances carry forward untouched.
     // Closing lines reverse each balance: an existing credit balance
     // (normally revenue) is debited and an existing debit balance
     // (normally expense) is credited, whichever side the balance sits on,
@@ -783,7 +782,7 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
         who.tenantId, unit, batchId, who.userId);
   }
 
-  // Carry-forward verification (PDF §10): balances are cumulative posted
+  // Carry-forward verification: balances are cumulative posted
   // totals, so after a transfer the nominal accounts must read zero and the
   // trial balance through the period end must still balance.
   bool carryForwardVerified = false;
@@ -924,7 +923,7 @@ drogon::Task<dto::BaseApiResponse> PeriodClosingService::execute(
     if (!body["cutoffConfirmed"].asBool())
       co_return fail("validation_error",
                      "Confirm that transaction cut-off is complete before "
-                     "closing (PDF §2).");
+                     "closing.");
   }
   try {
     auto db = drogon::app().getDbClient();
