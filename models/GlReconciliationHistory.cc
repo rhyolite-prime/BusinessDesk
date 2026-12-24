@@ -37,6 +37,10 @@ const std::string GlReconciliationHistory::Cols::_created_at = "\"created_at\"";
 
 const std::string GlReconciliationHistory::Cols::_accounting_unit_id = "\"accounting_unit_id\"";
 
+const std::string GlReconciliationHistory::Cols::_left_dataset_name = "\"left_dataset_name\"";
+
+const std::string GlReconciliationHistory::Cols::_right_dataset_name = "\"right_dataset_name\"";
+
 
 const std::string GlReconciliationHistory::primaryKeyName = "id";
 
@@ -54,7 +58,9 @@ const std::vector<typename GlReconciliationHistory::MetaData> GlReconciliationHi
 {"summary","std::string","jsonb",0,0,0,1},
 {"result","std::string","jsonb",0,0,0,1},
 {"created_at","::trantor::Date","timestamp with time zone",0,0,0,1},
-{"accounting_unit_id","std::string","uuid",0,0,0,0}
+{"accounting_unit_id","std::string","uuid",0,0,0,0},
+{"left_dataset_name","std::string","character varying",120,0,0,0},
+{"right_dataset_name","std::string","character varying",120,0,0,0}
 
 };
 const std::string &GlReconciliationHistory::getColumnName(size_t index) noexcept(false)
@@ -147,11 +153,25 @@ GlReconciliationHistory::GlReconciliationHistory(const Row &r, const ssize_t ind
 
         }
 
+        if(!r["left_dataset_name"].isNull())
+        {
+
+            leftDatasetName_=std::make_shared<std::string>(r["left_dataset_name"].as<std::string>());
+
+        }
+
+        if(!r["right_dataset_name"].isNull())
+        {
+
+            rightDatasetName_=std::make_shared<std::string>(r["right_dataset_name"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 9 > r.size())
+        if(offset + 11 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -247,13 +267,29 @@ GlReconciliationHistory::GlReconciliationHistory(const Row &r, const ssize_t ind
 
         }
 
+        index = offset + 9;
+        if(!r[index].isNull())
+        {
+
+            leftDatasetName_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
+        index = offset + 10;
+        if(!r[index].isNull())
+        {
+
+            rightDatasetName_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 GlReconciliationHistory::GlReconciliationHistory(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 9)
+    if(pMasqueradingVector.size() != 11)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -356,6 +392,24 @@ GlReconciliationHistory::GlReconciliationHistory(const Json::Value &pJson, const
         if(!pJson[pMasqueradingVector[8]].isNull())
         {
             accountingUnitId_=std::make_shared<std::string>(pJson[pMasqueradingVector[8]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+    {
+        dirtyFlag_[9] = true;
+        if(!pJson[pMasqueradingVector[9]].isNull())
+        {
+            leftDatasetName_=std::make_shared<std::string>(pJson[pMasqueradingVector[9]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[10].empty() && pJson.isMember(pMasqueradingVector[10]))
+    {
+        dirtyFlag_[10] = true;
+        if(!pJson[pMasqueradingVector[10]].isNull())
+        {
+            rightDatasetName_=std::make_shared<std::string>(pJson[pMasqueradingVector[10]].asString());
         }
     }
 
@@ -464,12 +518,30 @@ GlReconciliationHistory::GlReconciliationHistory(const Json::Value &pJson) noexc
         }
     }
 
+    if(pJson.isMember("left_dataset_name"))
+    {
+        dirtyFlag_[9]=true;
+        if(!pJson["left_dataset_name"].isNull())
+        {
+            leftDatasetName_=std::make_shared<std::string>(pJson["left_dataset_name"].asString());
+        }
+    }
+
+    if(pJson.isMember("right_dataset_name"))
+    {
+        dirtyFlag_[10]=true;
+        if(!pJson["right_dataset_name"].isNull())
+        {
+            rightDatasetName_=std::make_shared<std::string>(pJson["right_dataset_name"].asString());
+        }
+    }
+
 }
 
 void GlReconciliationHistory::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 9)
+    if(pMasqueradingVector.size() != 11)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -574,6 +646,24 @@ void GlReconciliationHistory::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+    {
+        dirtyFlag_[9] = true;
+        if(!pJson[pMasqueradingVector[9]].isNull())
+        {
+            leftDatasetName_=std::make_shared<std::string>(pJson[pMasqueradingVector[9]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[10].empty() && pJson.isMember(pMasqueradingVector[10]))
+    {
+        dirtyFlag_[10] = true;
+        if(!pJson[pMasqueradingVector[10]].isNull())
+        {
+            rightDatasetName_=std::make_shared<std::string>(pJson[pMasqueradingVector[10]].asString());
+        }
+    }
+
 }
 
 void GlReconciliationHistory::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -675,6 +765,24 @@ void GlReconciliationHistory::updateByJson(const Json::Value &pJson) noexcept(fa
         if(!pJson["accounting_unit_id"].isNull())
         {
             accountingUnitId_=std::make_shared<std::string>(pJson["accounting_unit_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("left_dataset_name"))
+    {
+        dirtyFlag_[9] = true;
+        if(!pJson["left_dataset_name"].isNull())
+        {
+            leftDatasetName_=std::make_shared<std::string>(pJson["left_dataset_name"].asString());
+        }
+    }
+
+    if(pJson.isMember("right_dataset_name"))
+    {
+        dirtyFlag_[10] = true;
+        if(!pJson["right_dataset_name"].isNull())
+        {
+            rightDatasetName_=std::make_shared<std::string>(pJson["right_dataset_name"].asString());
         }
     }
 
@@ -883,6 +991,60 @@ void GlReconciliationHistory::setAccountingUnitIdToNull() noexcept
     dirtyFlag_[8] = true;
 }
 
+const std::string &GlReconciliationHistory::getValueOfLeftDatasetName() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(leftDatasetName_)
+        return *leftDatasetName_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &GlReconciliationHistory::getLeftDatasetName() const noexcept
+{
+    return leftDatasetName_;
+}
+void GlReconciliationHistory::setLeftDatasetName(const std::string &pLeftDatasetName) noexcept
+{
+    leftDatasetName_ = std::make_shared<std::string>(pLeftDatasetName);
+    dirtyFlag_[9] = true;
+}
+void GlReconciliationHistory::setLeftDatasetName(std::string &&pLeftDatasetName) noexcept
+{
+    leftDatasetName_ = std::make_shared<std::string>(std::move(pLeftDatasetName));
+    dirtyFlag_[9] = true;
+}
+void GlReconciliationHistory::setLeftDatasetNameToNull() noexcept
+{
+    leftDatasetName_.reset();
+    dirtyFlag_[9] = true;
+}
+
+const std::string &GlReconciliationHistory::getValueOfRightDatasetName() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(rightDatasetName_)
+        return *rightDatasetName_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &GlReconciliationHistory::getRightDatasetName() const noexcept
+{
+    return rightDatasetName_;
+}
+void GlReconciliationHistory::setRightDatasetName(const std::string &pRightDatasetName) noexcept
+{
+    rightDatasetName_ = std::make_shared<std::string>(pRightDatasetName);
+    dirtyFlag_[10] = true;
+}
+void GlReconciliationHistory::setRightDatasetName(std::string &&pRightDatasetName) noexcept
+{
+    rightDatasetName_ = std::make_shared<std::string>(std::move(pRightDatasetName));
+    dirtyFlag_[10] = true;
+}
+void GlReconciliationHistory::setRightDatasetNameToNull() noexcept
+{
+    rightDatasetName_.reset();
+    dirtyFlag_[10] = true;
+}
+
 void GlReconciliationHistory::updateId(const uint64_t id)
 {
 }
@@ -899,7 +1061,9 @@ const std::vector<std::string> &GlReconciliationHistory::insertColumns() noexcep
         "summary",
         "result",
         "created_at",
-        "accounting_unit_id"
+        "accounting_unit_id",
+        "left_dataset_name",
+        "right_dataset_name"
 
     };
     return inCols;
@@ -1016,6 +1180,30 @@ void GlReconciliationHistory::outputArgs(drogon::orm::internal::SqlBinder &binde
         }
     }
 
+    if(dirtyFlag_[9])
+    {
+        if(getLeftDatasetName())
+        {
+            binder << getValueOfLeftDatasetName();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[10])
+    {
+        if(getRightDatasetName())
+        {
+            binder << getValueOfRightDatasetName();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> GlReconciliationHistory::updateColumns() const
@@ -1065,6 +1253,16 @@ const std::vector<std::string> GlReconciliationHistory::updateColumns() const
     if(dirtyFlag_[8])
     {
         ret.push_back(getColumnName(8));
+    }
+
+    if(dirtyFlag_[9])
+    {
+        ret.push_back(getColumnName(9));
+    }
+
+    if(dirtyFlag_[10])
+    {
+        ret.push_back(getColumnName(10));
     }
 
     return ret;
@@ -1181,6 +1379,30 @@ void GlReconciliationHistory::updateArgs(drogon::orm::internal::SqlBinder &binde
         }
     }
 
+    if(dirtyFlag_[9])
+    {
+        if(getLeftDatasetName())
+        {
+            binder << getValueOfLeftDatasetName();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[10])
+    {
+        if(getRightDatasetName())
+        {
+            binder << getValueOfRightDatasetName();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value GlReconciliationHistory::toJson() const
 {
@@ -1285,6 +1507,28 @@ Json::Value GlReconciliationHistory::toJson() const
         ret["accounting_unit_id"]=Json::Value();
     }
 
+    if(getLeftDatasetName())
+    {
+
+        ret["left_dataset_name"]=getValueOfLeftDatasetName();
+
+    }
+    else
+    {
+        ret["left_dataset_name"]=Json::Value();
+    }
+
+    if(getRightDatasetName())
+    {
+
+        ret["right_dataset_name"]=getValueOfRightDatasetName();
+
+    }
+    else
+    {
+        ret["right_dataset_name"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -1297,7 +1541,7 @@ Json::Value GlReconciliationHistory::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 9)
+    if(pMasqueradingVector.size() == 11)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -1426,6 +1670,34 @@ Json::Value GlReconciliationHistory::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[9].empty())
+        {
+            if(getLeftDatasetName())
+            {
+
+                ret[pMasqueradingVector[9]]=getValueOfLeftDatasetName();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[9]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[10].empty())
+        {
+            if(getRightDatasetName())
+            {
+
+                ret[pMasqueradingVector[10]]=getValueOfRightDatasetName();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[10]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -1529,6 +1801,28 @@ Json::Value GlReconciliationHistory::toMasqueradedJson(
         ret["accounting_unit_id"]=Json::Value();
     }
 
+    if(getLeftDatasetName())
+    {
+
+        ret["left_dataset_name"]=getValueOfLeftDatasetName();
+
+    }
+    else
+    {
+        ret["left_dataset_name"]=Json::Value();
+    }
+
+    if(getRightDatasetName())
+    {
+
+        ret["right_dataset_name"]=getValueOfRightDatasetName();
+
+    }
+    else
+    {
+        ret["right_dataset_name"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -1625,13 +1919,25 @@ bool GlReconciliationHistory::validateJsonForCreation(const Json::Value &pJson, 
             return false;
     }
 
+    if(pJson.isMember("left_dataset_name"))
+    {
+        if(!validJsonOfField(9, "left_dataset_name", pJson["left_dataset_name"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("right_dataset_name"))
+    {
+        if(!validJsonOfField(10, "right_dataset_name", pJson["right_dataset_name"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool GlReconciliationHistory::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                                  const std::vector<std::string> &pMasqueradingVector,
                                                                  std::string &err)
 {
-    if(pMasqueradingVector.size() != 9)
+    if(pMasqueradingVector.size() != 11)
     {
         err = "Bad masquerading vector";
         return false;
@@ -1764,6 +2070,26 @@ bool GlReconciliationHistory::validateMasqueradedJsonForCreation(const Json::Val
 
       }
 
+      if(!pMasqueradingVector[9].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[9]))
+          {
+              if(!validJsonOfField(9, pMasqueradingVector[9], pJson[pMasqueradingVector[9]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[10].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[10]))
+          {
+              if(!validJsonOfField(10, pMasqueradingVector[10], pJson[pMasqueradingVector[10]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -1835,13 +2161,25 @@ bool GlReconciliationHistory::validateJsonForUpdate(const Json::Value &pJson, st
             return false;
     }
 
+    if(pJson.isMember("left_dataset_name"))
+    {
+        if(!validJsonOfField(9, "left_dataset_name", pJson["left_dataset_name"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("right_dataset_name"))
+    {
+        if(!validJsonOfField(10, "right_dataset_name", pJson["right_dataset_name"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool GlReconciliationHistory::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                                const std::vector<std::string> &pMasqueradingVector,
                                                                std::string &err)
 {
-    if(pMasqueradingVector.size() != 9)
+    if(pMasqueradingVector.size() != 11)
     {
         err = "Bad masquerading vector";
         return false;
@@ -1905,6 +2243,18 @@ bool GlReconciliationHistory::validateMasqueradedJsonForUpdate(const Json::Value
       if(!pMasqueradingVector[8].empty() && pJson.isMember(pMasqueradingVector[8]))
       {
           if(!validJsonOfField(8, pMasqueradingVector[8], pJson[pMasqueradingVector[8]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+      {
+          if(!validJsonOfField(9, pMasqueradingVector[9], pJson[pMasqueradingVector[9]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[10].empty() && pJson.isMember(pMasqueradingVector[10]))
+      {
+          if(!validJsonOfField(10, pMasqueradingVector[10], pJson[pMasqueradingVector[10]], err, false))
               return false;
       }
 
@@ -2079,6 +2429,52 @@ bool GlReconciliationHistory::validJsonOfField(size_t index,
             if(!pJson.isString())
             {
                 err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 9:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 120)
+            {
+                err="String length exceeds limit for the " +
+                    fieldName +
+                    " field (the maximum value is 120)";
+                return false;
+            }
+
+            break;
+
+        case 10:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 120)
+            {
+                err="String length exceeds limit for the " +
+                    fieldName +
+                    " field (the maximum value is 120)";
                 return false;
             }
 
