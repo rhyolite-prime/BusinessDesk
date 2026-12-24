@@ -549,7 +549,7 @@ onUnmounted(() => {
         v-else-if="stepIndex === 1 && !completed"
         title="Step 2 · Review & closing entries"
         icon="scale"
-        subtitle="Review the adjusted trial balance and choose how nominal accounts close (Procedures §§7–8)."
+        subtitle="Review the adjusted trial balance and choose how nominal accounts close."
       >
         <div
           v-if="hasBlockers"
@@ -892,8 +892,7 @@ onUnmounted(() => {
                   .map((check) => check.label)
                   .join(' · ')
               }}.
-              These stay recorded on the closing run as approved exceptions
-              (Procedures §3).
+              These stay recorded on the closing run as approved exceptions.
             </span>
           </span>
         </label>
