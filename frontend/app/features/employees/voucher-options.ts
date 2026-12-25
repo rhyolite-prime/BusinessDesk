@@ -3,6 +3,7 @@ export interface EmployeeVoucherOption {
   employeeIdentifier: string
   name: string
   status: number
+  accountingUnitId?: string
 }
 export interface EmployeeOptionsPage {
   data: EmployeeVoucherOption[]

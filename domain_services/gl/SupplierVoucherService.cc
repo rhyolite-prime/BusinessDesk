@@ -204,6 +204,7 @@ std::string selection() {
                       'receiptNumber',COALESCE(v.source_payload->>'receiptNumber',v.source_payload->>'receiptNo',v.batch_number))
  ELSE '{}'::jsonb END ||
  jsonb_build_object('id',v.id,'version',v.version,'voucherNumber',v.batch_number,'batchNumber',v.batch_number,
+ 'accountingUnitId',v.accounting_unit_id,
  'status',CASE v.status WHEN 'draft' THEN 'Draft' WHEN 'pending_approval' THEN 'Pending approval' WHEN 'approved' THEN 'Approved' WHEN 'posted' THEN 'Posted' ELSE v.status END,
  'createdAt',v.created_at,'updatedAt',COALESCE(v.last_modified_at,v.created_at),'preparer',COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,''),
  'totalAmount',v.calculation->>'gross','netAmount',v.calculation->>'net','retentionsTotal',v.calculation->>'retained','taxSummary',v.calculation,
@@ -637,11 +638,19 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
   if (op == "list") {
     std::string search = b.get("search", "").asString(),
                 status = b.get("status", "").asString(),
-                type = b.get("type", "").asString();
+                type = b.get("type", "").asString(),
+                unit = b.isMember("accountingUnitId") &&
+                               b["accountingUnitId"].isString()
+                           ? b["accountingUnitId"].asString()
+                           : std::string();
     if (search.size() > 200)
       co_return fail("validation_error", "Search must be at most 200 bytes.");
+    if (!unit.empty() && !uuid(unit))
+      co_return fail("validation_error", "Invalid accountingUnitId filter.");
     for (auto &c : status)
       c = c == ' ' ? '_' : std::tolower(static_cast<unsigned char>(c));
+    for (auto &c : unit)
+      c = std::tolower(static_cast<unsigned char>(c));
     auto rows = co_await db->execSqlCoro(
         selection() +
             " AND ($2='' OR strpos(lower(v.batch_number||' "
@@ -649,9 +658,10 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
             "'||COALESCE(v.source_payload->>'receiptNumber','')||' "
             "'||COALESCE(v.source_payload->>'payeeName','')||' "
             "'||COALESCE(v.source_payload->>'description','')),lower($2))>0) "
-            "AND ($3='' OR v.status=$3) AND ($4='' OR v.voucher_type=$4) ORDER "
+            "AND ($3='' OR v.status=$3) AND ($4='' OR v.voucher_type=$4) "
+            "AND ($5='' OR v.accounting_unit_id::text=$5) ORDER "
             "BY v.created_at DESC,v.id LIMIT 1001",
-        who.tenantId, search, status, type);
+        who.tenantId, search, status, type, unit);
     if (rows.size() > 1000)
       co_return fail("validation_error", "More than 1000 matching vouchers. "
                                          "Narrow the search or status filter.");
@@ -673,7 +683,30 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       co_return fail("not_found", "Payment voucher not found.");
     unit = scope[0]["accounting_unit_id"].as<std::string>();
   } else
-    unit = b["accountingUnitId"].asString();
+    unit = b.isMember("accountingUnitId") &&
+                   b["accountingUnitId"].isString()
+               ? b["accountingUnitId"].asString()
+               : std::string();
+  for (auto &c : unit)
+    c = std::tolower(static_cast<unsigned char>(c));
+  if (op == "get" || op == "update" || op == "delete" || op == "submit" ||
+      op == "approve" || op == "post") {
+    if (b.isMember("accountingUnitId") &&
+        !b["accountingUnitId"].isNull()) {
+      if (!b["accountingUnitId"].isString())
+        co_return fail("validation_error", "Invalid accountingUnitId scope.");
+      auto requestedUnit = b["accountingUnitId"].asString();
+      if (requestedUnit.empty())
+        co_return fail("validation_error", "Accounting-unit scope is required.");
+      if (!uuid(requestedUnit))
+        co_return fail("validation_error", "Invalid accountingUnitId scope.");
+      for (auto &c : requestedUnit)
+        c = std::tolower(static_cast<unsigned char>(c));
+      if (requestedUnit != unit)
+        co_return fail("validation_error",
+                       "Accounting-unit scope mismatch. Select the voucher's business in the global switcher.");
+    }
+  }
   auto units = co_await db->execSqlCoro(
       "SELECT base_currency_id FROM core_accounting_units WHERE tenant_id=$1 "
       "AND id=$2 AND is_deleted=false AND is_active=true FOR UPDATE",
@@ -995,9 +1028,43 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
 } // namespace
 drogon::Task<dto::BaseApiResponse>
 SupplierVoucherService::execute(std::string op, std::string id,
-                                Json::Value body, utils::AuditIdentity who) {
+                                Json::Value body, utils::AuditIdentity who,
+                                std::string queryUnit) {
   if (!uuid(who.tenantId) || !uuid(who.userId))
     co_return fail("unauthorized", "Tenant authentication required.");
+
+  // The HTTP query is an independent scope channel. Reconcile it with the body
+  // before validation so update/create/preview cannot ignore a conflicting
+  // query scope, and detail/workflow calls cannot drop it in the controller.
+  auto normalizeUnit = [](std::string value) {
+    for (auto &c : value)
+      c = std::tolower(static_cast<unsigned char>(c));
+    return value;
+  };
+  if (!queryUnit.empty()) {
+    if (!uuid(queryUnit))
+      co_return fail("validation_error", "Invalid accountingUnitId scope.");
+    queryUnit = normalizeUnit(queryUnit);
+  }
+  if (body.isNull() && !queryUnit.empty())
+    body = Json::objectValue;
+  if (body.isObject()) {
+    if (body.isMember("accountingUnitId") &&
+        !body["accountingUnitId"].isNull()) {
+      if (!body["accountingUnitId"].isString())
+        co_return fail("validation_error", "Invalid accountingUnitId scope.");
+      auto bodyUnit = normalizeUnit(body["accountingUnitId"].asString());
+      if (!bodyUnit.empty() && !uuid(bodyUnit))
+        co_return fail("validation_error", "Invalid accountingUnitId scope.");
+      if (!queryUnit.empty() && bodyUnit != queryUnit)
+        co_return fail("validation_error",
+                       "Accounting-unit query and body scopes must match.");
+      body["accountingUnitId"] = bodyUnit;
+    } else if (!queryUnit.empty()) {
+      body["accountingUnitId"] = queryUnit;
+    }
+  }
+
   if (op != "list" && op != "get" && op != "create" && op != "update" &&
       op != "preview" && op != "delete" && op != "submit" && op != "approve" &&
       op != "post")
@@ -1009,7 +1076,7 @@ SupplierVoucherService::execute(std::string op, std::string id,
     if (op == "create" || op == "update" || op == "preview")
       validate(body, op != "update");
     else if (op != "get" && op != "list") {
-      keys(body, {"version"});
+      keys(body, {"version", "accountingUnitId"});
       if (!body["version"].isInt() || body["version"].asInt() < 1)
         throw std::invalid_argument("Current voucher version required.");
     }

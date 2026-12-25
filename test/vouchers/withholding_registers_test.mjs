@@ -642,7 +642,7 @@ assert.ok(componentEntryPage.includes('WithholdingPaymentForm'), 'the component 
 const entryPage = await readFile('frontend/app/features/ledger/components/WithholdingPaymentForm.vue', 'utf8')
 assert.ok(entryPage.includes('withholdingPaymentTitle'), 'the entry page is titled for its component')
 assert.ok(entryPage.includes('VAT Withhold rate') && entryPage.includes('VAT Withhold amount'), 'the entry form exposes VAT Withhold rate and amount details')
-assert.ok(entryPage.includes('voucherApi.create(buildInput())'), 'the entry page saves a regular voucher')
+assert.ok(entryPage.includes('voucherApi.create(input)'), 'the entry page saves a regular voucher with its captured scope')
 assert.ok(entryPage.includes('withholdingPaymentJournal'), 'the entry page previews the proposed journal')
 assert.ok(entryPage.includes('Save &amp; submit') || entryPage.includes('Save & submit'), 'the entry page supports Save & submit')
 assert.ok(entryPage.includes("path: '/ledger/vouchers'") && entryPage.includes("type: 'supplier-payment'"), 'saving navigates to supplier vouchers')
