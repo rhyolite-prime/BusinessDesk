@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, Bell, Building2, Check, ChevronDown, LayoutGrid, LogOut, Menu, Moon, Search, Sun, X } from '@lucide/vue'
+import { ArrowRight, Bell, Building2, Check, ChevronDown, LayoutGrid, LogOut, Menu, Moon, Search, Settings, Sun, X } from '@lucide/vue'
 import { dashboardDateRange } from '../../../../app/features/ledger/dashboard-filters'
 
 interface SearchNavigationItem {
@@ -484,6 +484,9 @@ onBeforeUnmount(() => document.removeEventListener('click', handleDocumentClick)
               </div>
               <NuxtLink to="/account" class="flex items-center gap-3 px-4 py-3 text-sm text-ink-soft transition hover:bg-primary-soft/60" @click="userMenuOpen = false">
                 <Building2 :size="16" class="text-ink-faint" /> Account &amp; subscription
+              </NuxtLink>
+              <NuxtLink to="/preferences" class="flex items-center gap-3 px-4 py-3 text-sm text-ink-soft transition hover:bg-primary-soft/60" @click="userMenuOpen = false">
+                <Settings :size="16" class="text-ink-faint" /> Preferences
               </NuxtLink>
               <NuxtLink to="/modules" class="flex items-center gap-3 px-4 py-3 text-sm text-ink-soft transition hover:bg-primary-soft/60" @click="userMenuOpen = false">
                 <LayoutGrid :size="16" class="text-ink-faint" /> Switch workspace

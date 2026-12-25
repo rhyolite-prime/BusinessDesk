@@ -118,13 +118,7 @@ const ledgerGroups: NavigationGroup[] = [
           { label: 'Petty Cash Recipients', to: '/ledger/petty-cash-recipients', icon: 'users' },
         ],
       },
-      {
-        label: 'Reports',
-        icon: 'chart-bar-square',
-        children: [
-          { label: 'All Reports', to: '/ledger/reports', icon: 'chart-bar-square' },
-        ],
-      },
+      { label: 'Reports', to: '/ledger/reports', icon: 'chart-bar-square' },
       {
         label: 'User Management',
         icon: 'shield-check',
@@ -160,10 +154,8 @@ const moduleGroups = computed<NavigationGroup[]>(() => [
 const groups = computed(() => isLedgerWorkspace.value ? ledgerGroups : (props.navigationGroups ?? moduleGroups.value))
 const ledgerSetupLinks: NavigationLink[] = [
   { label: 'Accounting units', icon: 'building-office', comingSoon: true },
-  { label: 'Preferences', icon: 'cog-6-tooth', to: '/preferences' },
 ]
 const moduleSetupLinks: NavigationLink[] = [
-  { label: 'Preferences', icon: 'cog-6-tooth', to: '/preferences' },
   { label: 'User access', icon: 'user-group', comingSoon: true },
   { label: 'Data connections', icon: 'arrow-path', comingSoon: true },
 ]
