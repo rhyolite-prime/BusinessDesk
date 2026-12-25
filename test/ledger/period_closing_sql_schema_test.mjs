@@ -113,4 +113,17 @@ check(
   'closing preview totals are formatted in the check detail',
 )
 
+// Drogon binds Json::Int as binary int4; a bare $15 into the smallint
+// standard_account_type column is inferred as int2 by the server and
+// rejected ('incorrect binary data format in bind parameter 15') on
+// execute. The cast both widens the inferred type and narrows the value.
+check(
+  service.includes('($15::int)::smallint'),
+  'closing journal line type is bound as ($15::int)::smallint',
+)
+check(
+  !service.includes('$11::date,$15,'),
+  'closing journal line type is not bound bare into the smallint column',
+)
+
 console.log(`${checks} period closing SQL schema checks passed`)

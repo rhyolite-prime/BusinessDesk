@@ -783,6 +783,9 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
               : "Closing entry — nominal account transferred to retained "
                 "earnings";
       ++position;
+      // ($15::int)::smallint is required: Drogon binds Json::Int as binary
+      // int4, while a bare $15 would be inferred as smallint (the column
+      // type) and rejected with 'incorrect binary data format, parameter 15'.
       co_await db->execSqlCoro(
           "INSERT INTO gl_journal_lines(tenant_id,accounting_unit_id,journal_batch_id,"
           "account_id,account_name,organization_unit_id,organization_unit_name,"
@@ -791,7 +794,7 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
           "buy_rate,sell_rate,batch_date,standard_account_type,batch_number,"
           "line_number,created_by_user_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,"
           "NULLIF($6,'')::uuid,NULLIF($7,''),$8,$9::numeric,$10::numeric,$9::numeric,"
-          "$10::numeric,$11::date,false,$12::uuid,$13,$14,1,1,$11::date,$15,$16,$17,$18::uuid)",
+          "$10::numeric,$11::date,false,$12::uuid,$13,$14,1,1,$11::date,($15::int)::smallint,$16,$17,$18::uuid)",
           who.tenantId, unit, batchId, accountId,
           accountMap[accountId]["name"].asString(),
           line["costCenterId"].isNull()
