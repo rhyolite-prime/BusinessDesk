@@ -96,4 +96,21 @@ check(
   'closing preview no longer repeats expense debit balances as debits',
 )
 
+// Displayed check details must not leak internal column names, and the
+// closing-preview totals must be formatted with commas and 2 decimals
+// (e.g. 'debits 207,200.00, credits 63,890.00'), not raw numeric text.
+check(
+  !service.includes('ra["accountName"].asString() + " ("'),
+  'retained earnings detail does not append the source column name',
+)
+check(
+  service.includes('std::string formatAmount('),
+  'amount formatting helper exists for check details',
+)
+check(
+  service.includes('formatAmount(preview[0]["total_debit"]') &&
+    service.includes('formatAmount(preview[0]["total_credit"]'),
+  'closing preview totals are formatted in the check detail',
+)
+
 console.log(`${checks} period closing SQL schema checks passed`)
