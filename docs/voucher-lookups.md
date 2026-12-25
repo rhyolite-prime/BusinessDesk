@@ -159,8 +159,25 @@ VAT withholding use the shared fixed-point calculation, additive inclusive
 rates, CST/COVID mutual exclusion, and half-up per-row two-decimal rounding.
 This retains the existing corrected supplier math rather than copying the
 legacy JS omission of CST/COVID from its breakdown. Legacy suggested rates are
-editable starting values, not advice about current statutory rates. The optional
-40-character withholding tax classification also round-trips.
+editable starting values, not advice about current statutory rates.
+
+Both supplier and employee payment forms use the shared `isWithhold` line flag
+and the **Taxes & withholding** classification dropdown. Its options are exactly
+**Goods (3%)**, **Works (5%)**, **General services (7.5%)**, and
+**Other (Specify)**. Selecting a known option supplies its rate (the existing
+rate control remains editable); Other reveals a required specification field.
+The classification is persisted as `withholdingTaxType` in the API and
+`withholding_tax_type` in `gl_payment_vouchers`. It is independent of
+`taxType`, which continues to identify the component settled by a withholding
+payment (`withholding` or `vat-withholding`). Existing free-text employee
+`taxType` values are neither reused for nor overwritten by the new classification;
+for example, `Professional services` remains in `taxType` and the classification
+select stays unset unless the user chooses a value. When an enabled income-withholding row has a classification,
+saved previews and PDF/Excel/Word reports render it as
+`Withholding Tax (X%) - {Withholding tax type}`; without one, the legacy
+`Withholding Tax (X%)` label remains. Custom Other text is used as the
+classification text. Employee **Imprest ?** and **Withhold?** remain
+independent flags with their existing tax behavior.
 
 Workflow: save a draft, edit or soft-delete it, submit, have a tenant administrator
 approve, then post. Posting revalidates the live payee, accounts, currencies,
@@ -170,16 +187,28 @@ retries cannot duplicate posting. Posted vouchers are immutable. Employee batch
 numbers have an `EPV-` prefix using the existing tenant/unit voucher sequence
 (shared counter with supplier payments, so each type may have gaps).
 
-Apply existing migrations through **019_employee_biodata.sql** (including 017
-voucher posting and prerequisites). No new application migration is needed:
-`employee_id`, `employee_name`, `tax_type` and line `has_imprest` already exist.
-No migration or seed was applied to an application database during development.
-The legacy JS only stores `hasImprest`; it does not create an imprest advance.
+Apply the existing employee prerequisites through **019_employee_biodata.sql**
+(including 017 voucher posting), and apply **055_voucher_withholding_tax_type.sql**
+for the separate classification column. `employee_id`, `employee_name`,
+`tax_type` and line `has_imprest` already exist; migration 055 adds only the
+nullable `withholding_tax_type varchar(40)` column and has a matching down
+migration. No migration or seed was applied to an application database during
+development. The legacy JS only stores `hasImprest`; it does not create an
+imprest advance.
+
+The checked-in `models/GlPaymentVouchers.*` files are Drogon-generated and marked
+`DO NOT EDIT`. After applying migration 055 in the configured database, assess
+and regenerate them with the repository's documented `drogon_ctl create model
+models` workflow, then run the generated-relationship repair/tests and review the
+diff; do not hand-edit generated column indexes. The voucher service's explicit
+SQL and `source_payload` path does not depend on those generated navigation
+helpers. This change records that regeneration assessment rather than claiming a
+generated model was regenerated without a configured database/toolchain.
 This implementation likewise preserves the flag without inventing an advance,
 retirement, refund or separate imprest subledger ceremony. Customer receipt persistence is described below.
 
-Verification: pure employee options/flag tests, the shared frontend/C++ voucher
-math parity tests, `test/vouchers/lookups_browser_test.mjs` (real Chromium and
+Verification: pure employee options/flag and withholding-classification tests,
+the shared frontend/C++ voucher math parity tests, `test/vouchers/lookups_browser_test.mjs` (real Chromium and
 built Nuxt/BFF with a controlled upstream), and `test/vouchers/run_pg.sh` (real
 PostgreSQL and the actual voucher/journal services with a synchronous coroutine
 transport seam). Coverage includes supplier regression, employee pagination,

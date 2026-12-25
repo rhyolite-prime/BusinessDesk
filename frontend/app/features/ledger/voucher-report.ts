@@ -99,6 +99,16 @@ export function voucherAmountInWords(value: string, currency: string): string {
 }
 const cell = (text: string, span = 1, bold = false, align: VoucherReportCell['align'] = 'left'): VoucherReportCell => ({ text, span, bold, align })
 const date = (v?: string) => v || '—'
+
+/** Shared by the saved preview and every report exporter. */
+export function formatWithholdingTaxLabel(
+  rate: unknown,
+  withholdingTaxType: unknown,
+): string {
+  const actualRate = String(rate ?? '').trim()
+  const type = String(withholdingTaxType ?? '').trim()
+  return `Withholding Tax${actualRate ? ` (${actualRate}%)` : ''}${type ? ` - ${type}` : ''}`
+}
 // Kept local so this module stays a dependency-free, immutable report builder.
 const LEDGER_UNITS = BigInt(1000000)
 const ledgerUnits = (value: string | undefined): bigint | null => {
@@ -227,7 +237,13 @@ export function voucherReport(voucher: LedgerVoucher, companyInfo: string | Vouc
   ]
   if (voucher.multiCurrency) details.push(['Foreign currency / rate', `${voucher.currencyCode} / ${voucher.exchangeRate}`])
   const taxLabel = (label: string, key: keyof NonNullable<LedgerVoucher['taxes']>) => voucher.taxes?.[key]?.enabled ? `${label} (${voucher.taxes[key].rate}%)` : label
-  const totals: [string, string][] = [['Total invoice amount', summary.gross], [taxLabel('NHIL', 'nhil'), summary.nhil], [taxLabel('GETFund levy', 'getfund'), summary.getfund], [taxLabel('VAT', 'vat'), summary.vat], [taxLabel('CST', 'cst'), summary.cst], [taxLabel('COVID levy', 'covid'), summary.covid], [taxLabel('Withholding Tax', 'incomeWithholding'), summary.incomeWithholding], [taxLabel('VAT withheld', 'vatWithholding'), summary.vatWithholding], ['Retention', summary.retained], [receipt ? 'Net received' : 'Net amount paid', summary.net]]
+  const incomeWithholdingLabel = voucher.taxes?.incomeWithholding?.enabled
+    ? formatWithholdingTaxLabel(
+        voucher.taxes.incomeWithholding.rate,
+        voucher.withholdingTaxType,
+      )
+    : 'Withholding Tax'
+  const totals: [string, string][] = [['Total invoice amount', summary.gross], [taxLabel('NHIL', 'nhil'), summary.nhil], [taxLabel('GETFund levy', 'getfund'), summary.getfund], [taxLabel('VAT', 'vat'), summary.vat], [taxLabel('CST', 'cst'), summary.cst], [taxLabel('COVID levy', 'covid'), summary.covid], [incomeWithholdingLabel, summary.incomeWithholding], [taxLabel('VAT withheld', 'vatWithholding'), summary.vatWithholding], ['Retention', summary.retained], [receipt ? 'Net received' : 'Net amount paid', summary.net]]
   totals.forEach(([label, value], index) => {
     const detail = details[index]
     rows.push({ cells: [cell(detail ? `${detail[0]}: ${detail[1]}` : '', 4), cell(label, 2, index === totals.length - 1), cell(amount(value), 1, index === totals.length - 1, 'right')] })

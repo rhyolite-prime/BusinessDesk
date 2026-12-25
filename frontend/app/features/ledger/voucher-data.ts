@@ -45,7 +45,10 @@ export interface LedgerVoucher {
   version?: number
   requestId?: string
   periodId?: string | null
+  /** Settlement component; independent of the withholding classification. */
   taxType?: string
+  /** Goods/Works/services classification for supplier and employee payments. */
+  withholdingTaxType?: string
   taxes?: VoucherTaxes
   baseCurrencyCode?: string
   taxSummary?: VoucherTaxSummary
@@ -121,7 +124,10 @@ export interface CreateLedgerVoucherInput {
   version?: number
   requestId?: string
   periodId?: string | null
+  /** Settlement component; independent of the withholding classification. */
   taxType?: string
+  /** Goods/Works/services classification for supplier and employee payments. */
+  withholdingTaxType?: string
   sourceVoucherId?: string | null
   taxes?: VoucherTaxes
 

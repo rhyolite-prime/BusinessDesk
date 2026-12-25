@@ -34,6 +34,12 @@ try {
     /cannot be changed/,
     'explicit cross-unit updates remain rejected',
   )
+  saveDemoVoucher({ ...draft, withholdingTaxType: 'Goods (3%)' }, accra)
+  assert.equal(
+    getDemoVoucher(draft.id, accra)?.withholdingTaxType,
+    'Goods (3%)',
+    'demo save/load preserves the separate withholding classification',
+  )
 } finally {
   saveDemoVoucher(draft, accra)
 }
