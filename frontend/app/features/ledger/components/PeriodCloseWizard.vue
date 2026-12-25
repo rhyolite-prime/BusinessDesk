@@ -1160,8 +1160,7 @@ onUnmounted(() => {
               />
               <span>
                 I understand closing locks period {{ run.period }} against
-                further routine postings, and that the close is recorded with
-                the preparer, timestamp, checklist results and reason.
+                further routine postings
               </span>
             </label>
           </div>

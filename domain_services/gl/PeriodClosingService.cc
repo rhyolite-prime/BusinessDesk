@@ -28,6 +28,63 @@ std::string trimmed(const std::string &s) {
              b = s.find_last_not_of(" \t\r\n");
   return a == std::string::npos ? std::string{} : s.substr(a, b - a + 1);
 }
+// Format a numeric amount string for display in check details: thousands
+// separators and exactly two decimals, rounded half-up from any precision
+// (matching the wizard's formatMoney). Unparseable input is returned as-is.
+std::string formatAmount(const std::string &raw) {
+  const std::string s = trimmed(raw);
+  if (s.empty()) return "0.00";
+  bool negative = false;
+  size_t i = 0;
+  if (s[0] == '-' || s[0] == '+') {
+    negative = s[0] == '-';
+    ++i;
+  }
+  std::string whole, fraction;
+  bool seenDot = false, seenDigit = false;
+  for (; i < s.size(); ++i) {
+    const char ch = s[i];
+    if (ch >= '0' && ch <= '9') {
+      seenDigit = true;
+      (seenDot ? fraction : whole) += ch;
+    } else if (ch == '.' && !seenDot) {
+      seenDot = true;
+    } else {
+      return raw;
+    }
+  }
+  if (!seenDigit) return raw;
+  if (whole.empty()) whole = "0";
+  const size_t firstNonZero = whole.find_first_not_of('0');
+  whole = firstNonZero == std::string::npos ? "0" : whole.substr(firstNonZero);
+  std::string cents = (fraction + "00").substr(0, 2);
+  const bool roundUp = fraction.size() > 2 && fraction[2] >= '5';
+  std::string combined = whole + cents; // amount in cents, as decimal digits
+  if (roundUp) {
+    size_t k = combined.size();
+    bool carry = true;
+    while (carry && k > 0) {
+      --k;
+      if (combined[k] == '9') {
+        combined[k] = '0';
+      } else {
+        ++combined[k];
+        carry = false;
+      }
+    }
+    if (carry) combined.insert(combined.begin(), '1');
+  }
+  const bool zero = combined.find_first_not_of('0') == std::string::npos;
+  if (combined.size() <= 2) combined = std::string(2 - combined.size(), '0') + combined;
+  std::string grouped;
+  const std::string dollars = combined.substr(0, combined.size() - 2);
+  for (size_t k = 0; k < dollars.size(); ++k) {
+    if (k > 0 && (dollars.size() - k) % 3 == 0) grouped += ',';
+    grouped += dollars[k];
+  }
+  return (negative && !zero ? "-" : "") + grouped + "." +
+         combined.substr(combined.size() - 2);
+}
 Json::Value decode(const Row &row) {
   Json::Value v;
   Json::Reader reader;
@@ -366,8 +423,7 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
                ok ? "pass" : "blocker",
                ok ? "Net profit/loss will transfer to " +
                         ra["accountNumber"].asString() + " · " +
-                        ra["accountName"].asString() + " (" +
-                        c.retainedSource + ")."
+                        ra["accountName"].asString() + "."
                    : "The configured earnings account (" +
                          ra["accountNumber"].asString() +
                          ") must be an active Equity account.",
@@ -459,9 +515,9 @@ drogon::Task<Computed> compute(DbClientPtr db, const utils::AuditIdentity &who,
                    "journal will be posted."
                  : "Transfer lines balance with the retained-earnings line "
                    "(debits " +
-                       preview[0]["total_debit"].as<std::string>() +
+                       formatAmount(preview[0]["total_debit"].as<std::string>()) +
                        ", credits " +
-                       preview[0]["total_credit"].as<std::string>() +
+                       formatAmount(preview[0]["total_credit"].as<std::string>()) +
                        " before the earnings line).",
              extra);
   }
@@ -727,6 +783,9 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
               : "Closing entry — nominal account transferred to retained "
                 "earnings";
       ++position;
+      // ($15::int)::smallint is required: Drogon binds Json::Int as binary
+      // int4, while a bare $15 would be inferred as smallint (the column
+      // type) and rejected with 'incorrect binary data format, parameter 15'.
       co_await db->execSqlCoro(
           "INSERT INTO gl_journal_lines(tenant_id,accounting_unit_id,journal_batch_id,"
           "account_id,account_name,organization_unit_id,organization_unit_name,"
@@ -735,7 +794,7 @@ run(DbClientPtr db, std::string op, std::string periodId, std::string runId,
           "buy_rate,sell_rate,batch_date,standard_account_type,batch_number,"
           "line_number,created_by_user_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,"
           "NULLIF($6,'')::uuid,NULLIF($7,''),$8,$9::numeric,$10::numeric,$9::numeric,"
-          "$10::numeric,$11::date,false,$12::uuid,$13,$14,1,1,$11::date,$15,$16,$17,$18::uuid)",
+          "$10::numeric,$11::date,false,$12::uuid,$13,$14,1,1,$11::date,($15::int)::smallint,$16,$17,$18::uuid)",
           who.tenantId, unit, batchId, accountId,
           accountMap[accountId]["name"].asString(),
           line["costCenterId"].isNull()
