@@ -5,6 +5,7 @@ import {
 } from '../employees/voucher-options'
 import type { BankAccount } from './bank-account-types'
 import type { SupplierRecord } from './supplier-fields'
+import { useActiveBusiness } from '../../composables/useActiveBusiness'
 import { isBusinessAllowed } from './unit-permissions'
 export interface VoucherAccount {
   id: string
@@ -13,6 +14,7 @@ export interface VoucherAccount {
   status: string
   currencyId: string | null
   accountType: number
+  accountingUnitId?: string
 }
 export interface CustomerVoucherOption {
   id: string
@@ -43,6 +45,7 @@ interface Center {
   id: string
   name: string
   parentId: string | null
+  accountingUnitId?: string
   allowedUserIds?: string[]
 }
 export function useVoucherLookups(
@@ -51,6 +54,9 @@ export function useVoucherLookups(
 ) {
   const request = useRequestFetch(),
     { user } = useBusinessDeskAuth()
+  // The workspace switcher owns the accounting-unit selection. Voucher lookups
+  // only consume it; they must not maintain a second, form-local selection.
+  const { ensureBusiness, error: businessError } = useActiveBusiness()
   const unitId = useState<string>('ledger-accounting-unit', () => ''),
     units = ref<Unit[]>([]),
     currencies = ref<Currency[]>([]),
@@ -89,22 +95,26 @@ export function useVoucherLookups(
     error.value = ''
     employees.value = []
     customers.value = []
+    suppliers.value = []
+    centers.value = []
+    currencies.value = []
     accounts.value = []
     banks.value = []
     try {
       // Resolve the active business first: shared-config lookups below are
-      // scoped to it and reject requests without one.
+      // scoped to it and reject requests without one. ensureBusiness also
+      // restores and revalidates the global switcher's persisted selection.
+      await ensureBusiness()
+      if (current !== generation || who !== identity()) return
       const u = await pages<Unit>('/api/ledger/accounting-units')
       if (current !== generation || who !== identity()) return
       units.value = u.filter(
         (x) => x.isActive && isBusinessAllowed(x, currentUserId.value),
       )
-      if (!units.value.some((x) => x.id === unitId.value)) {
-        unitId.value = units.value[0]?.id || ''
-        if (unitId.value) return // watch loads the selected scope
-      }
       if (!unitId.value)
-        throw new Error('Create an active accounting unit first.')
+        throw new Error(
+          businessError.value || 'Create an active accounting unit first.',
+        )
       const scope = unitId.value
       const [c, s, o, e, customerOptions] = await Promise.all([
         pages<Currency>('/api/shared/currencies'),
@@ -134,10 +144,22 @@ export function useVoucherLookups(
       )
         return
       currencies.value = c.filter((x) => x.isActive)
-      suppliers.value = s.filter((x) => x.statusId !== 'inactive')
-      centers.value = o.data
-      employees.value = e
-      customers.value = customerOptions.filter((c) => c.isActive)
+      suppliers.value = s.filter(
+        (x) =>
+          x.statusId !== 'inactive' &&
+          (!x.accountingUnitId || x.accountingUnitId === scope),
+      )
+      centers.value = o.data.filter(
+        (x) => !x.accountingUnitId || x.accountingUnitId === scope,
+      )
+      employees.value = e.filter(
+        (x) => !x.accountingUnitId || x.accountingUnitId === scope,
+      )
+      customers.value = customerOptions.filter(
+        (c) =>
+          c.isActive &&
+          (!c.accountingUnitId || c.accountingUnitId === scope),
+      )
       const [a, b] = await Promise.all([
         pages<VoucherAccount>('/api/ledger/accounts', {
           accountingUnitId: scope,
@@ -152,8 +174,15 @@ export function useVoucherLookups(
         scope !== unitId.value
       )
         return
-      accounts.value = a.filter((x) => x.status === 'active')
-      banks.value = b.data.filter((x) => x.isActive)
+      accounts.value = a.filter(
+        (x) =>
+          x.status === 'active' &&
+          (!x.accountingUnitId || x.accountingUnitId === scope),
+      )
+      banks.value = b.data.filter(
+        (x) =>
+          x.isActive && (!x.accountingUnitId || x.accountingUnitId === scope),
+      )
     } catch (e: any) {
       if (current === generation && who === identity())
         error.value =

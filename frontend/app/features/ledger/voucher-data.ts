@@ -152,6 +152,20 @@ export interface LedgerVouchersResponse {
   total: number
 }
 
+/**
+ * Older ledger responses did not include the unit on every voucher. A scoped
+ * read is authoritative, so fill only missing metadata; never overwrite an
+ * explicit unit and accidentally make a cross-unit record look current-scope.
+ */
+export function withVoucherAccountingUnit(
+  voucher: LedgerVoucher,
+  accountingUnitId: string,
+): LedgerVoucher {
+  return voucher && !voucher.accountingUnitId && accountingUnitId
+    ? { ...voucher, accountingUnitId }
+    : voucher
+}
+
 export interface VoucherTypeMetadata {
   value: LedgerVoucherType
   label: string

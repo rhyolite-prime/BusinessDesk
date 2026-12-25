@@ -148,15 +148,64 @@ async function closeVoucherPreview() {
   try { await navigateTo(voucherRegisterLocation()) }
   catch { saveError.value = 'The voucher was saved, but the register could not be opened. Use the link below to return to vouchers.' }
 }
-const {
-  data: existingVoucher,
-  pending: voucherPending,
-  error: voucherLoadError,
-} = await useAsyncData<LedgerVoucher | null>(
-  `ledger-voucher-edit-${editingId.value || 'new'}`,
-  () =>
-    editingId.value ? voucherApi.get(editingId.value) : Promise.resolve(null),
-)
+const existingVoucher = shallowRef<LedgerVoucher | null>(null)
+const voucherPending = ref(false)
+const voucherLoadError = ref<unknown>(null)
+let voucherGeneration = 0
+
+async function loadVoucher() {
+  const id = editingId.value
+  const generation = ++voucherGeneration
+  voucherLoadError.value = null
+  if (!id || !unitId.value) {
+    existingVoucher.value = null
+    voucherPending.value = false
+    return
+  }
+  const scope = unitId.value
+  voucherPending.value = true
+  try {
+    const voucher = await voucherApi.get(id, scope)
+    if (
+      generation !== voucherGeneration ||
+      id !== editingId.value ||
+      scope !== unitId.value
+    )
+      return
+    existingVoucher.value = voucher
+  } catch (error) {
+    if (generation === voucherGeneration) voucherLoadError.value = error
+  } finally {
+    if (generation === voucherGeneration) voucherPending.value = false
+  }
+}
+
+// Load a deep-linked draft only after the shared business is known. The mounted
+// retry covers SSR/hydration, when the persisted selection may arrive later.
+await loadVoucher()
+onMounted(() => {
+  if (
+    editingId.value &&
+    unitId.value &&
+    !existingVoucher.value &&
+    !voucherPending.value
+  )
+    void loadVoucher()
+})
+watch([editingId, unitId], () => void loadVoucher())
+const voucherLoadErrorMessage = computed(() => {
+  const error = voucherLoadError.value as {
+    data?: { statusMessage?: string }
+    statusMessage?: string
+    message?: string
+  } | null
+  return (
+    error?.data?.statusMessage ||
+    error?.statusMessage ||
+    error?.message ||
+    'The requested voucher draft could not be loaded.'
+  )
+})
 
 const form = reactive<Omit<CreateLedgerVoucherInput, 'lines' | 'retentions'>>({
   type: type.value,
@@ -336,7 +385,7 @@ const bankOptions = computed(() =>
   voucherBankGlOptions(activeAccounts.value, banks.value, unitId.value),
 )
 const matchingBanks = computed(() =>
-  banks.value.filter((b) => b.isActive && b.accountingUnitId === unitId.value && b.accountId === form.bankGlAccountId),
+  banks.value.filter((b) => b.isActive && (!b.accountingUnitId || b.accountingUnitId === unitId.value) && b.accountId === form.bankGlAccountId),
 )
 const lineAccounts = computed(() =>
   activeAccounts.value.filter((a) => a.id !== form.bankGlAccountId),
@@ -348,7 +397,7 @@ const payees = computed(() =>
         .map((s) => ({ id: s.id, name: s.name, code: s.accountNumber }))
     : type.value === 'employee-payment'
       ? employees.value.map(e => ({ id: e.id, name: e.name, code: e.employeeIdentifier }))
-      : customers.value.filter(c => c.accountingUnitId === unitId.value).map(c => ({ id: c.id, name: c.name, code: c.accountNumber })),
+      : customers.value.filter(c => !c.accountingUnitId || c.accountingUnitId === unitId.value).map(c => ({ id: c.id, name: c.name, code: c.accountNumber })),
 )
 // Reuse the journal entry picker; lookup pagination, scope and posting IDs are unchanged.
 const payeePicker = computed(() => type.value === 'employee-payment'
@@ -377,8 +426,17 @@ const allowedOrganizationalUnits = computed(() => {
 const organizationChoices = computed(() => allowedOrganizationalUnits.value.map(center => ({
   id: center.id, label: center.path, type: 'Organizational units',
 })))
-const voucherPickersDisabled = computed(() => accountsPending.value || saving.value || voucherPending.value || !!accountError.value || !!voucherLoadError.value || (editing.value && existingVoucher.value?.status !== 'Draft'))
 const editing = computed(() => Boolean(editingId.value))
+const voucherScopeError = computed(() => {
+  const voucher = existingVoucher.value
+  if (!editing.value || !voucher || !unitId.value) return ''
+  if (!voucher.accountingUnitId)
+    return 'This voucher has no readable accounting-unit scope. Reload it from its voucher register before editing.'
+  return voucher.accountingUnitId === unitId.value
+    ? ''
+    : 'This voucher belongs to a different accounting unit. Select that business in the global switcher to edit it.'
+})
+const voucherPickersDisabled = computed(() => accountsPending.value || saving.value || voucherPending.value || !!accountError.value || !!voucherLoadError.value || !!voucherScopeError.value || (editing.value && existingVoucher.value?.status !== 'Draft'))
 const isReceipt = computed(() => type.value === 'customer-receipt')
 const ratePending = ref(false),
   rateMessage = ref('')
@@ -457,7 +515,7 @@ function onManualRateChange(event: Event) {
 }
 function onPayeeChange() {
   if (type.value === 'customer-receipt') {
-    const customer = customers.value.find(c => c.id === form.payeeId)
+    const customer = customers.value.find(c => c.id === form.payeeId && (!c.accountingUnitId || c.accountingUnitId === unitId.value))
     if (customer) {
       for (const line of lines.value) line.accountId = customer.receivableAccountId
       if (ledgerCurrencyOptions.value.some(c => c.code === customer.currencyCode)) {
@@ -468,7 +526,11 @@ function onPayeeChange() {
     return
   }
   if (type.value !== 'supplier-payment') return
-  const supplier = suppliers.value.find((s) => s.id === form.payeeId)
+  const supplier = suppliers.value.find(
+    (s) =>
+      s.id === form.payeeId &&
+      (!s.accountingUnitId || s.accountingUnitId === unitId.value),
+  )
   if (!supplier) return
   if (
     lines.value.length === 1 &&
@@ -488,7 +550,11 @@ watch([chartAccounts, banks, accountsPending], () => {
   // before all links arrive, especially when several share the selected GL.
   if (accountsPending.value || accountError.value) return
   if (form.bankGlAccountId) onBankAccountChange()
-  const supplier = suppliers.value.find((s) => s.id === form.payeeId)
+  const supplier = suppliers.value.find(
+    (s) =>
+      s.id === form.payeeId &&
+      (!s.accountingUnitId || s.accountingUnitId === unitId.value),
+  )
   if (
     type.value === 'supplier-payment' &&
     supplier &&
@@ -539,7 +605,16 @@ function onUnitChange() {
 watch(
   unitId,
   (value, previous) => {
-    if (previous && value !== previous && !hydrating) onUnitChange()
+    if (value === previous || hydrating) return
+    const voucher = existingVoucher.value
+    // Returning to the draft's own business restores its form. Switching to a
+    // different business clears dependent selections and blocks cross-unit saves.
+    // Also handle the initial empty-to-restored transition: a deep-linked draft
+    // must not remain editable under a different global business.
+    if (editing.value && voucher) {
+      if (voucher.accountingUnitId === value) hydrate(voucher)
+      else onUnitChange()
+    } else if (previous) onUnitChange()
   },
   { flush: 'sync' },
 )
@@ -561,7 +636,7 @@ onUnmounted(() => {
 function addLine() {
   const line = makeLine()
   if (isReceipt.value) {
-    line.accountId = customers.value.find(c => c.id === form.payeeId)?.receivableAccountId || ''
+    line.accountId = customers.value.find(c => c.id === form.payeeId && (!c.accountingUnitId || c.accountingUnitId === unitId.value))?.receivableAccountId || ''
     line.organizationUnitId = lines.value[0]?.organizationUnitId || ''
   }
   lines.value.push(line)
@@ -770,6 +845,8 @@ function isValidDate(value: string) {
 
 const validationErrors = computed(() => {
   const errors: string[] = []
+  if (!unitId.value) errors.push('Select an active accounting unit in the global switcher.')
+  if (voucherScopeError.value) errors.push(voucherScopeError.value)
   const activeUnit = units.value.find((u) => u.id === unitId.value)
   if (unitId.value && (!activeUnit || !isBusinessAllowed(activeUnit, currentUserId.value)))
     errors.push('You do not have permission to post to this business.')
@@ -777,7 +854,7 @@ const validationErrors = computed(() => {
     errors.push(
       'Unsupported voucher type.',
     )
-  if (isReceipt.value && lines.value.some(l => l.accountId !== customers.value.find(c => c.id === form.payeeId)?.receivableAccountId))
+  if (isReceipt.value && lines.value.some(l => l.accountId !== customers.value.find(c => c.id === form.payeeId && (!c.accountingUnitId || c.accountingUnitId === unitId.value))?.receivableAccountId))
     errors.push("All receipt rows must use the customer's receivable G/L.")
   if (isReceipt.value && lines.value.some(l => l.organizationUnitId !== lines.value[0]?.organizationUnitId))
     errors.push('Receipt rows must share an organizational unit because the receipt posts one bank debit and one receivable credit.')
@@ -921,8 +998,16 @@ function hydrate(voucher: LedgerVoucher) {
     saveError.value = 'This draft belongs to a different voucher workflow.'
     return
   }
+  // A deep link never changes the workspace selection. If the restored global
+  // business differs from the draft, clear dependent values and leave the draft
+  // read-only until the user explicitly selects its business.
+  if (editing.value && unitId.value && voucher.accountingUnitId !== unitId.value) {
+    onUnitChange()
+    return
+  }
   hydrating = true
-  if (voucher.accountingUnitId) unitId.value = voucher.accountingUnitId
+  // Editing never changes the workspace selection. A deep link to another
+  // business is flagged by voucherScopeError instead of silently changing scope.
   hydrating = false
   form.type = voucher.type
   form.payeeId = voucher.payeeId
@@ -982,7 +1067,7 @@ watch(type, (newType) => {
   }
 })
 
-function buildInput(): CreateLedgerVoucherInput {
+function buildInput(scope = unitId.value): CreateLedgerVoucherInput {
   return {
     type: type.value,
     ...(editing.value
@@ -998,7 +1083,7 @@ function buildInput(): CreateLedgerVoucherInput {
         ? { taxType: existingVoucher.value.taxType }
         : {}),
     taxes: isReceipt.value ? defaultVoucherTaxes() : structuredClone(toRaw(taxes)),
-    accountingUnitId: unitId.value,
+    accountingUnitId: scope,
     payeeId: form.payeeId,
     entryDate: form.entryDate,
     ...(isReceipt.value
@@ -1042,11 +1127,14 @@ async function saveDraft(preview: boolean) {
   saveError.value = ''
   showSaveMenu.value = false
   if (!canSave.value || saving.value || previewVoucher.value) return
+  const scope = unitId.value
+  if (!scope || voucherScopeError.value) return
+  const input = buildInput(scope)
   saving.value = true
   try {
     const saved = editing.value
-      ? await voucherApi.update(editingId.value, buildInput())
-      : await voucherApi.create(buildInput())
+      ? await voucherApi.update(editingId.value, input)
+      : await voucherApi.create(input)
     savedVoucher.value = saved
     if (preview) previewVoucher.value = saved
     else await navigateTo(voucherRegisterLocation())
@@ -1069,11 +1157,12 @@ const deleting = ref(false)
 const deleteError = ref('')
 
 async function deleteDraft() {
-  if (!editing.value || !existingVoucher.value || existingVoucher.value.version === undefined || deleting.value) return
+  if (!editing.value || !existingVoucher.value || existingVoucher.value.version === undefined || deleting.value || !unitId.value || voucherScopeError.value) return
+  const scope = unitId.value
   deleting.value = true
   deleteError.value = ''
   try {
-    await voucherApi.remove(editingId.value, existingVoucher.value.version)
+    await voucherApi.remove(editingId.value, existingVoucher.value.version, scope)
     showDeleteConfirmation.value = false
     await navigateTo(voucherRegisterLocation())
   } catch (e: unknown) {
@@ -1103,27 +1192,12 @@ async function deleteDraft() {
       </div>
     </section>
 
-    <div class="flex flex-wrap items-end gap-3">
-      <label class="min-w-0 text-xs font-semibold">
-        Accounting unit
-        <select
-          v-model="unitId"
-          aria-label="Accounting unit"
-          :disabled="saving || editing"
-          class="mt-2 block h-10 w-full min-w-0 max-w-full rounded-lg border border-slate-200 bg-transparent px-3 dark:border-slate-700"
-        >
-          <option value="">Select accounting unit</option>
-          <option v-for="unit in units" :key="unit.id" :value="unit.id">
-            {{ unit.code }} · {{ unit.name }}
-          </option>
-        </select>
-      </label>
-    </div>
-
     <div v-if="accountError" class="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200"><span>Voucher configuration could not be loaded: {{ accountError }}</span><button type="button" class="font-semibold underline" @click="refreshAccounts()">Retry</button></div>
-    <div v-if="voucherLoadError" class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">The requested voucher draft could not be loaded.</div>
+    <div v-if="voucherLoadError" class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">{{ voucherLoadErrorMessage }}</div>
+    <div v-if="voucherScopeError" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">{{ voucherScopeError }}</div>
     <div v-if="editing && existingVoucher && existingVoucher.status !== 'Draft'" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">Only draft vouchers can be edited. This voucher is {{ existingVoucher.status.toLowerCase() }}.</div>
 
+    <fieldset :disabled="!!voucherScopeError || !!voucherLoadError || !unitId" class="contents">
     <section class="rounded-xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-[#15201e] sm:p-6">
       <div class="flex flex-col justify-between gap-2 sm:flex-row sm:items-start"><div><h2 class="text-sm font-semibold text-slate-900 dark:text-white">Voucher header</h2><p class="mt-1 text-[11px] text-slate-500">Voucher and batch numbers are assigned when the draft is first saved.</p></div><span class="inline-flex w-fit rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-300">{{ typeInfo.prefix }} · General Ledger</span></div>
       <p v-if="accountsPending" role="status" class="mt-3 text-xs text-slate-500">Loading live voucher configuration…</p>
@@ -1198,7 +1272,7 @@ async function deleteDraft() {
         <button
           v-if="editing && existingVoucher?.status === 'Draft'"
           type="button"
-          :disabled="deleting || saving"
+          :disabled="deleting || saving || !unitId || !!voucherScopeError"
           class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-rose-200 bg-white px-4 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-rose-900/60 dark:bg-slate-900 dark:text-rose-400 dark:hover:bg-rose-950/30"
           @click="showDeleteConfirmation = true"
         >
@@ -1240,6 +1314,7 @@ async function deleteDraft() {
         </div>
       </section>
     </div>
+    </fieldset>
     <VoucherPreviewModal v-if="previewVoucher" :voucher="previewVoucher" @close="closeVoucherPreview" />
   </div>
 </template>

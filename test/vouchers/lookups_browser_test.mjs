@@ -4,12 +4,12 @@ import {spawn} from 'node:child_process'
 import {createRequire} from 'node:module'
 import {calculateVoucher} from '../../frontend/app/features/ledger/voucher-tax.ts'
 let checks=0,fail=false,failEmployees=false,failCustomers=false,failSave=false,failCompany=false,noBankLinks=false,multipleBankLinks=false
-let stored=null, savedInput=null, catalogMode=false, catalogRows=[], receiptNoOverride=''
+let stored=null, savedInput=null, catalogMode=false, catalogRows=[], receiptNoOverride='', omitVoucherUnit=false
 const seen=[],check=(v,label)=>{assert.ok(v,label);checks++}
 const id=n=>`90000000-0000-4000-8000-${String(n).padStart(12,'0')}`
 const unit=id(1),bank=id(2),debit=id(3),supplier=id(4),center=id(5),usd=id(6),eur=id(7)
 const upstream=http.createServer(async(req,res)=>{
- const url=new URL(req.url,'http://fixture'),p=url.pathname;seen.push({p,query:url.search,token:req.headers.authorization})
+ const url=new URL(req.url,'http://fixture'),p=url.pathname;seen.push({p,method:req.method,query:url.search,token:req.headers.authorization})
  const send=(code,result)=>{res.writeHead(code,{'content-type':'application/json'});res.end(JSON.stringify({success:code<300,result,error:code>=300?{code:'database_error'}:undefined}))}
  if(p==='/api/v1/auth/tenant-login')return send(200,{token:'tenant-token',requiresTwoFactorAuth:false,expiresIn:3600})
  if(p==='/api/v1/auth/me')return send(200,{userId:id(99),username:'admin',accountId:'acme'})
@@ -30,14 +30,14 @@ const upstream=http.createServer(async(req,res)=>{
   if(savedInput.type==='customer-receipt'&&receiptNoOverride)Object.assign(stored,{receiptNo:receiptNoOverride,receiptNumber:receiptNoOverride})
   return send(201,stored)
  }
- if(p===`/api/v1/ledger/vouchers/${id(21)}`&&req.method==='GET')return send(200,stored)
+ if(p===`/api/v1/ledger/vouchers/${id(21)}`&&req.method==='GET')return send(200,omitVoucherUnit&&stored?{...stored,accountingUnitId:undefined}:stored)
  if(p===`/api/v1/ledger/vouchers/${id(63)}`&&req.method==='GET')return send(200,{
   ...stored,id:id(63),type:'employee-payment',payeeId:id(61),currencyCode:'USD',exchangeRate:'1.0000000000',multiCurrency:false,
   lines:[{id:id(64),invoiceNumber:'',referenceNumber:'',accountId:debit,description:'Employee allocation',organizationUnitId:center,localAmount:'100.000000',foreignAmount:'0.000000',isWithhold:true}],
   retentions:[{id:id(65),accountId:debit,description:'Legacy retention',value:'25',isPercentage:false}],
  })
- if(p==='/api/v1/ledger/vouchers'&&req.method==='GET')return send(200,{items:stored?[stored]:[],total:stored?1:0})
- if(p===`/api/v1/ledger/vouchers/${id(21)}/post`){if(!stored)return send(404,null);stored={...stored,status:'Posted',version:stored.version+1,journalId:id(22)};return send(200,stored)}
+ if(p==='/api/v1/ledger/vouchers'&&req.method==='GET')return send(200,{items:stored?[omitVoucherUnit?{...stored,accountingUnitId:undefined}:stored]:[],total:stored?1:0})
+ if(p===`/api/v1/ledger/vouchers/${id(21)}/post`){let raw='';for await(const chunk of req)raw+=chunk;const actionBody=raw?JSON.parse(raw):{};if(seen.at(-1))seen.at(-1).body=actionBody;if(!stored)return send(404,null);stored={...stored,status:'Posted',version:stored.version+1,journalId:id(22)};return send(200,stored)}
  const paged=(data,totalPages=1)=>send(200,{data,totalPages,totalCount:data.length})
  if(p==='/api/v1/ledger/accounting-units')return paged([{id:unit,name:'USD office',code:'USD-HQ',baseCurrencyId:usd,isActive:true},{id:id(41),name:'Other office',code:'OTHER',baseCurrencyId:usd,isActive:true}])
  if(p==='/api/v1/shared/currencies')return paged([{id:usd,name:'US dollar',code:'USD',isActive:true},{id:eur,name:'Euro',code:'EUR',isActive:true}])
@@ -115,12 +115,21 @@ try{
     await openPicker(name);const input=page.getByRole('combobox',{name:search,exact:true});await input.fill(text)
     if(keyboard)await input.press('Enter');else await page.getByRole('listbox').getByRole('option',{name:option,exact:true}).click()
   }
+  async function selectGlobalUnit(name){
+    await page.waitForLoadState('networkidle')
+    const trigger=page.getByRole('button',{name:/^Active business:/})
+    await trigger.waitFor();await trigger.click()
+    await page.getByRole('menuitem').filter({hasText:name}).click()
+  }
   async function saveVoucher(edit=false,preview=false){
     await page.getByRole('button',{name:edit?'Update':'Save',exact:true}).click()
     await page.getByRole('menuitem',{name:preview?'Save and Preview':'Save',exact:true}).click()
   }
   async function postedJournalLink(voucherNumber){
     await page.goto(base+'/ledger/vouchers')
+    // The register is server-rendered before Nuxt attaches its click handlers.
+    // Wait for the client application to settle before opening voucher details.
+    await page.waitForLoadState('networkidle')
     await page.getByRole('button',{name:`View ${voucherNumber}`,exact:true}).click()
     const link=page.getByRole('link',{name:'View posted journal'})
     const url=new URL(await link.getAttribute('href'),base)
@@ -153,7 +162,7 @@ try{
   check(await page.getByText('No matching suppliers.',{exact:true}).isVisible(),'supplier empty search is explicit')
   await page.getByRole('combobox',{name:'Search suppliers',exact:true}).press('Escape')
   check(await picker('Supplier / payee').getAttribute('aria-expanded')==='false','Escape closes supplier picker')
-  check(await page.getByLabel('Accounting unit',{exact:true}).inputValue()===unit,'live accounting unit selected')
+  check(await page.getByLabel('Accounting unit',{exact:true}).count()===0,'voucher entry has no local accounting unit selector')
   check(await page.getByLabel('Transaction currency',{exact:true}).inputValue()==='USD','base currency comes from API unit, not GHS constant')
   await choose('Supplier / payee','Search suppliers','api-s001','API Supplier · API-S001',true)
   await page.waitForFunction(()=>document.querySelector('input[aria-label="Exchange rate"]').value==='1.2500')
@@ -372,6 +381,21 @@ try{
   check(await page.getByRole('button',{name:'Supplier payment',exact:true}).getAttribute('aria-pressed')==='true','preview closes to supplier tab')
   check(savedInput.lines.length===2&&!savedInput.lines[0].isWithhold&&savedInput.lines[1].isWithhold&&savedInput.taxes.vat.enabled&&savedInput.taxes.vat.rate==='15'&&savedInput.requestId,'mixed-withholding draft saves flags and preserves voucher tax settings')
   check(stored.taxSummary.vat==='7.500000'&&stored.taxSummary.incomeWithholding==='2.500000'&&stored.taxSummary.retained==='17.400000'&&stored.netAmount==='156.600000','saved mixed-withholding calculation matches preview')
+  omitVoucherUnit=true
+  await page.goto(base+`/ledger/vouchers/new/supplier-payment?id=${id(21)}`)
+  await picker('Supplier / payee').filter({hasText:'API Supplier'}).waitFor()
+  check(await page.getByLabel('Voucher description').isEnabled()&&await page.getByText('This voucher has no readable accounting-unit scope.',{exact:false}).count()===0,'scoped reads keep legacy vouchers without unit metadata editable')
+  omitVoucherUnit=false
+  await selectGlobalUnit('Other office')
+  await page.goto(base+`/ledger/vouchers/new/supplier-payment?id=${id(21)}`)
+  await page.getByText('This voucher belongs to a different accounting unit.',{exact:false}).first().waitFor()
+  check(await page.getByRole('button',{name:'Update',exact:true}).isDisabled()&&await page.getByLabel('Voucher description').isDisabled(),'cross-unit draft disables saving and the editor')
+  await selectGlobalUnit('USD office')
+  await picker('Supplier / payee').filter({hasText:'API Supplier'}).waitFor()
+  // Trial click uses Playwright's role locator and actionability checks to wait
+  // for the enabled control without adding temporary DOM instrumentation.
+  await picker('Supplier / payee').filter({hasText:'API Supplier'}).click({trial:true})
+  check(await page.getByText('This voucher belongs to a different accounting unit.',{exact:false}).count()===0&&await picker('Supplier / payee').isEnabled(),'selecting the draft business restores editing')
   await page.goto(base+`/ledger/vouchers/new/supplier-payment?id=${id(21)}`)
   await picker('Supplier / payee').filter({hasText:'API Supplier'}).waitFor()
   check(!await page.getByLabel('Withholding applies to line 1',{exact:true}).isChecked()&&await page.getByLabel('Withholding applies to line 2',{exact:true}).isChecked()&&await page.getByLabel('VAT rate',{exact:true}).inputValue()==='15','mixed-withholding draft restores without resetting taxes')
@@ -458,8 +482,12 @@ try{
   await page.waitForURL('**/ledger/vouchers?type=*')
   let result=await call(`/api/ledger/vouchers/${id(21)}/post`,'POST',{version:1},cookie,'https://untrusted.invalid')
   check(result.response.status===403,'voucher mutations reject a cross-origin request')
-  result=await call(`/api/ledger/vouchers/${id(21)}/post`,'POST',{version:1},cookie)
+  result=await call(`/api/ledger/vouchers/${id(21)}/post?accountingUnitId=${id(41)}`,'POST',{version:1,accountingUnitId:unit},cookie)
+  check(result.response.status===400,'voucher actions reject conflicting query and body scopes')
+  result=await call(`/api/ledger/vouchers/${id(21)}/post?accountingUnitId=${unit}`,'POST',{version:1,accountingUnitId:unit},cookie)
   check(result.response.status===200&&result.body.status==='Posted'&&result.body.journalId===id(22),'posting BFF unwraps live server response')
+  const postRequest=seen.findLast(x=>x.p===`/api/v1/ledger/vouchers/${id(21)}/post`)
+  check(new URLSearchParams(postRequest?.query).get('accountingUnitId')===unit&&postRequest?.body?.accountingUnitId===unit,'post action forwards its accounting-unit scope upstream')
   const linkedJournal=await postedJournalLink('SPV-TEST')
   await linkedJournal.click()
   await page.getByRole('heading',{name:'View journal',exact:true}).waitFor()
@@ -476,12 +504,12 @@ try{
   await page.getByLabel('Enable VAT withholding',{exact:true}).check()
   await choose('Withholding Tax credit account','Search GL accounts','3098','3098 — Extra GL 98')
   await choose('VAT withholding credit account','Search GL accounts','2100','2100 — API Payables')
-  await page.getByLabel('Accounting unit',{exact:true}).selectOption(id(41))
+  await selectGlobalUnit('Other office')
   await picker('Bank / cash G/L').click()
   check(await page.getByRole('listbox',{name:'GL accounts',exact:true}).getByRole('option').count()===1&&await page.getByRole('listbox',{name:'GL accounts',exact:true}).getByRole('option',{name:'9990 — Other unit GL',exact:true}).count()===1,'unit change replaces account choices with new scope')
   await page.getByRole('combobox',{name:'Search GL accounts',exact:true}).press('Escape')
   check((await picker('Bank / cash G/L').innerText()).includes('Select a GL account')&&(await picker('Debit GL line 1').innerText()).includes('Select a GL account')&&(await picker('Withholding Tax credit account').innerText()).includes('Select a GL account')&&(await picker('VAT withholding credit account').innerText()).includes('Select a GL account'),'unit change resets dependent GL selections')
-  await page.getByLabel('Accounting unit',{exact:true}).selectOption(unit)
+  await selectGlobalUnit('USD office')
   fail=true;await page.reload();await page.getByText('Voucher configuration could not be loaded:',{exact:false}).waitFor()
   await page.getByLabel('Enable Withholding Tax',{exact:true}).check()
   await page.getByLabel('Enable VAT withholding',{exact:true}).check()
@@ -630,12 +658,12 @@ try{
   await choose('Bank / cash G/L','Search GL accounts','1010','1010 — API Operating Bank')
   await choose('Debit GL line 1','Search GL accounts','2100','2100 — API Payables')
   await choose('Organizational unit line 1','Search cost centers','head operations','API Operations Head office')
-  await page.getByLabel('Accounting unit',{exact:true}).selectOption(id(41))
+  await selectGlobalUnit('Other office')
   await page.getByText('Loading live voucher configuration…').waitFor({state:'hidden'})
   check((await employeePicker.innerText()).includes('Select an employee')&&(await picker('Bank / cash G/L').innerText()).includes('Select a GL account')&&(await picker('Debit GL line 1').innerText()).includes('Select a GL account')&&(await picker('Organizational unit line 1').innerText()).includes('No unit'),'changing accounting unit clears employee voucher selections')
   await openPicker('Bank / cash G/L')
   check(await page.getByRole('listbox',{name:'GL accounts',exact:true}).getByRole('option',{name:'9990 — Other unit GL',exact:true}).count()===1,'employee bank choices reload for the new accounting unit')
-  await page.keyboard.press('Escape');await page.getByLabel('Accounting unit',{exact:true}).selectOption(unit)
+  await page.keyboard.press('Escape');await selectGlobalUnit('USD office')
   multipleBankLinks=false
   await page.goto(base+'/ledger/vouchers/new/customer-receipt')
   const customerPicker=picker('Customer')
@@ -747,10 +775,10 @@ try{
   await choose('Customer','Search customers','db-cus-001','Live Customer · DB-CUS-001')
   await choose('Bank / cash G/L','Search GL accounts','1010','1010 — API Operating Bank')
   await choose('Organizational unit line 1','Search cost centers','head operations','API Operations Head office')
-  await page.getByLabel('Accounting unit',{exact:true}).selectOption(id(41))
+  await selectGlobalUnit('Other office')
   await page.getByText('Loading live voucher configuration…').waitFor({state:'hidden'})
   check((await customerPicker.innerText()).includes('Select a customer')&&(await picker('Bank / cash G/L').innerText()).includes('Select a GL account')&&(await picker('Credit GL line 1').innerText()).includes('Select a GL account')&&(await picker('Organizational unit line 1').innerText()).includes('No unit'),'changing accounting unit clears receipt selections and mapped receivable')
-  await page.getByLabel('Accounting unit',{exact:true}).selectOption(unit)
+  await selectGlobalUnit('USD office')
   noBankLinks=true;await page.reload();await page.getByText('No active bank-linked G/L accounts are available in this accounting unit.',{exact:false}).waitFor()
   await openPicker('Bank / cash G/L')
   check(await page.getByRole('listbox',{name:'GL accounts',exact:true}).getByRole('option').count()===0,'receipt bank picker never falls back to the full chart when no bank link exists')
@@ -760,6 +788,7 @@ try{
   check(errors.length===0,'no browser runtime errors')
  }finally{await browser.close()}
  check(seen.filter(x=>x.p.startsWith('/api/v1/shared/')||x.p.startsWith('/api/v1/ledger/')).every(x=>x.token==='Bearer tenant-token'),'every upstream lookup forwards bearer authentication')
+ check(seen.filter(x=>x.p==='/api/v1/ledger/vouchers'&&x.method==='GET').every(x=>new URLSearchParams(x.query).get('accountingUnitId')),'every voucher register request carries an accounting-unit scope')
  check(seen.some(x=>x.p.endsWith('/suppliers')&&x.query.includes('pageNo=2')),'supplier catalog traverses API pagination')
  console.log(`${checks} voucher lookup browser checks passed`)
 }finally{app.kill('SIGTERM');await new Promise(r=>upstream.close(r))}
