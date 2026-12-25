@@ -9,9 +9,6 @@ export const hrNavigationGroups = [
     { label: 'Onboarding', to: '/hr/onboarding', icon: 'document-text' },
     { label: 'Performance', to: '/hr/performance', icon: 'chart-bar-square' },
   ] },
-  { title: 'Account', icon: 'user', links: [
-    { label: 'Preferences', to: '/preferences', icon: 'cog-6-tooth' },
-  ] },
 ]
 export const hrSearchItems = [
   { label: 'My profile', detail: 'Your profile and contact changes', to: '/hr/my-profile' },
