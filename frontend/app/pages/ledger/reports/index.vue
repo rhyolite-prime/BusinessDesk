@@ -918,29 +918,29 @@ onBeforeUnmount(() => {
     >
       <section
         aria-label="Last closed period"
-        class="flex flex-wrap items-center gap-4 rounded-xl border border-primary/30 bg-primary-soft/50 px-5 py-4"
+        class="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary-soft/50 px-4 py-2.5"
       >
-        <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary text-on-primary">
-          <AppIcon name="calendar-days" :size="22" />
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-on-primary">
+          <AppIcon name="calendar-days" :size="18" />
         </span>
         <div class="min-w-0 flex-1">
-          <p class="text-[11px] font-bold uppercase tracking-wide text-ink-faint">Last closed period</p>
-          <p v-if="periodsLoading" role="status" class="mt-1 text-sm text-ink-soft">Loading accounting periods…</p>
+          <p class="text-[11px] font-bold uppercase leading-4 tracking-wide text-ink-faint">Last closed period</p>
+          <p v-if="periodsLoading" role="status" class="mt-0.5 text-sm text-ink-soft">Loading accounting periods…</p>
           <template v-else-if="lastClosedPeriod">
-            <p class="mt-0.5 text-xl font-bold text-ink">
+            <p class="mt-0.5 text-base font-bold leading-6 text-ink">
               {{ periodTitle(lastClosedPeriod) }}
-              <span class="tnum text-base font-semibold text-ink-soft">({{ lastClosedPeriod.period }})</span>
+              <span class="tnum text-sm font-semibold text-ink-soft">({{ lastClosedPeriod.period }})</span>
             </p>
-            <p class="mt-0.5 text-sm font-medium text-ink-soft tnum">
+            <p class="mt-0.5 text-xs font-medium leading-4 text-ink-soft tnum">
               {{ formatReportDate(lastClosedPeriod.beginDate, 'UTC') }} –
               {{ formatReportDate(lastClosedPeriod.endDate, 'UTC') }} · {{ selectedUnitLabel }}
             </p>
           </template>
-          <p v-else-if="periodsError" role="alert" class="mt-1 text-sm text-rose-700 dark:text-rose-300">
+          <p v-else-if="periodsError" role="alert" class="mt-0.5 text-sm text-rose-700 dark:text-rose-300">
             {{ periodsError }}
             <button type="button" class="font-medium underline" @click="loadPeriods">Retry</button>
           </p>
-          <p v-else class="mt-1 text-sm text-ink-soft">
+          <p v-else class="mt-0.5 text-sm text-ink-soft">
             {{ unitId ? 'No closed period yet for the selected accounting unit.' : 'Select an accounting unit to see its last closed period.' }}
           </p>
         </div>
