@@ -71,13 +71,6 @@ export const inventoryNavigationGroups: ModuleNavGroup[] = [
     icon: 'calendar-days',
     links: [{ label: 'Snapshots & period close', to: '/inventory/valuation', icon: 'calendar-days' }],
   },
-  {
-    title: 'Account',
-    icon: 'user',
-    links: [
-      { label: 'Preferences', to: '/preferences', icon: 'cog-6-tooth' },
-    ],
-  },
 ]
 
 /** Longest matching definition wins so nested routes resolve to their own title. */
