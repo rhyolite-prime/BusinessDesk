@@ -13,6 +13,14 @@ import {
   taxLabels,
   voucherRound,
 } from '../../../../features/ledger/voucher-tax'
+import {
+  normalizeWithholdingTaxType,
+  otherWithholdingTaxType,
+  withholdingTaxTypeCustomValue,
+  withholdingTaxTypeOptions,
+  withholdingTaxTypeRate,
+  withholdingTaxTypeSelection as selectionForWithholdingTaxType,
+} from '../../../../features/ledger/voucher-withholding-tax-type'
 import { voucherDescription } from '../../../../features/ledger/voucher-description'
 import {
   convertLedgerAmount,
@@ -223,6 +231,7 @@ const form = reactive<Omit<CreateLedgerVoucherInput, 'lines' | 'retentions'>>({
   multiCurrency: false,
   chequeNumber: '',
   taxType: '',
+  withholdingTaxType: '',
   description: '',
 })
 // Keep presentation separate from the exact rate used for calculations and saves.
@@ -238,6 +247,10 @@ const supportsRetentions = computed(() => type.value === 'supplier-payment')
 // Hidden legacy retentions must never affect employee totals, previews or payloads.
 const applicableRetentions = computed(() => supportsRetentions.value ? retentions.value : [])
 const taxes = reactive(defaultVoucherTaxes())
+// The select is presentation state; the API persists one canonical string in
+// form.withholdingTaxType. Custom "Other" text uses that same field.
+const withholdingTaxTypeChoice = ref('')
+const withholdingTaxTypeOther = ref('')
 const requestId = ref(crypto.randomUUID())
 const periodId = ref('')
 const periods = ref<
@@ -330,6 +343,9 @@ const taxPreview = computed(() => {
 
 // Only explicit checkbox changes adjust supplier taxes, never draft hydration.
 const editedTaxRates = new Set<(typeof taxKeys)[number]>()
+function suggestedIncomeWithholdingRate() {
+  return withholdingTaxTypeRate(form.withholdingTaxType) || '5'
+}
 function onLineWithholdChange(checked: boolean, lineKey: string) {
   if (type.value !== 'supplier-payment') return
   if (!checked) {
@@ -347,7 +363,11 @@ function onLineWithholdChange(checked: boolean, lineKey: string) {
   const defaults = { nhil: '2.5', getfund: '2.5', vat: '15', incomeWithholding: '5', vatWithholding: '7' } as const
   for (const key of Object.keys(defaults) as Array<keyof typeof defaults>) {
     const tax = taxes[key]
-    if (!tax.enabled && !editedTaxRates.has(key) && (!tax.rate.trim() || /^0(?:\.0+)?$/.test(tax.rate.trim()))) tax.rate = defaults[key]
+    if (!tax.enabled && !editedTaxRates.has(key) && (!tax.rate.trim() || /^0(?:\.0+)?$/.test(tax.rate.trim()))) {
+      tax.rate = key === 'incomeWithholding'
+        ? suggestedIncomeWithholdingRate()
+        : defaults[key]
+    }
     tax.enabled = true
   }
 }
@@ -358,7 +378,7 @@ function setTaxEnabled(key: (typeof taxKeys)[number], enabled: boolean) {
     editedTaxRates.delete(key)
   }
   if (enabled && taxes[key].rate === '0') {
-    if (key === 'incomeWithholding') taxes[key].rate = '5'
+    if (key === 'incomeWithholding') taxes[key].rate = suggestedIncomeWithholdingRate()
     else if (key === 'vatWithholding') taxes[key].rate = '7'
     else if (type.value === 'employee-payment') {
       const suggested = { nhil: '2.5', getfund: '2.5', vat: '15', cst: '5', covid: '1' }
@@ -368,6 +388,41 @@ function setTaxEnabled(key: (typeof taxKeys)[number], enabled: boolean) {
   // Switching between mutually exclusive components is also an uncheck.
   if (enabled && key === 'cst' && taxes.covid.enabled) setTaxEnabled('covid', false)
   if (enabled && key === 'covid' && taxes.cst.enabled) setTaxEnabled('cst', false)
+}
+
+function restoreWithholdingTaxType(value: unknown) {
+  const normalized = normalizeWithholdingTaxType(value)
+  form.withholdingTaxType = normalized
+  withholdingTaxTypeChoice.value = selectionForWithholdingTaxType(normalized)
+  withholdingTaxTypeOther.value = withholdingTaxTypeCustomValue(normalized)
+}
+
+function resetWithholdingTaxType() {
+  form.withholdingTaxType = ''
+  withholdingTaxTypeChoice.value = ''
+  withholdingTaxTypeOther.value = ''
+}
+
+function onWithholdingTaxTypeChange() {
+  const option = withholdingTaxTypeOptions.find(
+    (item) => item.value === withholdingTaxTypeChoice.value,
+  )
+  if (!option) {
+    form.withholdingTaxType = ''
+    return
+  }
+  if (option.value === otherWithholdingTaxType) {
+    form.withholdingTaxType = withholdingTaxTypeOther.value
+    return
+  }
+  form.withholdingTaxType = option.value
+  // A known classification supplies its rate, while the existing rate input
+  // remains available for a deliberate manual adjustment.
+  taxes.incomeWithholding.rate = withholdingTaxTypeRate(option.value)
+}
+
+function onWithholdingTaxTypeOtherInput() {
+  form.withholdingTaxType = withholdingTaxTypeOther.value
 }
 
 const activeAccounts = computed(() =>
@@ -599,6 +654,7 @@ function onUnitChange() {
   retentions.value = []
   taxes.incomeWithholding.accountId = null
   taxes.vatWithholding.accountId = null
+  resetWithholdingTaxType()
   rateMessage.value = ''
   ratePending.value = false
 }
@@ -624,6 +680,7 @@ watch(
   () => {
     onUnitChange()
     Object.assign(taxes, defaultVoucherTaxes())
+    resetWithholdingTaxType()
     form.description = ''
     existingVoucher.value = null
     saveError.value = ''
@@ -876,6 +933,12 @@ const validationErrors = computed(() => {
       !activeAccounts.value.some((a) => a.id === taxes[key].accountId)
     )
       errors.push(`Select a ${taxLabels[key]} credit account.`)
+  if (
+    !isReceipt.value &&
+    withholdingTaxTypeChoice.value === otherWithholdingTaxType &&
+    !withholdingTaxTypeOther.value.trim()
+  )
+    errors.push('Specify the withholding tax type when Other (Specify) is selected.')
   if (!payees.value.some((p) => p.id === form.payeeId))
     errors.push(`Choose a ${typeInfo.value.payeeLabel.toLowerCase()}.`)
   if (!isValidDate(form.entryDate)) errors.push('Enter a valid entry date.')
@@ -1023,6 +1086,9 @@ function hydrate(voucher: LedgerVoucher) {
   form.exchangeRate = voucher.exchangeRate
   form.multiCurrency = voucher.multiCurrency
   form.taxType = voucher.taxType || ''
+  // Never infer this separate classification from legacy free-text taxType.
+  // In particular, Professional services remains untouched in taxType.
+  restoreWithholdingTaxType(voucher.withholdingTaxType)
   form.chequeNumber = voucher.chequeNumber
   form.description = voucher.description
   Object.assign(taxes, voucher.type === 'customer-receipt' ? defaultVoucherTaxes() : voucher.taxes || defaultVoucherTaxes())
@@ -1064,6 +1130,7 @@ watch(type, (newType) => {
       retentions.value = []
       Object.assign(taxes, defaultVoucherTaxes())
     }
+    resetWithholdingTaxType()
   }
 })
 
@@ -1082,6 +1149,9 @@ function buildInput(scope = unitId.value): CreateLedgerVoucherInput {
       : editing.value && existingVoucher.value?.taxType
         ? { taxType: existingVoucher.value.taxType }
         : {}),
+    ...(!isReceipt.value
+      ? { withholdingTaxType: (form.withholdingTaxType || '').trim() }
+      : {}),
     taxes: isReceipt.value ? defaultVoucherTaxes() : structuredClone(toRaw(taxes)),
     accountingUnitId: scope,
     payeeId: form.payeeId,
@@ -1197,7 +1267,7 @@ async function deleteDraft() {
     <div v-if="voucherScopeError" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">{{ voucherScopeError }}</div>
     <div v-if="editing && existingVoucher && existingVoucher.status !== 'Draft'" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">Only draft vouchers can be edited. This voucher is {{ existingVoucher.status.toLowerCase() }}.</div>
 
-    <fieldset :disabled="!!voucherScopeError || !!voucherLoadError || !unitId" class="contents">
+    <fieldset :disabled="!!voucherScopeError || !!voucherLoadError || !unitId" class="min-w-0 space-y-6">
     <section class="rounded-xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-[#15201e] sm:p-6">
       <div class="flex flex-col justify-between gap-2 sm:flex-row sm:items-start"><div><h2 class="text-sm font-semibold text-slate-900 dark:text-white">Voucher header</h2><p class="mt-1 text-[11px] text-slate-500">Voucher and batch numbers are assigned when the draft is first saved.</p></div><span class="inline-flex w-fit rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-300">{{ typeInfo.prefix }} · General Ledger</span></div>
       <p v-if="accountsPending" role="status" class="mt-3 text-xs text-slate-500">Loading live voucher configuration…</p>
@@ -1231,7 +1301,8 @@ async function deleteDraft() {
 
     <section v-if="type === 'supplier-payment' || type === 'employee-payment'" class="space-y-4 rounded-xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-[#15201e]">
       <div><h2 class="text-sm font-semibold text-slate-900 dark:text-white">Taxes &amp; withholding</h2> </div>
-      <label v-if="type === 'employee-payment'" class="block text-xs font-medium">Withholding tax type<input v-model="form.taxType" aria-label="Withholding tax type" maxlength="40" class="mt-2 h-10 w-full rounded-lg border border-slate-200 bg-transparent px-3 text-xs dark:border-slate-700" placeholder="Tax type / classification" /></label>
+      <label class="block text-xs font-medium">Withholding tax type<select v-model="withholdingTaxTypeChoice" aria-label="Withholding tax type" class="mt-2 h-10 w-full rounded-lg border border-slate-200 bg-transparent px-3 text-xs dark:border-slate-700" @change="onWithholdingTaxTypeChange"><option value="">Select withholding tax type</option><option v-for="option in withholdingTaxTypeOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
+      <label v-if="withholdingTaxTypeChoice === otherWithholdingTaxType" class="block text-xs font-medium">Specify withholding tax type<input v-model="withholdingTaxTypeOther" aria-label="Specify withholding tax type" maxlength="40" class="mt-2 h-10 w-full rounded-lg border border-slate-200 bg-transparent px-3 text-xs dark:border-slate-700" placeholder="Tax type / classification" @input="onWithholdingTaxTypeOtherInput" /></label>
       <div class="grid gap-3 md:grid-cols-2">
         <div v-for="key in taxKeys" :key="key" class="space-y-2 rounded-lg border border-slate-100 p-3 dark:border-slate-700">
           <label class="flex items-center gap-2 text-xs font-medium"><input type="checkbox" :checked="taxes[key].enabled" :aria-label="`Enable ${taxLabels[key]}`" @change="setTaxEnabled(key, ($event.target as HTMLInputElement).checked)" />{{ taxLabels[key] }}</label>

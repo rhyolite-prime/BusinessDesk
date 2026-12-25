@@ -69,6 +69,18 @@ The schema and all unrelated generated columns/relationships are preserved.
 Current production voucher/employee services continue to use their explicit,
 tenant-scoped SQL rather than these generated navigation helpers.
 
+## Withholding classification schema assessment
+
+Migration `055_voucher_withholding_tax_type.sql` adds the nullable
+`gl_payment_vouchers.withholding_tax_type varchar(40)` column. A future model
+regeneration must include `withholding_tax_type`/`withholdingTaxType` in
+`GlPaymentVouchers`, including its column metadata, row/JSON constructors,
+insert/update bindings, accessors and dirty flags. The column is deliberately
+independent of the existing `tax_type` settlement component. Apply the migration
+before running `drogon_ctl create model models`; do not manually renumber the
+large generated dirty-flag arrays. The explicit voucher service SQL remains the
+runtime persistence path while regeneration is assessed.
+
 ## Regenerating models safely
 
 ```sh

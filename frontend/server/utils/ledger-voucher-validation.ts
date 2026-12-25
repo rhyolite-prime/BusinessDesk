@@ -70,6 +70,14 @@ export function normalizeVoucherInput(body: Partial<CreateLedgerVoucherInput>): 
 
   const description = String(body.description ?? '').trim()
   if (description.length > 300) throw createError({ statusCode: 400, statusMessage: 'Voucher description must not exceed 300 characters.' })
+  const withholdingTaxType = String(body.withholdingTaxType ?? '').trim()
+  const taxType = String(body.taxType ?? '').trim()
+  if (withholdingTaxType.length > 40 || taxType.length > 40 || (isReceipt && withholdingTaxType)) {
+    throw createError({ statusCode: 400, statusMessage: 'Voucher tax fields must be at most 40 characters and are not valid for receipts.' })
+  }
+  if (!isReceipt && withholdingTaxType === 'Other (Specify)') {
+    throw createError({ statusCode: 400, statusMessage: 'Specify the withholding tax type when Other (Specify) is selected.' })
+  }
   const linesInput = Array.isArray(body.lines) ? body.lines : []
   if (linesInput.length < 1 || linesInput.length > 1000) {
     throw createError({ statusCode: 400, statusMessage: 'A voucher must contain between one and 1000 ledger lines.' })
@@ -198,6 +206,8 @@ export function normalizeVoucherInput(body: Partial<CreateLedgerVoucherInput>): 
     multiCurrency,
     chequeNumber,
     description,
+    ...(!isReceipt ? { withholdingTaxType } : {}),
+    ...(!isReceipt && body.taxType !== undefined ? { taxType } : {}),
     ...(isReceipt && body.receiptNo ? { receiptNo: String(body.receiptNo).trim() } : {}),
     ...(isReceipt && body.receiptNumber ? { receiptNumber: String(body.receiptNumber).trim() } : {}),
     totalAmount: formatLedgerAmount(totalUnits),

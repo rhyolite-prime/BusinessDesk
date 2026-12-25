@@ -99,6 +99,7 @@ void validate(Json::Value &b, bool create) {
            "retentions",
            "taxes",
            "taxType",
+           "withholdingTaxType",
            "periodId",
            "version",
            "requestId",
@@ -130,6 +131,14 @@ void validate(Json::Value &b, bool create) {
     text(b["receiptNumber"], 40);
   if (b.isMember("taxType"))
     text(b["taxType"], 40);
+  if (b.isMember("withholdingTaxType"))
+    text(b["withholdingTaxType"], 40);
+  if (receipt && b["withholdingTaxType"].asString() != "")
+    throw std::invalid_argument(
+        "Customer receipts cannot have a withholding tax classification.");
+  if (!receipt && b["withholdingTaxType"].asString() == "Other (Specify)")
+    throw std::invalid_argument(
+        "Other withholding tax classification requires a specification.");
   if (!b["multiCurrency"].isBool() || !b["currencyCode"].isString() ||
       !std::regex_match(b["currencyCode"].asString(),
                         std::regex("^[A-Z]{3}$")) ||
@@ -209,7 +218,9 @@ std::string selection() {
  'createdAt',v.created_at,'updatedAt',COALESCE(v.last_modified_at,v.created_at),'preparer',COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,''),
  'totalAmount',v.calculation->>'gross','netAmount',v.calculation->>'net','retentionsTotal',v.calculation->>'retained','taxSummary',v.calculation,
  'proposedJournal',v.proposed_journal,'journalId',v.journal_batch_id,'periodId',v.posting_period_id,
- 'sourceVoucherId',v.source_voucher_id,'isWithholdingPaid',v.is_withholding_paid,'isVatWithholdingPaid',v.is_vat_withholding_paid))::text AS record
+ 'sourceVoucherId',v.source_voucher_id,'isWithholdingPaid',v.is_withholding_paid,'isVatWithholdingPaid',v.is_vat_withholding_paid,
+ 'withholdingTaxType',CASE WHEN v.voucher_type='customer-receipt' THEN NULL
+ ELSE COALESCE(v.withholding_tax_type,v.source_payload->>'withholdingTaxType') END))::text AS record
  FROM gl_payment_vouchers v LEFT JOIN users u ON u.id=v.created_by_user_id AND u.tenant_id=v.tenant_id AND u.is_deleted=false
  WHERE v.tenant_id=$1 AND v.is_deleted=false AND v.source_payload IS NOT NULL AND v.voucher_type IN ('supplier-payment','employee-payment','customer-receipt'))";
 }
@@ -958,8 +969,8 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
       calculation = json(prepared.calc);
       proposal = json(prepared.proposal);
       auto saved = co_await db->execSqlCoro(
-          R"(INSERT INTO gl_payment_vouchers(tenant_id,accounting_unit_id,batch_number,voucher_entry_date,payment_date,mode_of_payment,voucher_type,currency_id,buy_rate,supplier_id,supplier_name,bank_account_id,gross_amount,net_amount,total_withheld,total_vat_withheld,total_retained,base_amount,total_vat_amount,source_payload,calculation,proposed_journal,posting_period_id,source_voucher_id,idempotency_key,request_hash,created_by_user_id)
- VALUES($1,$2,$3,($4::jsonb->>'entryDate')::date,COALESCE($4::jsonb->>'receiptDate',$4::jsonb->>'paymentDate')::date,$4::jsonb->>'mode',$4::jsonb->>'type',(SELECT id FROM core_currencies WHERE code=$4::jsonb->>'currencyCode' AND is_deleted=false AND is_active=true),($4::jsonb->>'exchangeRate')::numeric,CASE WHEN $4::jsonb->>'type'='supplier-payment' THEN ($4::jsonb->>'payeeId')::uuid END,CASE WHEN $4::jsonb->>'type'='supplier-payment' THEN $4::jsonb->>'payeeName' END,($4::jsonb->>'bankAccountId')::uuid,($5::jsonb->>'gross')::numeric,($5::jsonb->>'net')::numeric,($5::jsonb->>'incomeWithholding')::numeric,($5::jsonb->>'vatWithholding')::numeric,($5::jsonb->>'retained')::numeric,($5::jsonb->>'base')::numeric,($5::jsonb->>'vat')::numeric,$4::jsonb,$5::jsonb,$6::jsonb,($4::jsonb->>'periodId')::uuid,NULLIF($4::jsonb->>'sourceVoucherId','')::uuid,$4::jsonb->>'requestId',md5($7::jsonb::text),$8) RETURNING id)",
+          R"(INSERT INTO gl_payment_vouchers(tenant_id,accounting_unit_id,batch_number,voucher_entry_date,payment_date,mode_of_payment,voucher_type,currency_id,buy_rate,supplier_id,supplier_name,withholding_tax_type,bank_account_id,gross_amount,net_amount,total_withheld,total_vat_withheld,total_retained,base_amount,total_vat_amount,source_payload,calculation,proposed_journal,posting_period_id,source_voucher_id,idempotency_key,request_hash,created_by_user_id)
+ VALUES($1,$2,$3,($4::jsonb->>'entryDate')::date,COALESCE($4::jsonb->>'receiptDate',$4::jsonb->>'paymentDate')::date,$4::jsonb->>'mode',$4::jsonb->>'type',(SELECT id FROM core_currencies WHERE code=$4::jsonb->>'currencyCode' AND is_deleted=false AND is_active=true),($4::jsonb->>'exchangeRate')::numeric,CASE WHEN $4::jsonb->>'type'='supplier-payment' THEN ($4::jsonb->>'payeeId')::uuid END,CASE WHEN $4::jsonb->>'type'='supplier-payment' THEN $4::jsonb->>'payeeName' END,CASE WHEN $4::jsonb->>'type'='customer-receipt' THEN NULL ELSE NULLIF($4::jsonb->>'withholdingTaxType','') END,($4::jsonb->>'bankAccountId')::uuid,($5::jsonb->>'gross')::numeric,($5::jsonb->>'net')::numeric,($5::jsonb->>'incomeWithholding')::numeric,($5::jsonb->>'vatWithholding')::numeric,($5::jsonb->>'retained')::numeric,($5::jsonb->>'base')::numeric,($5::jsonb->>'vat')::numeric,$4::jsonb,$5::jsonb,$6::jsonb,($4::jsonb->>'periodId')::uuid,NULLIF($4::jsonb->>'sourceVoucherId','')::uuid,$4::jsonb->>'requestId',md5($7::jsonb::text),$8) RETURNING id)",
           who.tenantId, unit, number, payload, calculation, proposal, signature,
           who.userId);
       id = saved[0]["id"].as<std::string>();
@@ -996,7 +1007,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
             who.tenantId, id, who.userId);
     }
     co_await db->execSqlCoro(
-        R"(UPDATE gl_payment_vouchers SET customer_id=CASE WHEN $3::jsonb->>'type'='customer-receipt' THEN ($3::jsonb->>'payeeId')::uuid END,customer_name=CASE WHEN $3::jsonb->>'type'='customer-receipt' THEN $3::jsonb->>'payeeName' END,is_payment=($3::jsonb->>'type'<>'customer-receipt'),tax_type=$3::jsonb->>'taxType',employee_id=CASE WHEN $3::jsonb->>'type'='employee-payment' THEN ($3::jsonb->>'payeeId')::uuid END,
+        R"(UPDATE gl_payment_vouchers SET customer_id=CASE WHEN $3::jsonb->>'type'='customer-receipt' THEN ($3::jsonb->>'payeeId')::uuid END,customer_name=CASE WHEN $3::jsonb->>'type'='customer-receipt' THEN $3::jsonb->>'payeeName' END,is_payment=($3::jsonb->>'type'<>'customer-receipt'),tax_type=$3::jsonb->>'taxType',withholding_tax_type=CASE WHEN $3::jsonb->>'type'='customer-receipt' THEN NULL ELSE NULLIF($3::jsonb->>'withholdingTaxType','') END,employee_id=CASE WHEN $3::jsonb->>'type'='employee-payment' THEN ($3::jsonb->>'payeeId')::uuid END,
  employee_name=CASE WHEN $3::jsonb->>'type'='employee-payment' THEN left($3::jsonb->>'payeeName',200) END,batch_description=$3::jsonb->>'description',bank_account_name=left($3::jsonb->>'bankAccountName',200),cheque_number=$3::jsonb->>'chequeNumber',currency_code=$3::jsonb->>'currencyCode',
  is_multi_currency=($3::jsonb->>'multiCurrency')::boolean,
  has_communication_service_tax=($3::jsonb->'taxes'->'cst'->>'enabled')::boolean,communication_service_tax_rate=($3::jsonb->'taxes'->'cst'->>'rate')::numeric,

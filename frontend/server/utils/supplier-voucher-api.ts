@@ -103,7 +103,7 @@ export async function supplierVoucherRequest(
       statusMessage: codes[code]
         ? String(err?.message || 'Voucher action failed.')
         : code === 'schema_not_ready'
-          ? 'Voucher database upgrade required. Apply migrations 017, 019, 020 and 044 and their prerequisites.'
+          ? 'Voucher database upgrade required. Apply migrations 017, 019, 020, 044 and 055 and their prerequisites.'
           : 'Voucher service unavailable. Retry with the same request; posting retries cannot duplicate balances.',
       data: { code },
     })
