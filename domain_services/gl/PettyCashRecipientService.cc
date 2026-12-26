@@ -90,7 +90,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
       "AND u.is_host_admin_user = false",
       who.userId, who.tenantId);
   if (actor.empty())
-    co_return fail("forbidden", "A live tenant user is required.");
+    co_return fail("forbidden", "A tenant user is required.");
 
   if (write) {
     co_await db->execSqlCoro("SET LOCAL lock_timeout='5s'");
