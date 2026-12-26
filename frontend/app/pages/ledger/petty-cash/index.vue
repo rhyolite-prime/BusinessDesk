@@ -14,6 +14,7 @@ import {
 } from '@lucide/vue'
 import type { AccountsResponse, LedgerAccount } from '../../../features/ledger/types'
 import { formatLedgerAmount, parseLedgerAmount, parseLedgerRate } from '../../../features/ledger/money'
+import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import { isCostCenterAllowed } from '../../../features/ledger/cost-center-permissions'
 import { voucherRateDisplay, voucherRateInput } from '../../../features/ledger/voucher-rate-input'
 import { ledgerOrganizationalUnits, type LedgerOrganizationalUnit } from '../../../features/ledger/organization-data'
@@ -94,6 +95,20 @@ const expenseAccounts = computed(() =>
     .slice()
     .sort((a, b) => a.accountNumber.localeCompare(b.accountNumber, undefined, { numeric: true })),
 )
+const pettyCashAccountChoices = computed(() =>
+  pettyCashAccounts.value.map((account) => ({
+    id: account.id,
+    label: `${account.accountNumber} · ${account.name} (${account.currency})`,
+    type: 'GL accounts',
+  })),
+)
+const expenseAccountChoices = computed(() =>
+  expenseAccounts.value.map((account) => ({
+    id: account.id,
+    label: `${account.accountNumber} · ${account.name} (${account.currency})`,
+    type: 'GL accounts',
+  })),
+)
 const currencyOptions = computed(() => {
   const supported = ledgerCurrencyOptions.filter((currency) =>
     activeAccounts.value.some((account) => account.currency.toUpperCase() === currency.code),
@@ -117,6 +132,7 @@ const loadCostCenters = async () => {
         id: c.id,
         name: c.name,
         path: c.name,
+        parentId: c.parentId || null,
         allowedUserIds: c.allowedUserIds || [],
       }))
     }
@@ -126,6 +142,9 @@ onMounted(async () => { await ensureBusiness(); await loadCostCenters() })
 watch(businessId, () => { void loadCostCenters() })
 const allowedOrganizationalUnits = computed(() =>
   organizationalUnits.value.filter((unit) => isCostCenterAllowed(unit, currentUserId.value))
+)
+const organizationalUnitChoices = computed(() =>
+  costCenterOptions(allowedOrganizationalUnits.value),
 )
 const journalMode = ref<LedgerPettyCashJournalMode>('non-consolidated')
 const activeBatchId = ref('')
@@ -723,22 +742,19 @@ else startNewBatch()
               placeholder="Receipt batch / source reference"
             />
           </label>
-          <label class="block">
-            <span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Petty Cash G/L <span class="text-rose-500">*</span>
-            </span>
-            <select
-              v-model="form.pettyCashAccountId"
+          <div class="min-w-0">
+            <AccountControlPicker
+              show-label
+              portal
+              kind="accounts"
+              label="Petty Cash G/L *"
+              :model-value="form.pettyCashAccountId"
+              :options="pettyCashAccountChoices"
               :disabled="isReadOnly"
-              class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-brand-900/30 dark:disabled:bg-slate-900/60"
-              @change="onCashAccountChange"
-            >
-              <option value="" disabled>Select Petty Cash G/L</option>
-              <option v-for="account in pettyCashAccounts" :key="account.id" :value="account.id">
-                {{ account.accountNumber }} — {{ account.name }} · {{ account.currency }}
-              </option>
-            </select>
-          </label>
+              :unavailable-text="form.pettyCashAccountId ? accountLabel(form.pettyCashAccountId) : undefined"
+              @update:model-value="value => { form.pettyCashAccountId = value; onCashAccountChange() }"
+            />
+          </div>
           <label class="block">
             <span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Currency</span>
             <select
@@ -797,15 +813,15 @@ else startNewBatch()
             </button>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full min-w-[1000px] text-left">
+            <table class="w-full min-w-[1160px] text-left">
               <thead class="bg-white text-[9px] font-semibold uppercase tracking-[0.09em] text-slate-400 dark:bg-[#15201e]">
                 <tr>
                   <th class="w-[130px] px-3 py-2.5">Date</th>
                   <th class="w-[120px] px-3 py-2.5">Ref no.</th>
-                  <th class="w-[190px] px-3 py-2.5">Expense G/L</th>
+                  <th class="min-w-[220px] px-3 py-2.5">Expense G/L</th>
                   <th class="w-[180px] px-3 py-2.5">Description</th>
                   <th class="w-[120px] px-3 py-2.5 text-right">Amount</th>
-                  <th class="w-[165px] px-3 py-2.5">Organizational unit</th>
+                  <th class="min-w-[185px] px-3 py-2.5">Organizational unit</th>
                   <th class="w-[150px] px-3 py-2.5">Recipient</th>
                   <th class="w-12 px-2 py-2.5"></th>
                 </tr>
@@ -837,17 +853,15 @@ else startNewBatch()
                     />
                   </td>
                   <td class="px-2 py-2">
-                    <select
+                    <AccountControlPicker
                       v-model="line.expenseAccountId"
+                      kind="accounts"
+                      :label="`Expense G/L for expense ${index + 1}`"
+                      :options="expenseAccountChoices"
                       :disabled="isReadOnly"
-                      class="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-[10px] outline-none focus:border-brand-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
-                      :aria-label="`Expense account for expense ${index + 1}`"
-                    >
-                      <option value="" disabled>Select account</option>
-                      <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
-                        {{ account.accountNumber }} — {{ account.name }} ({{ account.currency }})
-                      </option>
-                    </select>
+                      :unavailable-text="line.expenseAccountId ? accountLabel(line.expenseAccountId) : undefined"
+                      portal
+                    />
                   </td>
                   <td class="px-2 py-2">
                     <input
@@ -873,17 +887,16 @@ else startNewBatch()
                     />
                   </td>
                   <td class="px-2 py-2">
-                    <select
+                    <AccountControlPicker
                       v-model="line.organizationUnitId"
+                      kind="cost-centers"
+                      :label="`Organizational unit for expense ${index + 1}`"
+                      :options="organizationalUnitChoices"
                       :disabled="isReadOnly"
-                      class="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-[10px] outline-none focus:border-brand-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
-                      :aria-label="`Organizational unit for expense ${index + 1}`"
-                    >
-                      <option value="">No unit</option>
-                      <option v-for="unit in allowedOrganizationalUnits" :key="unit.id" :value="unit.id">
-                        {{ unit.name }}
-                      </option>
-                    </select>
+                      :unavailable-text="line.organizationUnitId ? organizationUnitName(line.organizationUnitId) : undefined"
+                      empty-label="No unit"
+                      portal
+                    />
                   </td>
                   <td class="px-2 py-2">
                     <input
