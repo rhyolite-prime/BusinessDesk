@@ -140,8 +140,16 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
       r.result = record(rows[0]);
       co_return r;
     }
-    // Recipients never move between businesses; the stored scope wins.
+    // Recipients never move between businesses; the stored scope wins. A
+    // client-named unit that disagrees with the stored row finds nothing,
+    // mirroring the batch service's delete and post scoping. The row is
+    // locked here and its unit is immutable, so comparing after the fetch
+    // is race-free.
     unitId = column(rows[0], "accounting_unit_id");
+    if ((op == "update" || op == "delete") &&
+        body.isMember("accountingUnitId") &&
+        body["accountingUnitId"].asString() != unitId)
+      co_return fail("not_found", "Petty cash recipient not found.");
     const int currentVersion = rows[0]["version"].as<int>();
     const int requestedVersion = body["version"].asInt();
     if (requestedVersion != currentVersion)
@@ -238,11 +246,12 @@ PettyCashRecipientService::execute(std::string op, std::string id,
 
   try {
     // Writes accept nothing the server owns: tenant, audit, deletion and scope
-    // details cannot be supplied by the browser.
+    // details cannot be supplied by the browser. The unit names the directory
+    // scope on every operation; edits and deletes may carry it as context, but
+    // run() enforces the stored scope, so the field is never trusted.
     for (const auto &key : body.getMemberNames()) {
       const bool allowed =
-          (key == "accountingUnitId" &&
-           (op == "list" || op == "create" || op == "get")) ||
+          key == "accountingUnitId" ||
           (key == "recipient" && op != "list" && op != "delete") ||
           (key == "phoneNo" && op != "list" && op != "delete") ||
           (key == "email" && op != "list" && op != "delete") ||
@@ -251,13 +260,17 @@ PettyCashRecipientService::execute(std::string op, std::string id,
         co_return fail("validation_error", "Unknown or server-owned field: " + key);
     }
 
-    if ((op == "list" || op == "create") &&
+    // The business context is required for list and create, and optional but
+    // validated for edits and deletes: run() enforces the stored scope.
+    if ((op == "list" || op == "create" ||
+         ((op == "update" || op == "delete") &&
+          body.isMember("accountingUnitId"))) &&
         (!body["accountingUnitId"].isString() ||
          !isUuid(body["accountingUnitId"].asString())))
       co_return fail("validation_error", "Select a business before managing recipients.");
-    if (op == "list") {
-      body["accountingUnitId"] = lower(body["accountingUnitId"].asString());
-    }
+    if (body.isMember("accountingUnitId") && body["accountingUnitId"].isString())
+      body["accountingUnitId"] =
+          lower(trimmed(body["accountingUnitId"].asString()));
 
     if (op == "create" || op == "update") {
       if (!body["recipient"].isString() || !body["phoneNo"].isString() ||
