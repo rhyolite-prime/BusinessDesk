@@ -25,7 +25,7 @@ using drogon::orm::DbClientPtr;
 
 constexpr size_t maxExpenseLines = 200;
 
-dto::BaseApiResponse fail(const char *code, const std::string &message) {
+dto::BaseApiResponse fail(const std::string &code, const std::string &message) {
   dto::BaseApiResponse r;
   r.error["code"] = code;
   r.error["message"] = message;
