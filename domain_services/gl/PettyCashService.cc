@@ -321,13 +321,19 @@ checkReferences(DbClientPtr db, const utils::AuditIdentity &who,
 drogon::Task<bool> usedNumber(DbClientPtr db, const std::string &tenant,
                               const std::string &unit, const std::string &number,
                               const std::string &exceptId) {
+  // Name the sentinel before the query. The inline ternary would yield a
+  // const-qualified prvalue (one branch is the const lvalue exceptId), and
+  // drogon's SqlBinder routes a const rvalue string into its generic
+  // operator<< template, whose body only supports integral types. An lvalue
+  // binds the const std::string& overload as intended.
+  const std::string excludeId =
+      exceptId.empty() ? std::string("00000000-0000-0000-0000-000000000000")
+                       : exceptId;
   const auto rows = co_await db->execSqlCoro(
       "SELECT id FROM gl_petty_cash_transactions WHERE tenant_id=$1 AND "
       "accounting_unit_id=$2 AND lower(batch_number)=lower($3) AND "
       "id IS DISTINCT FROM $4::uuid LIMIT 1",
-      tenant, unit, number,
-      exceptId.empty() ? std::string("00000000-0000-0000-0000-000000000000")
-                       : exceptId);
+      tenant, unit, number, excludeId);
   co_return !rows.empty();
 }
 
