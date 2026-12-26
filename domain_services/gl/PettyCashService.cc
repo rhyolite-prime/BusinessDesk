@@ -752,8 +752,11 @@ drogon::Task<Draft> assembleDraft(DbClientPtr db, const Json::Value &body,
     checks.push_back(out);
   }
 
-  const auto refs = co_await checkReferences(db, who, unit, cashAccountId, checks,
-                                             currencyId, baseCurrency, true);
+  // Not const: the resolved account/center name lookups below use
+  // std::map::operator[], which is non-const and so cannot be called on a
+  // const map (it may insert a default value for a missing key).
+  auto refs = co_await checkReferences(db, who, unit, cashAccountId, checks,
+                                       currencyId, baseCurrency, true);
   if (!refs.error.empty())
     co_return bad(refs.error);
 
