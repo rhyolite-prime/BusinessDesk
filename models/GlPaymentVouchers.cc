@@ -175,6 +175,8 @@ const std::string GlPaymentVouchers::Cols::_is_withholding_paid = "\"is_withhold
 
 const std::string GlPaymentVouchers::Cols::_is_vat_withholding_paid = "\"is_vat_withholding_paid\"";
 
+const std::string GlPaymentVouchers::Cols::_withholding_tax_type = "\"withholding_tax_type\"";
+
 
 const std::string GlPaymentVouchers::primaryKeyName = "id";
 
@@ -256,7 +258,8 @@ const std::vector<typename GlPaymentVouchers::MetaData> GlPaymentVouchers::metaD
 {"request_hash","std::string","text",0,0,0,0},
 {"source_voucher_id","std::string","uuid",0,0,0,0},
 {"is_withholding_paid","bool","boolean",1,0,0,1},
-{"is_vat_withholding_paid","bool","boolean",1,0,0,1}
+{"is_vat_withholding_paid","bool","boolean",1,0,0,1},
+{"withholding_tax_type","std::string","character varying",40,0,0,0}
 
 };
 const std::string &GlPaymentVouchers::getColumnName(size_t index) noexcept(false)
@@ -839,11 +842,18 @@ GlPaymentVouchers::GlPaymentVouchers(const Row &r, const ssize_t indexOffset) no
 
         }
 
+        if(!r["withholding_tax_type"].isNull())
+        {
+
+            withholdingTaxType_=std::make_shared<std::string>(r["withholding_tax_type"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 73 > r.size())
+        if(offset + 74 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -1493,13 +1503,21 @@ GlPaymentVouchers::GlPaymentVouchers(const Row &r, const ssize_t indexOffset) no
 
         }
 
+        index = offset + 73;
+        if(!r[index].isNull())
+        {
+
+            withholdingTaxType_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 GlPaymentVouchers::GlPaymentVouchers(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 73)
+    if(pMasqueradingVector.size() != 74)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -2228,6 +2246,15 @@ GlPaymentVouchers::GlPaymentVouchers(const Json::Value &pJson, const std::vector
         if(!pJson[pMasqueradingVector[72]].isNull())
         {
             isVatWithholdingPaid_=std::make_shared<bool>(pJson[pMasqueradingVector[72]].asBool());
+        }
+    }
+
+    if(!pMasqueradingVector[73].empty() && pJson.isMember(pMasqueradingVector[73]))
+    {
+        dirtyFlag_[73] = true;
+        if(!pJson[pMasqueradingVector[73]].isNull())
+        {
+            withholdingTaxType_=std::make_shared<std::string>(pJson[pMasqueradingVector[73]].asString());
         }
     }
 
@@ -2962,12 +2989,21 @@ GlPaymentVouchers::GlPaymentVouchers(const Json::Value &pJson) noexcept(false)
         }
     }
 
+    if(pJson.isMember("withholding_tax_type"))
+    {
+        dirtyFlag_[73]=true;
+        if(!pJson["withholding_tax_type"].isNull())
+        {
+            withholdingTaxType_=std::make_shared<std::string>(pJson["withholding_tax_type"].asString());
+        }
+    }
+
 }
 
 void GlPaymentVouchers::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 73)
+    if(pMasqueradingVector.size() != 74)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -3698,6 +3734,15 @@ void GlPaymentVouchers::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[73].empty() && pJson.isMember(pMasqueradingVector[73]))
+    {
+        dirtyFlag_[73] = true;
+        if(!pJson[pMasqueradingVector[73]].isNull())
+        {
+            withholdingTaxType_=std::make_shared<std::string>(pJson[pMasqueradingVector[73]].asString());
+        }
+    }
+
 }
 
 void GlPaymentVouchers::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -4425,6 +4470,15 @@ void GlPaymentVouchers::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["is_vat_withholding_paid"].isNull())
         {
             isVatWithholdingPaid_=std::make_shared<bool>(pJson["is_vat_withholding_paid"].asBool());
+        }
+    }
+
+    if(pJson.isMember("withholding_tax_type"))
+    {
+        dirtyFlag_[73] = true;
+        if(!pJson["withholding_tax_type"].isNull())
+        {
+            withholdingTaxType_=std::make_shared<std::string>(pJson["withholding_tax_type"].asString());
         }
     }
 
@@ -6111,6 +6165,33 @@ void GlPaymentVouchers::setIsVatWithholdingPaid(const bool &pIsVatWithholdingPai
     dirtyFlag_[72] = true;
 }
 
+const std::string &GlPaymentVouchers::getValueOfWithholdingTaxType() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(withholdingTaxType_)
+        return *withholdingTaxType_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &GlPaymentVouchers::getWithholdingTaxType() const noexcept
+{
+    return withholdingTaxType_;
+}
+void GlPaymentVouchers::setWithholdingTaxType(const std::string &pWithholdingTaxType) noexcept
+{
+    withholdingTaxType_ = std::make_shared<std::string>(pWithholdingTaxType);
+    dirtyFlag_[73] = true;
+}
+void GlPaymentVouchers::setWithholdingTaxType(std::string &&pWithholdingTaxType) noexcept
+{
+    withholdingTaxType_ = std::make_shared<std::string>(std::move(pWithholdingTaxType));
+    dirtyFlag_[73] = true;
+}
+void GlPaymentVouchers::setWithholdingTaxTypeToNull() noexcept
+{
+    withholdingTaxType_.reset();
+    dirtyFlag_[73] = true;
+}
+
 void GlPaymentVouchers::updateId(const uint64_t id)
 {
 }
@@ -6191,7 +6272,8 @@ const std::vector<std::string> &GlPaymentVouchers::insertColumns() noexcept
         "request_hash",
         "source_voucher_id",
         "is_withholding_paid",
-        "is_vat_withholding_paid"
+        "is_vat_withholding_paid",
+        "withholding_tax_type"
 
     };
     return inCols;
@@ -7076,6 +7158,18 @@ void GlPaymentVouchers::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
+    if(dirtyFlag_[73])
+    {
+        if(getWithholdingTaxType())
+        {
+            binder << getValueOfWithholdingTaxType();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> GlPaymentVouchers::updateColumns() const
@@ -7445,6 +7539,11 @@ const std::vector<std::string> GlPaymentVouchers::updateColumns() const
     if(dirtyFlag_[72])
     {
         ret.push_back(getColumnName(72));
+    }
+
+    if(dirtyFlag_[73])
+    {
+        ret.push_back(getColumnName(73));
     }
 
     return ret;
@@ -8329,6 +8428,18 @@ void GlPaymentVouchers::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
+    if(dirtyFlag_[73])
+    {
+        if(getWithholdingTaxType())
+        {
+            binder << getValueOfWithholdingTaxType();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value GlPaymentVouchers::toJson() const
 {
@@ -9137,6 +9248,17 @@ Json::Value GlPaymentVouchers::toJson() const
         ret["is_vat_withholding_paid"]=Json::Value();
     }
 
+    if(getWithholdingTaxType())
+    {
+
+        ret["withholding_tax_type"]=getValueOfWithholdingTaxType();
+
+    }
+    else
+    {
+        ret["withholding_tax_type"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -9149,7 +9271,7 @@ Json::Value GlPaymentVouchers::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 73)
+    if(pMasqueradingVector.size() == 74)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -10174,6 +10296,20 @@ Json::Value GlPaymentVouchers::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[73].empty())
+        {
+            if(getWithholdingTaxType())
+            {
+
+                ret[pMasqueradingVector[73]]=getValueOfWithholdingTaxType();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[73]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -10981,6 +11117,17 @@ Json::Value GlPaymentVouchers::toMasqueradedJson(
         ret["is_vat_withholding_paid"]=Json::Value();
     }
 
+    if(getWithholdingTaxType())
+    {
+
+        ret["withholding_tax_type"]=getValueOfWithholdingTaxType();
+
+    }
+    else
+    {
+        ret["withholding_tax_type"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -11461,13 +11608,19 @@ bool GlPaymentVouchers::validateJsonForCreation(const Json::Value &pJson, std::s
             return false;
     }
 
+    if(pJson.isMember("withholding_tax_type"))
+    {
+        if(!validJsonOfField(73, "withholding_tax_type", pJson["withholding_tax_type"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool GlPaymentVouchers::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                            const std::vector<std::string> &pMasqueradingVector,
                                                            std::string &err)
 {
-    if(pMasqueradingVector.size() != 73)
+    if(pMasqueradingVector.size() != 74)
     {
         err = "Bad masquerading vector";
         return false;
@@ -12240,6 +12393,16 @@ bool GlPaymentVouchers::validateMasqueradedJsonForCreation(const Json::Value &pJ
 
       }
 
+      if(!pMasqueradingVector[73].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[73]))
+          {
+              if(!validJsonOfField(73, pMasqueradingVector[73], pJson[pMasqueradingVector[73]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -12695,13 +12858,19 @@ bool GlPaymentVouchers::validateJsonForUpdate(const Json::Value &pJson, std::str
             return false;
     }
 
+    if(pJson.isMember("withholding_tax_type"))
+    {
+        if(!validJsonOfField(73, "withholding_tax_type", pJson["withholding_tax_type"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool GlPaymentVouchers::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                          const std::vector<std::string> &pMasqueradingVector,
                                                          std::string &err)
 {
-    if(pMasqueradingVector.size() != 73)
+    if(pMasqueradingVector.size() != 74)
     {
         err = "Bad masquerading vector";
         return false;
@@ -13149,6 +13318,12 @@ bool GlPaymentVouchers::validateMasqueradedJsonForUpdate(const Json::Value &pJso
       if(!pMasqueradingVector[72].empty() && pJson.isMember(pMasqueradingVector[72]))
       {
           if(!validJsonOfField(72, pMasqueradingVector[72], pJson[pMasqueradingVector[72]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[73].empty() && pJson.isMember(pMasqueradingVector[73]))
+      {
+          if(!validJsonOfField(73, pMasqueradingVector[73], pJson[pMasqueradingVector[73]], err, false))
               return false;
       }
 
@@ -14435,6 +14610,29 @@ bool GlPaymentVouchers::validJsonOfField(size_t index,
             if(!pJson.isBool())
             {
                 err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 73:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 40)
+            {
+                err="String length exceeds limit for the " +
+                    fieldName +
+                    " field (the maximum value is 40)";
                 return false;
             }
 

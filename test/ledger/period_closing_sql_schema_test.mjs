@@ -96,4 +96,34 @@ check(
   'closing preview no longer repeats expense debit balances as debits',
 )
 
+// Displayed check details must not leak internal column names, and the
+// closing-preview totals must be formatted with commas and 2 decimals
+// (e.g. 'debits 207,200.00, credits 63,890.00'), not raw numeric text.
+check(
+  !service.includes('ra["accountName"].asString() + " ("'),
+  'retained earnings detail does not append the source column name',
+)
+check(
+  service.includes('std::string formatAmount('),
+  'amount formatting helper exists for check details',
+)
+check(
+  service.includes('formatAmount(preview[0]["total_debit"]') &&
+    service.includes('formatAmount(preview[0]["total_credit"]'),
+  'closing preview totals are formatted in the check detail',
+)
+
+// Drogon binds Json::Int as binary int4; a bare $15 into the smallint
+// standard_account_type column is inferred as int2 by the server and
+// rejected ('incorrect binary data format in bind parameter 15') on
+// execute. The cast both widens the inferred type and narrows the value.
+check(
+  service.includes('($15::int)::smallint'),
+  'closing journal line type is bound as ($15::int)::smallint',
+)
+check(
+  !service.includes('$11::date,$15,'),
+  'closing journal line type is not bound bare into the smallint column',
+)
+
 console.log(`${checks} period closing SQL schema checks passed`)

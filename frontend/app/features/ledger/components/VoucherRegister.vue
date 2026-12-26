@@ -16,6 +16,7 @@ import {
   X,
 } from '@lucide/vue'
 import VoucherPreviewModal from '../../../components/VoucherPreviewModal.vue'
+import { useActiveBusiness } from '../../../composables/useActiveBusiness'
 import { formatLedgerAmount, parseLedgerAmount } from '../money'
 import type {
   LedgerVoucher,
@@ -58,6 +59,15 @@ const csvFileName = computed(() =>
 )
 
 const api = useLedgerVoucherApi()
+// Every voucher register and withholding view uses the workspace's active
+// business. Do not issue an unscoped tenant-wide voucher request while the
+// global selection is still being restored.
+const {
+  businessId: unitId,
+  ensureBusiness,
+  loading: businessesLoading,
+  error: businessError,
+} = useActiveBusiness()
 const search = ref('')
 const route = useRoute()
 const typeFilter = ref<'all' | LedgerVoucherType>(isLedgerVoucherType(route.query.type) ? route.query.type : 'all')
@@ -84,21 +94,39 @@ const listTypeFilter = () =>
 const { data, pending, error, refresh } =
   await useAsyncData<LedgerVouchersResponse>(
     `ledger-voucher-register-${props.withholding ? withholdingViewSlug(props.withholding) : props.history ? 'history' : 'register'}`,
-    () =>
-      api.list({
-        search: search.value,
-        type: listTypeFilter(),
-        status: statusFilter.value,
-      }),
-    { watch: [search, statusFilter, listTypeFilter] },
+    async () => {
+      if (!unitId.value) await ensureBusiness()
+      const scope = unitId.value
+      return scope
+        ? api.list({
+            accountingUnitId: scope,
+            search: search.value,
+            type: listTypeFilter(),
+            status: statusFilter.value,
+          })
+        : { items: [], total: 0 }
+    },
+    { watch: [search, statusFilter, listTypeFilter, unitId] },
   )
+
+onMounted(async () => {
+  await ensureBusiness()
+  await refresh()
+})
 
 // A withholding payment voucher is an ordinary supplier payment whose single line
 // debits the withholding GL, so it appears in this same list. It is not a withholding
 // row itself, and it is what moves the voucher it pays to the Paid register, so both
 // halves are read from this one response — the complete list the service returns
 // (it refuses to answer for more than 1000 vouchers).
-const registerItems = computed(() => data.value?.items ?? [])
+const registerItems = computed(() => {
+  const items = data.value?.items ?? []
+  // The API applies the same scope. Keep this guard so a slow response from a
+  // previously selected business can never flash into the current register.
+  return unitId.value
+    ? items.filter((voucher) => voucher.accountingUnitId === unitId.value)
+    : []
+})
 const withholdingPaymentIds = computed(() => {
   const view = props.withholding
   if (!view) return new Set<string>()
@@ -212,8 +240,12 @@ const pendingCount = computed(
       .length,
 )
 
-watch([search, typeFilter, statusFilter], () => {
+watch([search, typeFilter, statusFilter, unitId], () => {
   selectedIds.value = new Set()
+  selectedVoucher.value = null
+  previewVoucher.value = null
+  actionConfirmation.value = null
+  actionError.value = ''
 })
 
 function sumAmount(values: string[]) {
@@ -290,18 +322,27 @@ function requestPayAction(voucher: LedgerVoucher) {
 
 async function executeAction() {
   if (!actionConfirmation.value || actionPending.value) return
+  const scope = unitId.value
+  if (!scope) {
+    actionError.value = 'Select an active accounting unit before continuing.'
+    return
+  }
   actionPending.value = true
   actionError.value = ''
   const { action, ids } = actionConfirmation.value
   try {
     for (const id of ids) {
-      const version = vouchers.value.find((v) => v.id === id)?.version
+      if (scope !== unitId.value)
+        throw new Error('The accounting unit changed. Review the register before continuing.')
+      const version = vouchers.value.find(
+        (v) => v.id === id && v.accountingUnitId === scope,
+      )?.version
       if (!version)
         throw new Error('Refresh the voucher register before continuing.')
-      if (action === 'delete') await api.remove(id, version)
-      else if (action === 'submit') await api.submit(id, version)
-      else if (action === 'approve') await api.approve(id, version)
-      else await api.post(id, version)
+      if (action === 'delete') await api.remove(id, version, scope)
+      else if (action === 'submit') await api.submit(id, version, scope)
+      else if (action === 'approve') await api.approve(id, version, scope)
+      else await api.post(id, version, scope)
     }
     actionSuccess.value =
       action === 'delete'
@@ -499,8 +540,12 @@ function exportCsv() {
     <div v-if="actionSuccess" class="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"><span>{{ actionSuccess }}</span><button type="button" aria-label="Dismiss" @click="actionSuccess = ''"><X :size="14" /></button></div>
     <div v-if="error" class="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200"><span>Vouchers could not be loaded.</span><button type="button" class="font-semibold underline" @click="refresh()">Retry</button></div>
 
+    <div v-if="!unitId && !businessesLoading && !pending" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
+      {{ businessError || 'Select an active accounting unit in the global switcher to view vouchers.' }}
+    </div>
+
     <section class="grid gap-3 sm:grid-cols-3">
-      <div class="flex items-center gap-4 rounded-xl border border-slate-200/80 bg-white px-5 py-4 dark:border-slate-800 dark:bg-[#15201e]"><span class="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-50 text-brand-700 dark:bg-brand-900/25 dark:text-brand-300"><FilePenLine :size="18" /></span><span><span class="block text-[11px] text-slate-500">Vouchers in view</span><span class="mt-1 block text-xl font-semibold text-slate-900 dark:text-white">{{ data?.total ?? 0 }}</span></span></div>
+      <div class="flex items-center gap-4 rounded-xl border border-slate-200/80 bg-white px-5 py-4 dark:border-slate-800 dark:bg-[#15201e]"><span class="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-50 text-brand-700 dark:bg-brand-900/25 dark:text-brand-300"><FilePenLine :size="18" /></span><span><span class="block text-[11px] text-slate-500">Vouchers in view</span><span class="mt-1 block text-xl font-semibold text-slate-900 dark:text-white">{{ registerItems.length }}</span></span></div>
       <div class="flex items-center gap-4 rounded-xl border border-slate-200/80 bg-white px-5 py-4 dark:border-slate-800 dark:bg-[#15201e]"><span class="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-900/25 dark:text-amber-300"><Clock3 :size="18" /></span><span><span class="block text-[11px] text-slate-500">Awaiting approval</span><span class="mt-1 block text-xl font-semibold text-slate-900 dark:text-white">{{ pendingCount }}</span></span></div>
       <div class="flex items-center gap-4 rounded-xl border border-slate-200/80 bg-white px-5 py-4 dark:border-slate-800 dark:bg-[#15201e]"><span class="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-900/25 dark:text-emerald-300"><Check :size="18" /></span><span><span class="block text-[11px] text-slate-500">Net value in view · {{ summaryCurrency || 'mixed currencies' }}</span><span class="mt-1 block text-xl font-semibold tabular-nums text-slate-900 dark:text-white">{{ summaryCurrency ? formatCurrency(summaryNet, summaryCurrency) : '—' }}</span></span></div>
     </section>
@@ -580,7 +625,7 @@ function exportCsv() {
           </tbody>
         </table>
       </div>
-      <div class="flex flex-col gap-1 border-t border-slate-100 px-5 py-3 text-[10px] text-slate-400 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between"><span>Showing {{ vouchers.length }} of {{ data?.total ?? 0 }} vouchers · Total amount {{ summaryCurrency ? formatCurrency(summaryTotal, summaryCurrency) : 'mixed currencies' }}</span><span>Only approved vouchers can be posted; posted batches are immutable.</span></div>
+      <div class="flex flex-col gap-1 border-t border-slate-100 px-5 py-3 text-[10px] text-slate-400 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between"><span>Showing {{ vouchers.length }} of {{ registerItems.length }} vouchers · Total amount {{ summaryCurrency ? formatCurrency(summaryTotal, summaryCurrency) : 'mixed currencies' }}</span><span>Only approved vouchers can be posted; posted batches are immutable.</span></div>
     </section>
 
     <div v-if="showCreateMenu" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4" @click.self="showCreateMenu = false">

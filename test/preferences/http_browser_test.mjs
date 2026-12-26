@@ -65,7 +65,15 @@ try{
  try{
   const context=await browser.newContext({viewport:{width:1280,height:900}});await context.addCookies([{name:'bd_access',value:'tenant-token',url:base,httpOnly:true}]);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message))
   await page.goto(base+'/preferences');await page.getByRole('heading',{name:'Operating and display defaults',exact:true}).waitFor()
-  check(await page.getByRole('link',{name:'Preferences',exact:true}).count()>0,'Preferences is linked from application setup navigation')
+  await page.getByRole('button',{name:'Open user menu',exact:true}).click()
+  const preferencesLink=page.getByRole('link',{name:'Preferences',exact:true})
+  await preferencesLink.waitFor()
+  check(await preferencesLink.evaluate(el=>{
+   const siblings=Array.from(el.parentElement?.children??[]),account=siblings.find(item=>item.textContent?.includes('Account & subscription'))
+   return el.getAttribute('href')==='/preferences'&&account&&siblings.indexOf(account)+1===siblings.indexOf(el)
+  }),'Preferences is directly below Account & subscription in the user menu')
+  check(await page.locator('aside').getByRole('link',{name:'Preferences',exact:true}).count()===0,'Preferences is removed from sidebar navigation')
+  await page.getByRole('button',{name:'Open user menu',exact:true}).click()
   await page.getByLabel('Display locale',{exact:true}).selectOption('fr-FR');await page.getByLabel('Currency display decimals',{exact:false}).selectOption('3');await page.getByLabel('Print orientation',{exact:true}).selectOption('landscape');await page.getByRole('button',{name:'Save preferences',exact:true}).click();await page.getByText('Tenant preferences saved. Shared formatters and print defaults now use these settings.',{exact:true}).waitFor()
   check(settings.locale==='fr-FR'&&settings.moneyDecimals===3&&settings.orientation==='landscape'&&version===1,'preferences persist through real Nuxt proxy')
   check(await page.locator('head').evaluate(el=>el.textContent.includes('A4 landscape')),'saved print defaults are consumed by application print stylesheet')

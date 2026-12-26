@@ -311,7 +311,6 @@ const quickActions: Array<{ label: string; description: string; to: string; icon
         </label>
       </form>
       <p v-if="validation" role="alert" class="mt-3 text-xs font-semibold text-rose-700 dark:text-rose-300">{{ validation }}</p>
-      <p class="mt-4 border-t border-slate-100 pt-3 text-[10px] leading-relaxed text-slate-500 dark:border-slate-800">Assets, liabilities and linked-bank balances include posted history through the end date. Revenue and expenditure use the selected date range, excluding opening entries. Other filters apply to every section; journal status applies only to activity. Financial indicators and matched journal debits use the unit's base currency; bank balances retain their recorded transaction currencies.</p>
     </section>
 
     <div v-if="error" role="alert" class="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">

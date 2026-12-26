@@ -118,13 +118,7 @@ const ledgerGroups: NavigationGroup[] = [
           { label: 'Petty Cash Recipients', to: '/ledger/petty-cash-recipients', icon: 'users' },
         ],
       },
-      {
-        label: 'Reports',
-        icon: 'chart-bar-square',
-        children: [
-          { label: 'All Reports', to: '/ledger/reports', icon: 'chart-bar-square' },
-        ],
-      },
+      { label: 'Reports', to: '/ledger/reports', icon: 'chart-bar-square' },
       {
         label: 'User Management',
         icon: 'shield-check',
@@ -158,16 +152,10 @@ const moduleGroups = computed<NavigationGroup[]>(() => [
 ])
 
 const groups = computed(() => isLedgerWorkspace.value ? ledgerGroups : (props.navigationGroups ?? moduleGroups.value))
-const ledgerSetupLinks: NavigationLink[] = [
-  { label: 'Accounting units', icon: 'building-office', comingSoon: true },
-  { label: 'Preferences', icon: 'cog-6-tooth', to: '/preferences' },
-]
 const moduleSetupLinks: NavigationLink[] = [
-  { label: 'Preferences', icon: 'cog-6-tooth', to: '/preferences' },
   { label: 'User access', icon: 'user-group', comingSoon: true },
   { label: 'Data connections', icon: 'arrow-path', comingSoon: true },
 ]
-const setupLinks = computed(() => isLedgerWorkspace.value ? ledgerSetupLinks : moduleSetupLinks)
 
 function isActive(path?: string) {
   if (!path) return false
@@ -218,13 +206,13 @@ function isActive(path?: string) {
         </div>
       </section>
 
-      <section v-if="isLedgerWorkspace || !props.navigationGroups">
+      <section v-if="!isLedgerWorkspace && !props.navigationGroups">
         <p class="mb-1.5 flex items-center gap-2 px-3 text-[10px] font-bold uppercase tracking-[0.12em] text-white/40">
           <AppIcon name="cog-6-tooth" :size="13" /> Configuration
         </p>
         <div class="space-y-0.5">
           <SharedSidebarNavItem
-            v-for="link in setupLinks"
+            v-for="link in moduleSetupLinks"
             :key="link.label"
             :item="link"
             :workspace-name="props.moduleName"
