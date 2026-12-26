@@ -49,10 +49,10 @@ std::string phoneDigits(const std::string &s) {
   return out;
 }
 
-// drogon::orm::Field only exposes as<T>() — it has no null predicate — so every
-// nullable column is COALESCEd in projections() and this read is total.
+// Drogon exposes the null predicate as isNull(). Nullable contact fields are
+// COALESCEd in projections(), and this guard also handles other nullable values.
 std::string column(const drogon::orm::Row &row, const std::string &name) {
-  return row[name].as<std::string>();
+  return row[name].isNull() ? std::string() : row[name].as<std::string>();
 }
 
 const char *projections() {
@@ -143,7 +143,8 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
     // Recipients never move between businesses; the stored scope wins.
     unitId = column(rows[0], "accounting_unit_id");
     const int currentVersion = rows[0]["version"].as<int>();
-    if (body["version"].asInt() != currentVersion)
+    const int requestedVersion = body["version"].asInt();
+    if (requestedVersion != currentVersion)
       co_return fail("conflict",
                      "This recipient changed. Reload the directory and try again.");
   } else {
@@ -166,8 +167,10 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
       who.tenantId, unitId,
       id.empty() ? std::string("00000000-0000-0000-0000-000000000000") : id, email,
       digits);
-  if (!clash.empty() && (clash[0]["email"].as<bool>() || clash[0]["phone"].as<bool>()))
-    co_return fail("conflict", clash[0]["email"].as<bool>()
+  const bool emailClash = !clash.empty() && clash[0]["email"].as<bool>();
+  const bool phoneClash = !clash.empty() && clash[0]["phone"].as<bool>();
+  if (emailClash || phoneClash)
+    co_return fail("conflict", emailClash
                                    ? "Another recipient already uses this email address."
                                    : "Another recipient already uses this phone number.");
 
