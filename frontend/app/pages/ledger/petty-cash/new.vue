@@ -101,6 +101,9 @@ const currencyOptions = computed(() => {
 })
 
 const batches = pettyCash.batches
+// The register and this form read the batches the ledger service has stored; an
+// empty list means the business really has no petty cash yet.
+await pettyCash.loadBatches().catch(() => [])
 const { user } = useBusinessDeskAuth()
 const currentUserId = computed(() => user.value?.id || user.value?.userId || user.value?.accountId || '')
 const organizationalUnits = ref<LedgerOrganizationalUnit[]>(ledgerOrganizationalUnits)
@@ -521,12 +524,12 @@ function validateBatch() {
   return errors
 }
 
-function saveCurrentBatch(showFeedback = true) {
+async function saveCurrentBatch(showFeedback = true) {
   const errors = validateBatch()
   formErrors.value = errors
   if (errors.length) return null
 
-  const saved = pettyCash.saveBatch({
+  const saved = await pettyCash.saveBatch({
     id: activeBatchId.value || undefined,
     batchDate: form.batchDate,
     batchNumber: form.batchNumber.trim(),
@@ -543,12 +546,12 @@ function saveCurrentBatch(showFeedback = true) {
   }
 
   openBatch(saved)
-  if (showFeedback) successMessage.value = `${saved.batchNumber} saved as a local draft.`
+  if (showFeedback) successMessage.value = `${saved.batchNumber} saved as a draft.`
   return saved
 }
 
-function saveDraft() {
-  saveCurrentBatch()
+async function saveDraft() {
+  await saveCurrentBatch()
 }
 
 function requestPost() {
@@ -557,21 +560,27 @@ function requestPost() {
   showPostConfirmation.value = true
 }
 
-function confirmPost() {
-  const saved = saveCurrentBatch(false)
+async function confirmPost() {
+  const saved = await saveCurrentBatch(false)
   if (!saved) {
     showPostConfirmation.value = false
     return
   }
-  if (!pettyCash.postBatch(saved.id)) {
-    formErrors.value = ['This draft could not be posted. Refresh the batch and try again.']
+
+  // Posting hands the batch to the ledger service, which creates and posts its
+  // journal in the same transaction and returns the journal it wrote.
+  const posted = await pettyCash.postBatch(saved.id, saved.version).catch(() => null)
+  if (!posted) {
+    formErrors.value = [
+      pettyCash.error.value ||
+        'This draft could not be posted. Check the open accounting period, the petty cash account and the currency, then try again.',
+    ]
     showPostConfirmation.value = false
     return
   }
 
-  const posted = batches.value.find((batch) => batch.id === saved.id)
-  if (posted) openBatch(posted)
-  successMessage.value = `${saved.batchNumber} marked as posted in the local preview.`
+  openBatch(posted)
+  successMessage.value = `${posted.batchNumber} posted to the General Ledger as journal ${posted.journalNumber || posted.journalBatchId}.`
   showPostConfirmation.value = false
 }
 
@@ -579,9 +588,10 @@ function confirmPost() {
 const requestedId = computed(() => (route.query.id as string) || '')
 watch(
   requestedId,
-  (id) => {
+  async (id) => {
     if (id) {
-      const match = batches.value.find((b) => b.id === id)
+      const match =
+        batches.value.find((b) => b.id === id) || (await pettyCash.fetchBatch(id))
       if (match) {
         openBatch(match)
         return

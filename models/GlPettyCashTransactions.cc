@@ -75,6 +75,14 @@ const std::string GlPettyCashTransactions::Cols::_deleted_at = "\"deleted_at\"";
 
 const std::string GlPettyCashTransactions::Cols::_deleted_by_user_id = "\"deleted_by_user_id\"";
 
+const std::string GlPettyCashTransactions::Cols::_version = "\"version\"";
+
+const std::string GlPettyCashTransactions::Cols::_journal_mode = "\"journal_mode\"";
+
+const std::string GlPettyCashTransactions::Cols::_posted_at = "\"posted_at\"";
+
+const std::string GlPettyCashTransactions::Cols::_posted_by_user_id = "\"posted_by_user_id\"";
+
 
 const std::string GlPettyCashTransactions::primaryKeyName = "id";
 
@@ -107,7 +115,11 @@ const std::vector<typename GlPettyCashTransactions::MetaData> GlPettyCashTransac
 {"last_modified_by_user_id","std::string","uuid",0,0,0,0},
 {"is_deleted","bool","boolean",1,0,0,1},
 {"deleted_at","::trantor::Date","timestamp with time zone",0,0,0,0},
-{"deleted_by_user_id","std::string","uuid",0,0,0,0}
+{"deleted_by_user_id","std::string","uuid",0,0,0,0},
+{"version","int32_t","integer",4,0,0,1},
+{"journal_mode","std::string","character varying",20,0,0,1},
+{"posted_at","::trantor::Date","timestamp with time zone",0,0,0,0},
+{"posted_by_user_id","std::string","uuid",0,0,0,0}
 
 };
 const std::string &GlPettyCashTransactions::getColumnName(size_t index) noexcept(false)
@@ -343,11 +355,56 @@ GlPettyCashTransactions::GlPettyCashTransactions(const Row &r, const ssize_t ind
 
         }
 
+        if(!r["version"].isNull())
+        {
+
+            version_=std::make_shared<int32_t>(r["version"].as<int32_t>());
+
+        }
+
+        if(!r["journal_mode"].isNull())
+        {
+
+            journalMode_=std::make_shared<std::string>(r["journal_mode"].as<std::string>());
+
+        }
+
+        if(!r["posted_at"].isNull())
+        {
+            auto timeStr = r["posted_at"].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                postedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
+        if(!r["posted_by_user_id"].isNull())
+        {
+
+            postedByUserId_=std::make_shared<std::string>(r["posted_by_user_id"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 24 > r.size())
+        if(offset + 28 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -601,13 +658,62 @@ GlPettyCashTransactions::GlPettyCashTransactions(const Row &r, const ssize_t ind
 
         }
 
+        index = offset + 24;
+        if(!r[index].isNull())
+        {
+
+            version_=std::make_shared<int32_t>(r[index].as<int32_t>());
+
+        }
+
+        index = offset + 25;
+        if(!r[index].isNull())
+        {
+
+            journalMode_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
+        index = offset + 26;
+        if(!r[index].isNull())
+        {
+            auto timeStr = r[index].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                postedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
+        index = offset + 27;
+        if(!r[index].isNull())
+        {
+
+            postedByUserId_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 GlPettyCashTransactions::GlPettyCashTransactions(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 24)
+    if(pMasqueradingVector.size() != 28)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -889,6 +995,61 @@ GlPettyCashTransactions::GlPettyCashTransactions(const Json::Value &pJson, const
         if(!pJson[pMasqueradingVector[23]].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[23]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
+    {
+        dirtyFlag_[24] = true;
+        if(!pJson[pMasqueradingVector[24]].isNull())
+        {
+            version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[24]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
+    {
+        dirtyFlag_[25] = true;
+        if(!pJson[pMasqueradingVector[25]].isNull())
+        {
+            journalMode_=std::make_shared<std::string>(pJson[pMasqueradingVector[25]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[26].empty() && pJson.isMember(pMasqueradingVector[26]))
+    {
+        dirtyFlag_[26] = true;
+        if(!pJson[pMasqueradingVector[26]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[26]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                postedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(!pMasqueradingVector[27].empty() && pJson.isMember(pMasqueradingVector[27]))
+    {
+        dirtyFlag_[27] = true;
+        if(!pJson[pMasqueradingVector[27]].isNull())
+        {
+            postedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[27]].asString());
         }
     }
 
@@ -1176,12 +1337,67 @@ GlPettyCashTransactions::GlPettyCashTransactions(const Json::Value &pJson) noexc
         }
     }
 
+    if(pJson.isMember("version"))
+    {
+        dirtyFlag_[24]=true;
+        if(!pJson["version"].isNull())
+        {
+            version_=std::make_shared<int32_t>((int32_t)pJson["version"].asInt64());
+        }
+    }
+
+    if(pJson.isMember("journal_mode"))
+    {
+        dirtyFlag_[25]=true;
+        if(!pJson["journal_mode"].isNull())
+        {
+            journalMode_=std::make_shared<std::string>(pJson["journal_mode"].asString());
+        }
+    }
+
+    if(pJson.isMember("posted_at"))
+    {
+        dirtyFlag_[26]=true;
+        if(!pJson["posted_at"].isNull())
+        {
+            auto timeStr = pJson["posted_at"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                postedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(pJson.isMember("posted_by_user_id"))
+    {
+        dirtyFlag_[27]=true;
+        if(!pJson["posted_by_user_id"].isNull())
+        {
+            postedByUserId_=std::make_shared<std::string>(pJson["posted_by_user_id"].asString());
+        }
+    }
+
 }
 
 void GlPettyCashTransactions::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 24)
+    if(pMasqueradingVector.size() != 28)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -1465,6 +1681,61 @@ void GlPettyCashTransactions::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
+    {
+        dirtyFlag_[24] = true;
+        if(!pJson[pMasqueradingVector[24]].isNull())
+        {
+            version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[24]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
+    {
+        dirtyFlag_[25] = true;
+        if(!pJson[pMasqueradingVector[25]].isNull())
+        {
+            journalMode_=std::make_shared<std::string>(pJson[pMasqueradingVector[25]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[26].empty() && pJson.isMember(pMasqueradingVector[26]))
+    {
+        dirtyFlag_[26] = true;
+        if(!pJson[pMasqueradingVector[26]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[26]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                postedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(!pMasqueradingVector[27].empty() && pJson.isMember(pMasqueradingVector[27]))
+    {
+        dirtyFlag_[27] = true;
+        if(!pJson[pMasqueradingVector[27]].isNull())
+        {
+            postedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[27]].asString());
+        }
+    }
+
 }
 
 void GlPettyCashTransactions::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -1745,6 +2016,61 @@ void GlPettyCashTransactions::updateByJson(const Json::Value &pJson) noexcept(fa
         if(!pJson["deleted_by_user_id"].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson["deleted_by_user_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("version"))
+    {
+        dirtyFlag_[24] = true;
+        if(!pJson["version"].isNull())
+        {
+            version_=std::make_shared<int32_t>((int32_t)pJson["version"].asInt64());
+        }
+    }
+
+    if(pJson.isMember("journal_mode"))
+    {
+        dirtyFlag_[25] = true;
+        if(!pJson["journal_mode"].isNull())
+        {
+            journalMode_=std::make_shared<std::string>(pJson["journal_mode"].asString());
+        }
+    }
+
+    if(pJson.isMember("posted_at"))
+    {
+        dirtyFlag_[26] = true;
+        if(!pJson["posted_at"].isNull())
+        {
+            auto timeStr = pJson["posted_at"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                postedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(pJson.isMember("posted_by_user_id"))
+    {
+        dirtyFlag_[27] = true;
+        if(!pJson["posted_by_user_id"].isNull())
+        {
+            postedByUserId_=std::make_shared<std::string>(pJson["posted_by_user_id"].asString());
         }
     }
 
@@ -2308,6 +2634,94 @@ void GlPettyCashTransactions::setDeletedByUserIdToNull() noexcept
     dirtyFlag_[23] = true;
 }
 
+const int32_t &GlPettyCashTransactions::getValueOfVersion() const noexcept
+{
+    static const int32_t defaultValue = int32_t();
+    if(version_)
+        return *version_;
+    return defaultValue;
+}
+const std::shared_ptr<int32_t> &GlPettyCashTransactions::getVersion() const noexcept
+{
+    return version_;
+}
+void GlPettyCashTransactions::setVersion(const int32_t &pVersion) noexcept
+{
+    version_ = std::make_shared<int32_t>(pVersion);
+    dirtyFlag_[24] = true;
+}
+
+const std::string &GlPettyCashTransactions::getValueOfJournalMode() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(journalMode_)
+        return *journalMode_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &GlPettyCashTransactions::getJournalMode() const noexcept
+{
+    return journalMode_;
+}
+void GlPettyCashTransactions::setJournalMode(const std::string &pJournalMode) noexcept
+{
+    journalMode_ = std::make_shared<std::string>(pJournalMode);
+    dirtyFlag_[25] = true;
+}
+void GlPettyCashTransactions::setJournalMode(std::string &&pJournalMode) noexcept
+{
+    journalMode_ = std::make_shared<std::string>(std::move(pJournalMode));
+    dirtyFlag_[25] = true;
+}
+
+const ::trantor::Date &GlPettyCashTransactions::getValueOfPostedAt() const noexcept
+{
+    static const ::trantor::Date defaultValue = ::trantor::Date();
+    if(postedAt_)
+        return *postedAt_;
+    return defaultValue;
+}
+const std::shared_ptr<::trantor::Date> &GlPettyCashTransactions::getPostedAt() const noexcept
+{
+    return postedAt_;
+}
+void GlPettyCashTransactions::setPostedAt(const ::trantor::Date &pPostedAt) noexcept
+{
+    postedAt_ = std::make_shared<::trantor::Date>(pPostedAt);
+    dirtyFlag_[26] = true;
+}
+void GlPettyCashTransactions::setPostedAtToNull() noexcept
+{
+    postedAt_.reset();
+    dirtyFlag_[26] = true;
+}
+
+const std::string &GlPettyCashTransactions::getValueOfPostedByUserId() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(postedByUserId_)
+        return *postedByUserId_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &GlPettyCashTransactions::getPostedByUserId() const noexcept
+{
+    return postedByUserId_;
+}
+void GlPettyCashTransactions::setPostedByUserId(const std::string &pPostedByUserId) noexcept
+{
+    postedByUserId_ = std::make_shared<std::string>(pPostedByUserId);
+    dirtyFlag_[27] = true;
+}
+void GlPettyCashTransactions::setPostedByUserId(std::string &&pPostedByUserId) noexcept
+{
+    postedByUserId_ = std::make_shared<std::string>(std::move(pPostedByUserId));
+    dirtyFlag_[27] = true;
+}
+void GlPettyCashTransactions::setPostedByUserIdToNull() noexcept
+{
+    postedByUserId_.reset();
+    dirtyFlag_[27] = true;
+}
+
 void GlPettyCashTransactions::updateId(const uint64_t id)
 {
 }
@@ -2339,7 +2753,11 @@ const std::vector<std::string> &GlPettyCashTransactions::insertColumns() noexcep
         "last_modified_by_user_id",
         "is_deleted",
         "deleted_at",
-        "deleted_by_user_id"
+        "deleted_by_user_id",
+        "version",
+        "journal_mode",
+        "posted_at",
+        "posted_by_user_id"
 
     };
     return inCols;
@@ -2636,6 +3054,54 @@ void GlPettyCashTransactions::outputArgs(drogon::orm::internal::SqlBinder &binde
         }
     }
 
+    if(dirtyFlag_[24])
+    {
+        if(getVersion())
+        {
+            binder << getValueOfVersion();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[25])
+    {
+        if(getJournalMode())
+        {
+            binder << getValueOfJournalMode();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[26])
+    {
+        if(getPostedAt())
+        {
+            binder << getValueOfPostedAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[27])
+    {
+        if(getPostedByUserId())
+        {
+            binder << getValueOfPostedByUserId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> GlPettyCashTransactions::updateColumns() const
@@ -2760,6 +3226,26 @@ const std::vector<std::string> GlPettyCashTransactions::updateColumns() const
     if(dirtyFlag_[23])
     {
         ret.push_back(getColumnName(23));
+    }
+
+    if(dirtyFlag_[24])
+    {
+        ret.push_back(getColumnName(24));
+    }
+
+    if(dirtyFlag_[25])
+    {
+        ret.push_back(getColumnName(25));
+    }
+
+    if(dirtyFlag_[26])
+    {
+        ret.push_back(getColumnName(26));
+    }
+
+    if(dirtyFlag_[27])
+    {
+        ret.push_back(getColumnName(27));
     }
 
     return ret;
@@ -3056,6 +3542,54 @@ void GlPettyCashTransactions::updateArgs(drogon::orm::internal::SqlBinder &binde
         }
     }
 
+    if(dirtyFlag_[24])
+    {
+        if(getVersion())
+        {
+            binder << getValueOfVersion();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[25])
+    {
+        if(getJournalMode())
+        {
+            binder << getValueOfJournalMode();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[26])
+    {
+        if(getPostedAt())
+        {
+            binder << getValueOfPostedAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[27])
+    {
+        if(getPostedByUserId())
+        {
+            binder << getValueOfPostedByUserId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value GlPettyCashTransactions::toJson() const
 {
@@ -3325,6 +3859,50 @@ Json::Value GlPettyCashTransactions::toJson() const
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getVersion())
+    {
+
+        ret["version"]=getValueOfVersion();
+
+    }
+    else
+    {
+        ret["version"]=Json::Value();
+    }
+
+    if(getJournalMode())
+    {
+
+        ret["journal_mode"]=getValueOfJournalMode();
+
+    }
+    else
+    {
+        ret["journal_mode"]=Json::Value();
+    }
+
+    if(getPostedAt())
+    {
+
+        ret["posted_at"]=getPostedAt()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["posted_at"]=Json::Value();
+    }
+
+    if(getPostedByUserId())
+    {
+
+        ret["posted_by_user_id"]=getValueOfPostedByUserId();
+
+    }
+    else
+    {
+        ret["posted_by_user_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -3337,7 +3915,7 @@ Json::Value GlPettyCashTransactions::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 24)
+    if(pMasqueradingVector.size() == 28)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -3676,6 +4254,62 @@ Json::Value GlPettyCashTransactions::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[24].empty())
+        {
+            if(getVersion())
+            {
+
+                ret[pMasqueradingVector[24]]=getValueOfVersion();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[24]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[25].empty())
+        {
+            if(getJournalMode())
+            {
+
+                ret[pMasqueradingVector[25]]=getValueOfJournalMode();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[25]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[26].empty())
+        {
+            if(getPostedAt())
+            {
+
+                ret[pMasqueradingVector[26]]=getPostedAt()->toDbStringLocal();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[26]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[27].empty())
+        {
+            if(getPostedByUserId())
+            {
+
+                ret[pMasqueradingVector[27]]=getValueOfPostedByUserId();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[27]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -3944,6 +4578,50 @@ Json::Value GlPettyCashTransactions::toMasqueradedJson(
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getVersion())
+    {
+
+        ret["version"]=getValueOfVersion();
+
+    }
+    else
+    {
+        ret["version"]=Json::Value();
+    }
+
+    if(getJournalMode())
+    {
+
+        ret["journal_mode"]=getValueOfJournalMode();
+
+    }
+    else
+    {
+        ret["journal_mode"]=Json::Value();
+    }
+
+    if(getPostedAt())
+    {
+
+        ret["posted_at"]=getPostedAt()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["posted_at"]=Json::Value();
+    }
+
+    if(getPostedByUserId())
+    {
+
+        ret["posted_by_user_id"]=getValueOfPostedByUserId();
+
+    }
+    else
+    {
+        ret["posted_by_user_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -4130,13 +4808,37 @@ bool GlPettyCashTransactions::validateJsonForCreation(const Json::Value &pJson, 
             return false;
     }
 
+    if(pJson.isMember("version"))
+    {
+        if(!validJsonOfField(24, "version", pJson["version"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("journal_mode"))
+    {
+        if(!validJsonOfField(25, "journal_mode", pJson["journal_mode"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("posted_at"))
+    {
+        if(!validJsonOfField(26, "posted_at", pJson["posted_at"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("posted_by_user_id"))
+    {
+        if(!validJsonOfField(27, "posted_by_user_id", pJson["posted_by_user_id"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool GlPettyCashTransactions::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                                  const std::vector<std::string> &pMasqueradingVector,
                                                                  std::string &err)
 {
-    if(pMasqueradingVector.size() != 24)
+    if(pMasqueradingVector.size() != 28)
     {
         err = "Bad masquerading vector";
         return false;
@@ -4419,6 +5121,46 @@ bool GlPettyCashTransactions::validateMasqueradedJsonForCreation(const Json::Val
 
       }
 
+      if(!pMasqueradingVector[24].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[24]))
+          {
+              if(!validJsonOfField(24, pMasqueradingVector[24], pJson[pMasqueradingVector[24]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[25].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[25]))
+          {
+              if(!validJsonOfField(25, pMasqueradingVector[25], pJson[pMasqueradingVector[25]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[26].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[26]))
+          {
+              if(!validJsonOfField(26, pMasqueradingVector[26], pJson[pMasqueradingVector[26]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[27].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[27]))
+          {
+              if(!validJsonOfField(27, pMasqueradingVector[27], pJson[pMasqueradingVector[27]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -4580,13 +5322,37 @@ bool GlPettyCashTransactions::validateJsonForUpdate(const Json::Value &pJson, st
             return false;
     }
 
+    if(pJson.isMember("version"))
+    {
+        if(!validJsonOfField(24, "version", pJson["version"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("journal_mode"))
+    {
+        if(!validJsonOfField(25, "journal_mode", pJson["journal_mode"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("posted_at"))
+    {
+        if(!validJsonOfField(26, "posted_at", pJson["posted_at"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("posted_by_user_id"))
+    {
+        if(!validJsonOfField(27, "posted_by_user_id", pJson["posted_by_user_id"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool GlPettyCashTransactions::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                                const std::vector<std::string> &pMasqueradingVector,
                                                                std::string &err)
 {
-    if(pMasqueradingVector.size() != 24)
+    if(pMasqueradingVector.size() != 28)
     {
         err = "Bad masquerading vector";
         return false;
@@ -4740,6 +5506,30 @@ bool GlPettyCashTransactions::validateMasqueradedJsonForUpdate(const Json::Value
       if(!pMasqueradingVector[23].empty() && pJson.isMember(pMasqueradingVector[23]))
       {
           if(!validJsonOfField(23, pMasqueradingVector[23], pJson[pMasqueradingVector[23]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
+      {
+          if(!validJsonOfField(24, pMasqueradingVector[24], pJson[pMasqueradingVector[24]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
+      {
+          if(!validJsonOfField(25, pMasqueradingVector[25], pJson[pMasqueradingVector[25]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[26].empty() && pJson.isMember(pMasqueradingVector[26]))
+      {
+          if(!validJsonOfField(26, pMasqueradingVector[26], pJson[pMasqueradingVector[26]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[27].empty() && pJson.isMember(pMasqueradingVector[27]))
+      {
+          if(!validJsonOfField(27, pMasqueradingVector[27], pJson[pMasqueradingVector[27]], err, false))
               return false;
       }
 
@@ -5175,6 +5965,76 @@ bool GlPettyCashTransactions::validJsonOfField(size_t index,
             break;
 
         case 23:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 24:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isInt())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 25:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 20)
+            {
+                err="String length exceeds limit for the " +
+                    fieldName +
+                    " field (the maximum value is 20)";
+                return false;
+            }
+
+            break;
+
+        case 26:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 27:
 
             if(pJson.isNull())
             {

@@ -1,4 +1,5 @@
 import { useImprestCategories } from './useImprestCategories'
+import { usePettyCashRecipients } from './usePettyCashRecipients'
 import { useBankAccounts } from './useBankAccounts'
 import { useDefaultGlNumbers } from './useDefaultGlNumbers'
 export type StandardAccountType = 'Asset' | 'Liability' | 'Equity' | 'Revenue' | 'Expense'
@@ -52,6 +53,8 @@ export interface LedgerPettyCashRecipient {
   recipient: string
   phoneNo: string
   email: string
+  /** Optimistic lock token; the service rejects a stale version. */
+  version?: number
 }
 
 export interface LedgerDefaultGlNumbers {
@@ -151,12 +154,6 @@ const accountControlSeed: LedgerAccountControl[] = [
   { id: ledgerSetupIds.fxControl, accountGroupId: ledgerSetupIds.expenses, parentAccountHeaderId: null, accountHeaderName: 'Foreign exchange loss', minAccount: 5100, maxAccount: 5199, isActive: true },
 ]
 
-const pettyCashRecipientSeed: LedgerPettyCashRecipient[] = [
-  { id: 'petty-cash-recipient-ama', recipient: 'Ama Owusu', phoneNo: '+233 24 555 0101', email: 'ama.owusu@example.com' },
-  { id: 'petty-cash-recipient-kwame', recipient: 'Kwame Osei', phoneNo: '+233 20 555 0202', email: 'kwame.osei@example.com' },
-  { id: 'petty-cash-recipient-abena', recipient: 'Abena Mensah', phoneNo: '+233 50 555 0303', email: 'abena.mensah@example.com' },
-]
-
 function makeId(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
@@ -167,7 +164,10 @@ export function useLedgerSetup() {
   const accountControls = useState<LedgerAccountControl[]>('ledger-setup-account-controls', () => accountControlSeed.map((control) => ({ ...control })))
   const { bankAccounts } = useBankAccounts()
   const { categories: imprestCategories } = useImprestCategories()
-  const pettyCashRecipients = useState<LedgerPettyCashRecipient[]>('ledger-setup-petty-cash-recipients', () => pettyCashRecipientSeed.map((recipient) => ({ ...recipient })))
+  // The recipient directory is the petty cash service's own table; it reloads
+  // whenever the selected business or the signed-in user changes.
+  const pettyCashDirectory = usePettyCashRecipients()
+  const pettyCashRecipients = pettyCashDirectory.recipients
 
   function accountHeadPath(id: string | null | undefined) {
     const path: string[] = []
@@ -229,22 +229,12 @@ export function useLedgerSetup() {
     return true
   }
 
-  function savePettyCashRecipient(input: Omit<LedgerPettyCashRecipient, 'id'> & { id?: string }) {
-    const id = input.id || makeId('petty-cash-recipient')
-    const recipient = {
-      id,
-      recipient: input.recipient.trim(),
-      phoneNo: input.phoneNo.trim(),
-      email: input.email.trim().toLowerCase(),
-    }
-    const index = pettyCashRecipients.value.findIndex((item) => item.id === id)
-    if (index >= 0) pettyCashRecipients.value[index] = recipient
-    else pettyCashRecipients.value.unshift(recipient)
-    return recipient
+  function savePettyCashRecipient(input: Omit<LedgerPettyCashRecipient, 'id'> & { id?: string | null; version?: number }) {
+    return pettyCashDirectory.save(input)
   }
 
-  function removePettyCashRecipient(id: string) {
-    pettyCashRecipients.value = pettyCashRecipients.value.filter((recipient) => recipient.id !== id)
+  function removePettyCashRecipient(id: string, version?: number) {
+    return pettyCashDirectory.remove(id, version)
   }
 
   return {
@@ -253,6 +243,10 @@ export function useLedgerSetup() {
     bankAccounts,
     imprestCategories,
     pettyCashRecipients,
+    pettyCashRecipientsLoading: pettyCashDirectory.loading,
+    pettyCashRecipientsSaving: pettyCashDirectory.saving,
+    pettyCashRecipientsError: pettyCashDirectory.error,
+    loadPettyCashRecipients: pettyCashDirectory.load,
     defaultGlNumbers,
     accountHeadPath,
     accountControlPath,

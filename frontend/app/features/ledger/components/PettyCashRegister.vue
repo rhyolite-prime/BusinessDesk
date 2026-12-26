@@ -35,6 +35,11 @@ const api = useLedgerApi()
 const pettyCash = useLedgerPettyCash()
 const batches = pettyCash.batches
 
+// Batches belong to the selected business; switching businesses reloads them.
+watch(pettyCash.accountingUnitId, () => {
+  void pettyCash.loadBatches().catch(() => [])
+})
+
 const { data: accountResponse } = await useAsyncData<AccountsResponse>(
   'ledger-petty-cash-register-accounts',
   () => api.accounts(),
@@ -54,6 +59,15 @@ const actionConfirmation = ref<{
 const actionPending = ref(false)
 const actionError = ref('')
 const actionSuccess = ref('')
+
+async function openDetail(batch: LedgerPettyCashBatch) {
+  actionError.value = ''
+  selectedBatch.value = batch
+  // The row already shows the list projection; re-read the stored batch so the
+  // detail panel, including its journal link, comes from the ledger service.
+  const stored = await pettyCash.fetchBatch(batch.id)
+  if (stored && selectedBatch.value?.id === batch.id) selectedBatch.value = stored
+}
 
 function accountLabel(accountId: string) {
   const account = accounts.value.find((item) => item.id === accountId)
@@ -179,7 +193,7 @@ function requestBatchAction(batch: LedgerPettyCashBatch, action: 'post' | 'delet
   requestAction(action, [batch.id], `${descriptions[action]} ${batch.batchNumber}`)
 }
 
-function executeAction() {
+async function executeAction() {
   if (!actionConfirmation.value || actionPending.value) return
   actionPending.value = true
   actionError.value = ''
@@ -187,18 +201,21 @@ function executeAction() {
 
   try {
     for (const id of ids) {
+      const batch = batches.value.find((item) => item.id === id)
       if (action === 'delete') {
-        const ok = pettyCash.deleteBatch(id)
-        if (!ok) throw new Error('Posted batches cannot be deleted.')
+        if (!(await pettyCash.deleteBatch(id, batch?.version)))
+          throw new Error('Posted batches cannot be deleted.')
       } else {
-        const ok = pettyCash.postBatch(id)
-        if (!ok) throw new Error('This draft batch could not be posted.')
+        // Posting writes the batch's journal in the same service call, so a
+        // successful post always leaves a posted journal entry behind.
+        if (!(await pettyCash.postBatch(id, batch?.version)))
+          throw new Error(pettyCash.error.value || 'This draft batch could not be posted.')
       }
     }
     actionSuccess.value =
       action === 'delete'
         ? `${ids.length} draft ${ids.length === 1 ? 'batch' : 'batches'} deleted.`
-        : `${ids.length} petty cash ${ids.length === 1 ? 'batch' : 'batches'} posted.`
+        : `${ids.length} petty cash ${ids.length === 1 ? 'batch' : 'batches'} posted to the General Ledger.`
     selectedIds.value = new Set()
     if (selectedBatch.value && ids.includes(selectedBatch.value.id)) {
       if (action === 'delete') selectedBatch.value = null
@@ -538,7 +555,7 @@ function exportCsv() {
                     class="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
                     :aria-label="`View ${batch.batchNumber}`"
                     title="View details"
-                    @click="selectedBatch = batch"
+                    @click="openDetail(batch)"
                   >
                     <Eye :size="14" />
                   </button>
@@ -637,6 +654,15 @@ function exportCsv() {
             <div>
               <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Presentation mode</span>
               <span class="mt-1 block text-xs capitalize text-slate-700 dark:text-slate-300">{{ selectedBatch.journalMode }}</span>
+            </div>
+            <div v-if="selectedBatch.journalNumber || selectedBatch.journalBatchId">
+              <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Posted journal</span>
+              <NuxtLink
+                :to="`/ledger/journals?search=${encodeURIComponent(selectedBatch.journalNumber || selectedBatch.journalBatchId || '')}&status=Posted`"
+                class="mt-1 block text-xs font-semibold text-emerald-700 underline dark:text-emerald-300"
+              >
+                {{ selectedBatch.journalNumber || 'View journal' }}
+              </NuxtLink>
             </div>
             <div>
               <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Batch total</span>
