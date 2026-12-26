@@ -6,6 +6,7 @@ import {
   Clock3,
   Eye,
   Plus,
+  Save,
   ShieldCheck,
   Trash2,
   Users,
@@ -1126,17 +1127,9 @@ else startNewBatch()
         to="/ledger/petty-cash/register"
         class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 px-5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
       >
-        View register
+        Cancel
       </NuxtLink>
-      <button
-        v-if="!isReadOnly"
-        type="button"
-        class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-brand-200 bg-white px-5 text-xs font-semibold text-brand-700 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-brand-900/60 dark:bg-slate-900 dark:text-brand-300 dark:hover:bg-brand-950/30"
-        :disabled="!accounts.length"
-        @click="saveDraft"
-      >
-        Save draft
-      </button>
+       
       <button
         v-if="!isReadOnly"
         type="button"
@@ -1144,7 +1137,7 @@ else startNewBatch()
         :disabled="!accounts.length"
         @click="requestPost"
       >
-        <ShieldCheck :size="14" /> Post Petty Cash
+        <Save :size="14" /> Save Petty Cash
       </button>
       <span
         v-else
@@ -1154,66 +1147,6 @@ else startNewBatch()
       </span>
     </div>
 
-    <!-- Petty Cash Register / History Section (Voucher Style) -->
-    <section class="border-t border-slate-200/80 pt-6 dark:border-slate-800">
-      <div class="mb-4">
-        <h2 class="text-lg font-semibold text-slate-900 dark:text-white">All Petty Cash Transactions</h2>
-        <p class="text-xs text-slate-500 dark:text-slate-400">Review all batches, search, filter, export, and inspect journal entries.</p>
-      </div>
-      <PettyCashRegister @edit-batch="openBatch" @new-batch="startNewBatch" />
-    </section>
-
-    <!-- Datalist for recipients -->
-    <datalist id="petty-cash-recipient-options">
-      <option v-for="recipient in setup.pettyCashRecipients.value" :key="recipient.id" :value="recipient.recipient" />
-    </datalist>
-
-    <!-- Post Confirmation Modal -->
-    <div
-      v-if="showPostConfirmation"
-      class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]"
-      role="presentation"
-      @click.self="showPostConfirmation = false"
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="petty-cash-post-title"
-        class="w-full max-w-[460px] rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#172321]"
-      >
-        <div class="flex items-start gap-3">
-          <span class="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
-            <ShieldCheck :size="17" />
-          </span>
-          <div>
-            <h2 id="petty-cash-post-title" class="text-base font-semibold text-slate-900 dark:text-white">
-              Post this petty cash batch?
-            </h2>
-            <p class="mt-1.5 text-sm leading-relaxed text-slate-500">
-              {{ form.batchNumber }} will be marked as posted in the preview workflow.
-            </p>
-          </div>
-        </div>
-        <p class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-          This action is local demo behavior. It does not create a live GL journal or update account balances.
-        </p>
-        <div class="mt-5 flex justify-end gap-2">
-          <button
-            type="button"
-            class="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
-            @click="showPostConfirmation = false"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            class="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
-            @click="confirmPost"
-          >
-            <Check :size="14" /> Post batch
-          </button>
-        </div>
-      </section>
-    </div>
+       
   </div>
 </template>
