@@ -43,6 +43,11 @@ const header = read('domain_services/gl/PettyCashService.h')
 want(header, 'execute(', 'the service exposes one entry point')
 want(service, 'gl_petty_cash_transactions', 'the batch service uses the 001 table')
 want(service, 'gl_petty_cash_transaction_lines', 'expense lines use the 001 table')
+want(
+  service,
+  '"tenant_id=$2 AND is_deleted=false AND is_active=true",\n      unit, who.tenantId);',
+  'the accounting-unit lookup must bind the unit ID before the tenant ID',
+)
 for (const op of ['options', 'next-number', 'list', 'get', 'create', 'update', 'delete', 'post'])
   want(service, `"${op}"`, `the batch service must implement the ${op} operation`)
 want(service, 'JournalService::createAndPost', 'posting must write the journal through the journal service')
