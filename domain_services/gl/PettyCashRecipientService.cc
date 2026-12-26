@@ -157,6 +157,8 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
 
   // Naming the duplicated field beats surfacing a raw index violation. The
   // partial unique indexes stay as the race-proof guard.
+  const std::string excludeId =
+      id.empty() ? std::string("00000000-0000-0000-0000-000000000000") : id;
   const auto clash = co_await db->execSqlCoro(
       "SELECT EXISTS(SELECT 1 FROM gl_petty_cash_recipients WHERE tenant_id=$1 "
       "AND accounting_unit_id=$2 AND is_deleted=false AND id<>$3::uuid "
@@ -164,9 +166,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
       "gl_petty_cash_recipients WHERE tenant_id=$1 AND accounting_unit_id=$2 "
       "AND is_deleted=false AND id<>$3::uuid AND $5<>'' AND "
       "regexp_replace(COALESCE(phone_number,''),'[^0-9]','','g')=$5) AS phone",
-      who.tenantId, unitId,
-      id.empty() ? std::string("00000000-0000-0000-0000-000000000000") : id, email,
-      digits);
+      who.tenantId, unitId, excludeId, email, digits);
   const bool emailClash = !clash.empty() && clash[0]["email"].as<bool>();
   const bool phoneClash = !clash.empty() && clash[0]["phone"].as<bool>();
   if (emailClash || phoneClash)
