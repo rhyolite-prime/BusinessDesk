@@ -874,7 +874,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
   const auto units = co_await db->execSqlCoro(
       "SELECT base_currency_id FROM core_accounting_units WHERE id=$1 AND "
       "tenant_id=$2 AND is_deleted=false AND is_active=true",
-      who.tenantId, unit);
+      unit, who.tenantId);
   if (units.empty())
     co_return fail("not_found", "Active business (accounting unit) not found.");
   const std::string baseCurrency = units[0]["base_currency_id"].as<std::string>();
