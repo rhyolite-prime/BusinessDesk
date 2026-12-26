@@ -33,6 +33,10 @@ add_executable(${PROJECT_NAME} main.${DEFAULT_SOURCE_EXTENSION}
         domain_services/gl/BudgetService.cc
         domain_services/gl/BankAccountService.cc
         domain_services/gl/ImprestCategoryService.cc
+        domain_services/gl/PettyCashRecipientService.h
+        domain_services/gl/PettyCashRecipientService.cc
+        domain_services/gl/PettyCashService.h
+        domain_services/gl/PettyCashService.cc
         domain_services/gl/DefaultGlNumberService.cc
         domain_services/shared/CompanyProfileService.cc
         domain_services/shared/CostCenterService.cc
