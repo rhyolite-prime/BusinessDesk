@@ -39,6 +39,9 @@ export interface ReportGenerationParams {
   withoutTransactions?: boolean
   firstMonth?: string
   secondMonth?: string
+  batchNo?: string
+  glLocal?: boolean
+  glForeign?: boolean
 }
 
 export interface ValidatedReportGenerationRequest {
@@ -290,6 +293,36 @@ export function buildReportGenerationRequest(input: {
           withoutTransactions: params.osWithoutTransactions,
         }
         break
+      case 'gl-account-ledger':
+        requestParams = {
+          startDate: params.startDate,
+          endDate: params.endDate,
+          accountId: params.accountId,
+          batchNo: params.batchNo,
+          costCenterId: params.costCenterId,
+          localTransactions: params.glLocalTransactions,
+          foreignTransactions: params.glForeignTransactions,
+        }
+        break
+      case 'gl-batch':
+        requestParams = {
+          startDate: params.startDate,
+          endDate: params.endDate,
+          accountId: params.accountId,
+          batchNo: params.batchNo,
+          costCenterId: params.costCenterId,
+        }
+        break
+      case 'gl-org-unit-date':
+        requestParams = {
+          startDate: params.startDate,
+          endDate: params.endDate,
+          costCenterId: params.costCenterId,
+        }
+        break
+      case 'gl-date':
+        requestParams = { startDate: params.startDate, endDate: params.endDate }
+        break
     }
   }
   return {
@@ -339,6 +372,13 @@ function optionalScope(value: unknown): TrialBalanceAccountScope {
   if (typeof value !== 'string' || !accountScopes.includes(value as TrialBalanceAccountScope))
     throw new Error('Select a valid accounts scope.')
   return value as TrialBalanceAccountScope
+}
+
+/** Batch numbers are free text on the reports page; cap length and strip whitespace. */
+function optionalBatchNo(value: unknown): string {
+  if (value === undefined || value === null || value === '') return ''
+  if (typeof value !== 'string' || value.length > 50) throw new Error('Enter a valid batch number.')
+  return value.trim()
 }
 
 function requiredPeriodId(value: unknown): string {
@@ -478,6 +518,33 @@ export function validateReportGenerationRequest(value: unknown): ValidatedReport
       params.ar = optionalBoolean(rawParams.ar, 'A/R')
       params.ap = optionalBoolean(rawParams.ap, 'AP')
       params.withoutTransactions = optionalBoolean(rawParams.withoutTransactions, 'Accounts without transactions')
+      break
+    }
+    case 'gl-account-ledger': {
+      assertAllowedKeys(rawParams, ['startDate', 'endDate', 'accountId', 'batchNo', 'costCenterId', 'localTransactions', 'foreignTransactions'], 'report parameter')
+      params.startDate = requiredDate(rawParams.startDate, 'start date')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
+      params.batchNo = optionalBatchNo(rawParams.batchNo)
+      params.glLocal = optionalBoolean(rawParams.localTransactions, 'Local currency transactions', true)
+      params.glForeign = optionalBoolean(rawParams.foreignTransactions, 'Foreign currency transactions', true)
+      if (!params.glLocal && !params.glForeign) throw new Error('Select local, foreign or both currency transactions.')
+      break
+    }
+    case 'gl-batch': {
+      assertAllowedKeys(rawParams, ['startDate', 'endDate', 'accountId', 'batchNo', 'costCenterId'], 'report parameter')
+      params.startDate = requiredDate(rawParams.startDate, 'start date')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
+      params.batchNo = optionalBatchNo(rawParams.batchNo)
+      break
+    }
+    case 'gl-org-unit-date':
+    case 'gl-date': {
+      assertAllowedKeys(rawParams, reportOption.params === 'gl-date' ? ['startDate', 'endDate'] : ['startDate', 'endDate', 'costCenterId'], 'report parameter')
+      params.startDate = requiredDate(rawParams.startDate, 'start date')
+      params.endDate = requiredDate(rawParams.endDate, 'end date')
+      if (params.startDate > params.endDate) throw new Error('Start date must be on or before the end date.')
       break
     }
   }

@@ -35,6 +35,11 @@ export interface ReportParamsState {
   /** Comparative Operating Statement months, as YYYY-MM. */
   osFirstMonth: string
   osSecondMonth: string
+  /** GL Transactions: batch number filter ('' = all batches). */
+  batchNo: string
+  /** GL Transactions: include local-currency and foreign-currency lines. */
+  glLocalTransactions: boolean
+  glForeignTransactions: boolean
 }
 
 export function createReportParams(todayIso: string): ReportParamsState {
@@ -66,5 +71,8 @@ export function createReportParams(todayIso: string): ReportParamsState {
     // Comparative Operating Statement: same month last year against this month.
     osFirstMonth: `${Number(todayIso.slice(0, 4)) - 1}${todayIso.slice(4, 7)}`,
     osSecondMonth: todayIso.slice(0, 7),
+    batchNo: '',
+    glLocalTransactions: true,
+    glForeignTransactions: true,
   }
 }
