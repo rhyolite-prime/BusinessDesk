@@ -13,6 +13,7 @@
 #include <map>
 #include <regex>
 #include <set>
+#include <utility>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -246,7 +247,8 @@ checkReferences(DbClientPtr db, const utils::AuditIdentity &who,
     co_return refs;
 
   const auto centers = co_await db->execSqlCoro(
-      "SELECT id,name,allowed_user_ids FROM core_cost_centers WHERE tenant_id=$1 "
+      "SELECT id,name,COALESCE(allowed_user_ids,'[]'::jsonb)::text AS allowed_user_ids "
+      "FROM core_cost_centers WHERE tenant_id=$1 "
       "AND is_deleted=false AND id IN "
       "(SELECT jsonb_array_elements_text($2::jsonb)::uuid) ORDER BY id" +
           tail,
@@ -255,9 +257,7 @@ checkReferences(DbClientPtr db, const utils::AuditIdentity &who,
   for (const auto &row : centers) {
     const std::string centerId = row["id"].as<std::string>();
     bool permitted = true;
-    const std::string raw = row["allowed_user_ids"].is_null()
-                                ? std::string()
-                                : row["allowed_user_ids"].as<std::string>();
+    const std::string raw = row["allowed_user_ids"].as<std::string>();
     if (!raw.empty()) {
       // A populated allow-list must name this user; malformed data denies.
       Json::Value parsed;
@@ -477,17 +477,22 @@ drogon::Task<JournalPlan> buildJournal(DbClientPtr db, const Json::Value &batch,
   const std::string grouping =
       consolidated
           ? "SELECT min((d->>'position')::int) AS position,"
-            "(d->>'expenseAccountId') AS account,(d->>'organizationUnitId') AS unit,"
+            "COALESCE(d->>'expenseAccountId','') AS account,"
+            "COALESCE(d->>'organizationUnitId','') AS unit,"
             "sum((d->>'amount')::numeric)::text AS amount,count(*)::int AS items,"
-            "min(d->>'transactionDate') AS transaction_date,"
-            "(array_agg(d->>'description' ORDER BY (d->>'position')::int))[1] AS description,"
+            "COALESCE(min(d->>'transactionDate'),'') AS transaction_date,"
+            "COALESCE((array_agg(d->>'description' "
+            "ORDER BY (d->>'position')::int))[1],'') AS description,"
             "'' AS reference_number,"
             "jsonb_agg((d->>'position')::int ORDER BY (d->>'position')::int)::text AS members "
             "FROM jsonb_array_elements($1::jsonb) d GROUP BY 2,3 ORDER BY 1"
-          : "SELECT (d->>'position')::int AS position,(d->>'expenseAccountId') AS account,"
-            "(d->>'organizationUnitId') AS unit,(d->>'amount')::text AS amount,1 AS items,"
-            "d->>'transactionDate' AS transaction_date,d->>'description' AS description,"
-            "d->>'referenceNumber' AS reference_number,"
+          : "SELECT (d->>'position')::int AS position,"
+            "COALESCE(d->>'expenseAccountId','') AS account,"
+            "COALESCE(d->>'organizationUnitId','') AS unit,"
+            "COALESCE((d->>'amount')::text,'0') AS amount,1 AS items,"
+            "COALESCE(d->>'transactionDate','') AS transaction_date,"
+            "COALESCE(d->>'description','') AS description,"
+            "COALESCE(d->>'referenceNumber','') AS reference_number,"
             "jsonb_agg((d->>'position')::int)::text AS members "
             "FROM jsonb_array_elements($1::jsonb) d GROUP BY 1,2,3,4,5,6,7,8 ORDER BY 1";
 
@@ -523,8 +528,9 @@ drogon::Task<JournalPlan> buildJournal(DbClientPtr db, const Json::Value &batch,
                               : (description.empty() ? "Petty cash expense"
                                                      : description),
                  300);
-    if (!row["unit"].is_null())
-      debit["costCenterId"] = row["unit"].as<std::string>();
+    const std::string costCenter = row["unit"].as<std::string>();
+    if (!costCenter.empty())
+      debit["costCenterId"] = costCenter;
     journalLines.append(debit);
 
     Json::Value members;
@@ -576,7 +582,8 @@ drogon::Task<JournalPlan> buildJournal(DbClientPtr db, const Json::Value &batch,
   const auto math = co_await db->execSqlCoro(
       R"(WITH x AS(SELECT (e->>'debit')::numeric d,(e->>'credit')::numeric c,
       (e->>'exchangeRate')::numeric r FROM jsonb_array_elements($1::jsonb) e)
-      SELECT sum(round(d*r,6))::text AS base_debit,sum(round(c*r,6))::text AS base_credit,
+      SELECT COALESCE(sum(round(d*r,6)),0)::text AS base_debit,
+      COALESCE(sum(round(c*r,6)),0)::text AS base_credit,
       coalesce(sum(round(d*r,6))=sum(round(c*r,6)),false) AS balanced,
       coalesce(sum(round(d*r,6)) BETWEEN 0 AND 99999999999999.999999,false) AS fits FROM x)",
       dumpJson(journalLines));
@@ -588,7 +595,7 @@ drogon::Task<JournalPlan> buildJournal(DbClientPtr db, const Json::Value &batch,
   }
   const std::string baseDebit = math[0]["base_debit"].as<std::string>();
   const std::string baseCredit = math[0]["base_credit"].as<std::string>();
-  if (!math[0]["balanced"].asBool() || isZero(baseDebit)) {
+  if (!math[0]["balanced"].as<bool>() || isZero(baseDebit)) {
     plan.error = "Petty cash lines do not balance in the company currency (" +
                  baseDebit + " debit against " + baseCredit +
                  " credit). Review the exchange rate and amounts, or post in the "
@@ -752,8 +759,9 @@ drogon::Task<Draft> assembleDraft(DbClientPtr db, const Json::Value &body,
 
   // Exact batch total from the persisted decimal strings.
   const auto sum = co_await db->execSqlCoro(
-      "SELECT sum((d->>'amount')::numeric)::text AS total,"
-      "sum((d->>'amount')::numeric) BETWEEN 0 AND 99999999999999.999999 AS fits FROM "
+      "SELECT COALESCE(sum((d->>'amount')::numeric),0)::text AS total,"
+      "coalesce(sum((d->>'amount')::numeric) BETWEEN 0 AND "
+      "99999999999999.999999,false) AS fits FROM "
       "jsonb_array_elements($1::jsonb) d",
       dumpJson(lines));
   const std::string total = sum.empty() ? "" : sum[0]["total"].as<std::string>();
@@ -763,18 +771,20 @@ drogon::Task<Draft> assembleDraft(DbClientPtr db, const Json::Value &body,
   // Resolve typed recipient names against the unit's live directory.
   std::map<std::string, std::pair<std::string, std::string>> directory;
   {
-    std::vector<std::string> wanted;
+    Json::Value wanted(Json::arrayValue);
     for (const auto &line : lines) {
       const std::string name = lower(trimmed(line["recipientName"].asString()));
       if (!name.empty() && line["recipientId"].isNull())
-        wanted.push_back(name);
+        wanted.append(name);
     }
     if (!wanted.empty()) {
+      // Passed as jsonb, like every other id list in this service.
       const auto rows = co_await db->execSqlCoro(
           "SELECT lower(btrim(recipient)) AS name, id::text AS id, recipient FROM "
           "gl_petty_cash_recipients WHERE tenant_id=$1 AND accounting_unit_id=$2 "
-          "AND is_deleted=false AND lower(btrim(recipient)) = ANY($3::text[])",
-          who.tenantId, unit, wanted);
+          "AND is_deleted=false AND lower(btrim(recipient)) IN "
+          "(SELECT jsonb_array_elements_text($3::jsonb))",
+          who.tenantId, unit, dumpJson(wanted));
       for (const auto &row : rows)
         directory[row["name"].as<std::string>()] = {row["id"].as<std::string>(),
                                                    row["recipient"].as<std::string>()};
@@ -916,20 +926,18 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
     }
     r.result["costCenters"] = Json::arrayValue;
     for (const auto &row : co_await db->execSqlCoro(
-             "SELECT id,name,parent_id,allowed_user_ids FROM core_cost_centers "
+             "SELECT id,name,COALESCE(parent_id::text,'') AS parent_id,"
+             "COALESCE(allowed_user_ids,'[]'::jsonb)::text AS allowed_user_ids "
+             "FROM core_cost_centers "
              "WHERE tenant_id=$1 AND is_deleted=false ORDER BY lower(name),id",
              who.tenantId)) {
       Json::Value v;
       v["id"] = row["id"].as<std::string>();
       v["name"] = row["name"].as<std::string>();
-      const std::string parent = row["parent_id"].is_null()
-                                     ? std::string()
-                                     : row["parent_id"].as<std::string>();
+      const std::string parent = row["parent_id"].as<std::string>();
       v["parentId"] = parent.empty() ? Json::Value() : Json::Value(parent);
       v["allowedUserIds"] = Json::arrayValue;
-      const std::string raw = row["allowed_user_ids"].is_null()
-                                  ? std::string()
-                                  : row["allowed_user_ids"].as<std::string>();
+      const std::string raw = row["allowed_user_ids"].as<std::string>();
       if (!raw.empty()) {
         Json::Value parsed;
         Json::Reader reader;
@@ -967,11 +975,13 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
       r.result["periods"].append(v);
     }
     const auto defaults = co_await db->execSqlCoro(
-        "SELECT petty_cash_gl_account_id FROM gl_default_accounts WHERE tenant_id=$1 "
+        "SELECT COALESCE(petty_cash_gl_account_id::text,'') AS petty_cash_gl_account_id "
+        "FROM gl_default_accounts WHERE tenant_id=$1 "
         "AND accounting_unit_id=$2 AND is_deleted=false",
         who.tenantId, unit);
     r.result["defaultPettyCashAccountId"] =
-        (defaults.empty() || defaults[0]["petty_cash_gl_account_id"].is_null())
+        (defaults.empty() ||
+         defaults[0]["petty_cash_gl_account_id"].as<std::string>().empty())
             ? Json::Value()
             : Json::Value(defaults[0]["petty_cash_gl_account_id"].as<std::string>());
     r.success = true;
