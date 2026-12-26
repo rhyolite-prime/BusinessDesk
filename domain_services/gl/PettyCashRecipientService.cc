@@ -49,14 +49,16 @@ std::string phoneDigits(const std::string &s) {
   return out;
 }
 
+// drogon::orm::Field only exposes as<T>() — it has no null predicate — so every
+// nullable column is COALESCEd in projections() and this read is total.
 std::string column(const drogon::orm::Row &row, const std::string &name) {
-  return row[name].is_null() ? std::string() : row[name].as<std::string>();
+  return row[name].as<std::string>();
 }
 
 const char *projections() {
   return "id,accounting_unit_id,recipient,COALESCE(phone_number,'') AS phone_number,"
          "COALESCE(email,'') AS email,version,created_at::text AS created_at,"
-         "last_modified_at::text AS last_modified_at";
+         "COALESCE(last_modified_at::text,'') AS last_modified_at";
 }
 
 Json::Value record(const drogon::orm::Row &row) {
@@ -140,7 +142,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
     }
     // Recipients never move between businesses; the stored scope wins.
     unitId = column(rows[0], "accounting_unit_id");
-    currentVersion = rows[0]["version"].as<int>();
+    const int currentVersion = rows[0]["version"].as<int>();
     if (body["version"].asInt() != currentVersion)
       co_return fail("conflict",
                      "This recipient changed. Reload the directory and try again.");
@@ -164,8 +166,8 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
       who.tenantId, unitId,
       id.empty() ? std::string("00000000-0000-0000-0000-000000000000") : id, email,
       digits);
-  if (!clash.empty() && (clash[0]["email"].asBool() || clash[0]["phone"].asBool()))
-    co_return fail("conflict", clash[0]["email"].asBool()
+  if (!clash.empty() && (clash[0]["email"].as<bool>() || clash[0]["phone"].as<bool>()))
+    co_return fail("conflict", clash[0]["email"].as<bool>()
                                    ? "Another recipient already uses this email address."
                                    : "Another recipient already uses this phone number.");
 
