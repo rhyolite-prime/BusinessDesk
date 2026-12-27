@@ -259,13 +259,16 @@ checkReferences(DbClientPtr db, const utils::AuditIdentity &who,
     bool permitted = true;
     const std::string raw = row["allowed_user_ids"].as<std::string>();
     if (!raw.empty()) {
-      // A populated allow-list must name this user; malformed data denies.
+      // An empty allow-list permits all tenant users; a populated allow-list
+      // must name this user; malformed data denies.
       Json::Value parsed;
       Json::Reader reader;
-      permitted = false;
-      if (reader.parse(raw, parsed) && parsed.isArray() && !parsed.empty()) {
+      if (!reader.parse(raw, parsed) || !parsed.isArray()) {
+        permitted = false;
+      } else if (!parsed.empty()) {
+        permitted = false;
         for (const auto &u : parsed)
-          if (u.isString() && u.asString() == who.userId)
+          if (u.isString() && lower(u.asString()) == lower(who.userId))
             permitted = true;
       }
     }

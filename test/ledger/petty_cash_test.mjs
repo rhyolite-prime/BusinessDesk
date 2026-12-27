@@ -61,7 +61,7 @@ for (const filePath of ['frontend/app/pages/ledger/petty-cash/new.vue', 'fronten
   assert.ok(!/<select\b[^>]*v-model="line\.organizationUnitId"/.test(content), `${filePath} must not use native select for Organizational unit`)
   assert.ok(/<AccountControlPicker\b[^>]*v-model="line\.expenseAccountId"/.test(content), `${filePath} must use AccountControlPicker for Expense G/L`)
   assert.ok(/<AccountControlPicker\b[^>]*v-model="line\.organizationUnitId"/.test(content), `${filePath} must use AccountControlPicker for Organizational unit`)
-  assert.ok((content.match(/<AccountControlPicker\b/g) || []).length === 3, `${filePath} must render 3 AccountControlPicker instances`)
+  assert.ok((content.match(/<AccountControlPicker\b/g) || []).length === 4, `${filePath} must render 4 AccountControlPicker instances`)
 
   // Requirement 6: Batch number is picked from system numbers (petty-cash-batch-id)
   assert.ok(content.includes('nextBatchNumberFromServer'), `${filePath} must load batch number preview from server`)
@@ -79,13 +79,14 @@ for (const filePath of ['frontend/app/pages/ledger/petty-cash/new.vue', 'fronten
   assert.ok(content.includes('currency.id'), `${filePath} must key currency options by id`)
   assert.ok(content.includes('Unavailable'), `${filePath} must show unavailable fallback for missing currency`)
 
-  // Requirement 9: Recipient field is a dropdown populated from petty cash recipient setup
+  // Requirement 9: Recipient field is a searchable AccountControlPicker populated from petty cash recipient setup
   assert.ok(content.includes('usePettyCashRecipients'), `${filePath} must use usePettyCashRecipients`)
   assert.ok(!content.includes('petty-cash-recipient-options'), `${filePath} must not use text datalist for recipients`)
   assert.ok(!content.includes('setup.pettyCashRecipients'), `${filePath} must not use hardcoded setup.pettyCashRecipients`)
-  assert.ok(/<select[\s\S]{0,400}Recipient for expense/.test(content), `${filePath} must render a select dropdown for recipients`)
+  assert.ok(/<AccountControlPicker[\s\S]{0,200}kind="recipients"[\s\S]{0,200}Recipient for expense/.test(content), `${filePath} must render a searchable AccountControlPicker for recipients`)
+  assert.ok(!/<select\b[\s\S]{0,400}Recipient for expense/.test(content), `${filePath} must not use native select for recipients`)
 
-  checks += 33
+  checks += 34
 }
 
 // Test 4: Check dedicated pages and register component
