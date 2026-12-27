@@ -462,9 +462,6 @@ async function generate({ ratesConfirmed = false } = {}) {
       })
       return
     }
-    // Trial Balance and Balance Sheet reports from the posted totals per account.
-    const snapshot = data.snapshot
-    retainSnapshotCenters(snapshot)
     const accountLabel = accountChoices.value.find((a) => a.id === params.accountId)?.label || ''
     const costCenterName =
       params.costCenterId === 'unassigned'
@@ -499,6 +496,9 @@ async function generate({ ratesConfirmed = false } = {}) {
       reportWarnings.value = result.warnings
       return
     }
+    // Trial Balance and Balance Sheet reports from the posted totals per account.
+    const snapshot = data.snapshot
+    retainSnapshotCenters(snapshot)
     if (data.kind === 'standard-trial-balance' && params.tbRevalue) {
       // Revalue flow: first ask for the new rates, then render the report
       // the server restated at them.
