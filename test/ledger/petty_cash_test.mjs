@@ -83,6 +83,10 @@ for (const filePath of ['frontend/app/pages/ledger/petty-cash/new.vue', 'fronten
 }
 
 // Test 4: Check dedicated pages and register component
+const indexContent = fs.readFileSync('frontend/app/pages/ledger/petty-cash/index.vue', 'utf8')
+assert.ok(/@click="saveDraft"[\s\S]{0,120}Save Petty Cash/.test(indexContent), 'index.vue Save Petty Cash button must call saveDraft')
+assert.ok(!/@click="requestPost"[\s\S]{0,120}Save Petty Cash/.test(indexContent), 'index.vue Save Petty Cash button must not call requestPost without a confirmation modal')
+
 const registerContent = fs.readFileSync('frontend/app/pages/ledger/petty-cash/register.vue', 'utf8')
 assert.ok(registerContent.includes('PettyCashRegister'), 'register.vue must render PettyCashRegister')
 
@@ -93,6 +97,6 @@ const compContent = fs.readFileSync('frontend/app/features/ledger/components/Pet
 assert.ok(compContent.includes('Batches in view'), 'PettyCashRegister must have summary cards')
 assert.ok(compContent.includes('exportCsv'), 'PettyCashRegister must support CSV export')
 assert.ok(compContent.includes('Proposed journal entry'), 'PettyCashRegister must show proposed journal entry in detail modal')
-checks += 5
+checks += 7
 
 console.log(`${checks} petty cash checks passed successfully!`)

@@ -183,6 +183,7 @@ const organizationalUnitChoices = computed(() =>
 const journalMode = ref<LedgerPettyCashJournalMode>('non-consolidated')
 const activeBatchId = ref('')
 const recordStatus = ref<LedgerPettyCashStatus>('draft')
+const saving = ref(false)
 const successMessage = ref('')
 const formErrors = ref<string[]>([])
 const showPostConfirmation = ref(false)
@@ -585,10 +586,15 @@ function validateBatch() {
 }
 
 async function saveCurrentBatch(showFeedback = true) {
+  if (saving.value) return null
   const errors = validateBatch()
   formErrors.value = errors
-  if (errors.length) return null
+  if (errors.length) {
+    if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' })
+    return null
+  }
 
+  saving.value = true
   let saved: LedgerPettyCashBatch | null = null
   try {
     saved = await pettyCash.saveBatch({
@@ -609,15 +615,22 @@ async function saveCurrentBatch(showFeedback = true) {
         error?.statusMessage ||
         'The petty cash batch could not be saved.',
     ]
+    if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' })
     return null
+  } finally {
+    saving.value = false
   }
   if (!saved) {
     formErrors.value = ['Posted petty cash batches are locked. Start a new batch to make another entry.']
+    if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' })
     return null
   }
 
   openBatch(saved)
-  if (showFeedback) successMessage.value = `${saved.batchNumber} saved as a draft.`
+  if (showFeedback) {
+    successMessage.value = `${saved.batchNumber} saved as a draft.`
+    if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
   return saved
 }
 
@@ -1229,10 +1242,10 @@ else startNewBatch()
         v-if="!isReadOnly"
         type="button"
         class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-brand-700 px-5 text-xs font-semibold text-white shadow-sm shadow-brand-900/15 transition hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"
-        :disabled="!accounts.length"
-        @click="requestPost"
+        :disabled="!accounts.length || saving"
+        @click="saveDraft"
       >
-        <Save :size="14" /> Save Petty Cash
+        <Save :size="14" /> {{ saving ? 'Saving…' : 'Save Petty Cash' }}
       </button>
       <span
         v-else

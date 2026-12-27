@@ -379,7 +379,7 @@ export function useLedgerPettyCash() {
       return batch
     } catch (error: any) {
       loadError.value =
-        error?.statusMessage || error?.data?.message || 'The petty cash batch could not be saved.'
+        error?.data?.statusMessage || error?.statusMessage || error?.data?.message || 'The petty cash batch could not be saved.'
       throw error
     } finally {
       busyId.value = ''
