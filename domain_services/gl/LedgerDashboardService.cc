@@ -259,13 +259,13 @@ SELECT
 )SQL");
       if (schema.empty()) co_return fail("database_error", "Ledger schema is unavailable.");
       const std::string budgetDetailsLive =
-          schema[0]["budget_details_live"].asBool() ? "AND d.is_deleted=false" : "";
+          schema[0]["budget_details_live"].as<bool>() ? "AND d.is_deleted=false" : "";
       const std::string voucherLinesLive =
-          schema[0]["voucher_lines_live"].asBool() ? "AND vl.is_deleted=false" : "";
+          schema[0]["voucher_lines_live"].as<bool>() ? "AND vl.is_deleted=false" : "";
       const std::string modules = dashboardModulesSql(
           budgetDetailsLive, voucherLinesLive,
-          schema[0]["reconciliation_history_present"].asBool(),
-          schema[0]["reconciliation_history_unit"].asBool());
+          schema[0]["reconciliation_history_present"].as<bool>(),
+          schema[0]["reconciliation_history_unit"].as<bool>());
       // Nesting the two existing projections keeps all dashboard sections in
       // one statement/MVCC snapshot while leaving the legacy response intact.
       const std::string combined =
