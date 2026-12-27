@@ -20,6 +20,13 @@ export interface LedgerPettyCashLine {
   exchangeRate?: string
 }
 
+export interface PettyCashCurrencyOption {
+  id: string
+  code: string
+  name: string
+  isActive: boolean
+}
+
 export interface LedgerPettyCashBatch {
   id: string
   batchDate: string
@@ -225,6 +232,30 @@ export function useLedgerPettyCash() {
     else batches.value = [batch, ...batches.value]
   }
 
+  /**
+   * Use the exact tenant-readable currency catalog displayed under Shared Config
+   * (matching the journal entry form in useJournals.ts).
+   */
+  async function loadCurrencies(): Promise<PettyCashCurrencyOption[]> {
+    const rows: PettyCashCurrencyOption[] = []
+    for (let pageNo = 1; ; pageNo++) {
+      if (pageNo > 50) throw new Error('Too many currencies')
+      const result = await request<{ data: PettyCashCurrencyOption[]; totalPages: number }>(
+        '/api/shared/currencies',
+        { query: { pageNo, pageSize: 200 } },
+      )
+      const pageRows = Array.isArray(result?.data) ? result.data : []
+      rows.push(...pageRows)
+      if (!pageRows.length || pageNo >= Number(result?.totalPages || 0)) break
+    }
+    return rows
+      .filter((currency) => currency.isActive)
+      .map((currency) => ({
+        ...currency,
+        code: text(currency.code).toUpperCase(),
+      }))
+  }
+
   async function loadBatches(query: PettyCashBatchQuery = {}) {
     const unit = requireUnit()
     loading.value = true
@@ -276,32 +307,19 @@ export function useLedgerPettyCash() {
   }
 
   /**
-   * Draft number preview for the form. The batch number is assigned by the
-   * service on save, so a stale preview never blocks or duplicates a batch.
+   * Preview the next batch number from the `petty-cash-batch-id` system number
+   * without consuming it. The server assigns the final number on save.
    */
-  function nextBatchNumber(batchDate: string) {
-    const year = batchDate.slice(0, 4) || String(new Date().getFullYear())
-    const pattern = new RegExp(`^PC-${year}-(\\d+)$`)
-    const highest = batches.value.reduce((current, batch) => {
-      const match = batch.batchNumber.match(pattern)
-      return match ? Math.max(current, Number(match[1])) : current
-    }, 0)
-    return `PC-${year}-${String(highest + 1).padStart(4, '0')}`
-  }
-
-  async function nextBatchNumberFromServer(batchDate: string) {
+  async function nextBatchNumberFromServer() {
     const unit = requireUnit()
-    try {
-      const result = await request<{ batchNumber?: string }>(
-        '/api/ledger/petty-cash/next-number',
-        { query: { accountingUnitId: unit, ...(batchDate ? { batchDate } : {}) } },
-      )
-      const preview = text(result?.batchNumber)
-      if (preview) return preview
-    } catch {
-      // The local preview below is still a good suggestion.
-    }
-    return nextBatchNumber(batchDate)
+    const result = await request<{ batchNumber?: string; reserved?: boolean }>(
+      '/api/ledger/petty-cash/next-number',
+      { query: { accountingUnitId: unit } },
+    )
+    const preview = text(result?.batchNumber).trim()
+    if (!preview)
+      throw new Error('Configure the General Ledger system number petty-cash-batch-id before creating petty cash batches.')
+    return preview
   }
 
   function payload(input: SaveLedgerPettyCashInput, unit: string) {
@@ -361,7 +379,7 @@ export function useLedgerPettyCash() {
       return batch
     } catch (error: any) {
       loadError.value =
-        error?.statusMessage || error?.data?.message || 'The petty cash batch could not be saved.'
+        error?.data?.statusMessage || error?.statusMessage || error?.data?.message || 'The petty cash batch could not be saved.'
       throw error
     } finally {
       busyId.value = ''
@@ -448,9 +466,9 @@ export function useLedgerPettyCash() {
     journalVersion,
     accountingUnitId,
     emptyLine: emptyPettyCashLine,
+    loadCurrencies,
     loadBatches,
     fetchBatch,
-    nextBatchNumber,
     nextBatchNumberFromServer,
     saveBatch,
     postBatch,

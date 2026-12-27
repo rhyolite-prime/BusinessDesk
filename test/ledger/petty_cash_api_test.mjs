@@ -29,6 +29,16 @@ want(up, 'journal_batch_id IS NOT NULL', 'a posted batch must keep its journal l
 want(down, 'DROP', '056 must have a rollback')
 reject(up, 'INSERT INTO gl_petty_cash', 'the migration must not seed petty cash rows')
 
+const sysNumUp = read('database/migrations/057_petty_cash_system_number.sql')
+const sysNumDown = read('database/migrations/057_petty_cash_system_number.down.sql')
+want(sysNumUp, "'petty-cash-batch-id'", '057 must seed the petty-cash-batch-id system number')
+want(sysNumUp, "'Petty Cash Batch'", '057 must name the system number entry')
+want(sysNumUp, 'core_unit_system_counters', '057 must seed per-business counters')
+want(sysNumUp, 'tenant_id IS NULL', '057 must create the host template')
+want(sysNumUp, 'FROM tenants t', '057 must propagate the template to live tenants')
+want(sysNumDown, 'DELETE FROM core_unit_system_counters', '057 rollback must remove unit counters first')
+want(sysNumDown, "'petty-cash-batch-id'", '057 rollback must remove petty-cash-batch-id')
+
 // --- recipient service ------------------------------------------------------
 const recipients = read('domain_services/gl/PettyCashRecipientService.cc')
 want(recipients, 'gl_petty_cash_recipients', 'the recipient service uses the 001 table')
@@ -56,6 +66,11 @@ want(service, "status='posted'", 'posting must mark the batch posted')
 want(service, 'journal_batch_id=$4::uuid', 'the batch must store its journal link')
 want(service, 'LOCK TABLE gl_petty_cash_transactions', 'batch numbering must be serialised')
 want(service, "petty-cash-batch-id", 'numbering must honour the system number definition')
+want(service, 'SystemNumberService::peekUnitNumber', 'next-number must preview without consuming the counter')
+want(service, 'previewCounter(', 'create must validate previewed batch numbers against the system number config')
+reject(service, '^PC-" + year', 'service must not fall back to hardcoded PC-YYYY numbering')
+want(service, 'else if (!parsed.empty())', 'empty allowed_user_ids array must permit all tenant users')
+reject(service, 'Json::Reader reader;\n      permitted = false;', 'must not deny empty allowed_user_ids before checking parsed.empty()')
 want(service, "transaction_type='petty_cash'", 'an approval policy must block direct posting')
 want(service, "allow_manual_posting", 'only manually postable accounts may be used')
 want(service, 'is_control_account', 'control accounts must be refused')
@@ -92,6 +107,11 @@ want(proxy, 'checkAuthOrigin', 'writes must check the origin')
 want(proxy, "'Cache-Control', 'no-store'", 'petty cash responses must not be cached')
 want(proxy, '/api/v1/ledger/petty-cash-recipients', 'the recipient proxy must target the service route')
 want(proxy, '/api/v1/ledger/petty-cash', 'the batch proxy must target the service route')
+want(
+  proxy,
+  "mode === 'list' || mode === 'detail' || mode === 'options' || mode === 'next-number'",
+  'detail GET must read accountingUnitId from the query string',
+)
 for (const route of [
   'frontend/server/api/ledger/petty-cash/index.get.ts',
   'frontend/server/api/ledger/petty-cash/index.post.ts',

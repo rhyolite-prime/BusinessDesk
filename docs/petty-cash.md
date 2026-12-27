@@ -3,9 +3,13 @@
 ## Deployment
 
 Apply `056_petty_cash_posting.sql` after the existing ledger migrations (through
-055) before deploying this code. The three `gl_petty_cash*` tables created by
-migration 001 already exist but hold no rows and no application code, so no data
-is rewritten: migration 056 only tightens them for real use.
+055), followed by `057_petty_cash_system_number.sql`, before deploying this
+code. Migration 057 inserts the `petty-cash-batch-id` host template under
+General Ledger (`module_id = 1`), propagates it to existing live tenants, and
+seeds per-business counters in `core_unit_system_counters`. The three
+`gl_petty_cash*` tables created by migration 001 already exist but hold no rows
+and no application code, so no data is rewritten: migration 056 only tightens
+them for real use.
 
 Migration 056 adds:
 
@@ -124,13 +128,16 @@ The response is the posted batch plus a compact `journal` summary
 is what the register links to. Because the whole flow is one transaction, a
 failure at any step leaves the batch a draft with no journal written.
 
-Batch numbers are assigned by the service when the client leaves
-`batchNumber` empty: a `core_system_numbers` definition keyed
-`petty-cash-batch-id` (per-unit counters in `core_unit_system_counters`) is
-preferred, otherwise the `PC-YYYY-0001` sequence continues from the highest
-stored number. Used numbers — including archived batches — are always skipped,
-and generation is serialised with a `SHARE ROW EXCLUSIVE` lock on the batch
-table, so two concurrent drafts cannot collide.
+Batch numbers are drawn from the `core_system_numbers` definition keyed
+`petty-cash-batch-id` (`module_id = 1`, prefix `PC-`, padding `4`, pattern
+`{PREFIX}{NO}{SUFFIX}`), with per-business counters in
+`core_unit_system_counters`. `GET /api/v1/ledger/petty-cash/next-number`
+previews the next number read-only via `SystemNumberService::peekUnitNumber`
+without consuming it. On create, the service validates any client-supplied
+preview against the system number format (or takes the next counter value when
+omitted), skips used numbers (including archived batches) under a
+`SHARE ROW EXCLUSIVE` lock on the batch table, and advances the counter.
+Updating an existing draft preserves its issued batch number.
 
 Error codes `validation_error`, `unauthorized`, `forbidden`, `not_found`,
 `conflict`, `approval_required` and `database_error` map to
