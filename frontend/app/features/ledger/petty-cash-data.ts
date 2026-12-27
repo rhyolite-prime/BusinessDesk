@@ -20,6 +20,13 @@ export interface LedgerPettyCashLine {
   exchangeRate?: string
 }
 
+export interface PettyCashCurrencyOption {
+  id: string
+  code: string
+  name: string
+  isActive: boolean
+}
+
 export interface LedgerPettyCashBatch {
   id: string
   batchDate: string
@@ -223,6 +230,30 @@ export function useLedgerPettyCash() {
     const index = batches.value.findIndex((row) => row.id === batch.id)
     if (index >= 0) batches.value[index] = batch
     else batches.value = [batch, ...batches.value]
+  }
+
+  /**
+   * Use the exact tenant-readable currency catalog displayed under Shared Config
+   * (matching the journal entry form in useJournals.ts).
+   */
+  async function loadCurrencies(): Promise<PettyCashCurrencyOption[]> {
+    const rows: PettyCashCurrencyOption[] = []
+    for (let pageNo = 1; ; pageNo++) {
+      if (pageNo > 50) throw new Error('Too many currencies')
+      const result = await request<{ data: PettyCashCurrencyOption[]; totalPages: number }>(
+        '/api/shared/currencies',
+        { query: { pageNo, pageSize: 200 } },
+      )
+      const pageRows = Array.isArray(result?.data) ? result.data : []
+      rows.push(...pageRows)
+      if (!pageRows.length || pageNo >= Number(result?.totalPages || 0)) break
+    }
+    return rows
+      .filter((currency) => currency.isActive)
+      .map((currency) => ({
+        ...currency,
+        code: text(currency.code).toUpperCase(),
+      }))
   }
 
   async function loadBatches(query: PettyCashBatchQuery = {}) {
@@ -435,6 +466,7 @@ export function useLedgerPettyCash() {
     journalVersion,
     accountingUnitId,
     emptyLine: emptyPettyCashLine,
+    loadCurrencies,
     loadBatches,
     fetchBatch,
     nextBatchNumberFromServer,
