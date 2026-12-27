@@ -276,32 +276,19 @@ export function useLedgerPettyCash() {
   }
 
   /**
-   * Draft number preview for the form. The batch number is assigned by the
-   * service on save, so a stale preview never blocks or duplicates a batch.
+   * Preview the next batch number from the `petty-cash-batch-id` system number
+   * without consuming it. The server assigns the final number on save.
    */
-  function nextBatchNumber(batchDate: string) {
-    const year = batchDate.slice(0, 4) || String(new Date().getFullYear())
-    const pattern = new RegExp(`^PC-${year}-(\\d+)$`)
-    const highest = batches.value.reduce((current, batch) => {
-      const match = batch.batchNumber.match(pattern)
-      return match ? Math.max(current, Number(match[1])) : current
-    }, 0)
-    return `PC-${year}-${String(highest + 1).padStart(4, '0')}`
-  }
-
-  async function nextBatchNumberFromServer(batchDate: string) {
+  async function nextBatchNumberFromServer() {
     const unit = requireUnit()
-    try {
-      const result = await request<{ batchNumber?: string }>(
-        '/api/ledger/petty-cash/next-number',
-        { query: { accountingUnitId: unit, ...(batchDate ? { batchDate } : {}) } },
-      )
-      const preview = text(result?.batchNumber)
-      if (preview) return preview
-    } catch {
-      // The local preview below is still a good suggestion.
-    }
-    return nextBatchNumber(batchDate)
+    const result = await request<{ batchNumber?: string; reserved?: boolean }>(
+      '/api/ledger/petty-cash/next-number',
+      { query: { accountingUnitId: unit } },
+    )
+    const preview = text(result?.batchNumber).trim()
+    if (!preview)
+      throw new Error('Configure the General Ledger system number petty-cash-batch-id before creating petty cash batches.')
+    return preview
   }
 
   function payload(input: SaveLedgerPettyCashInput, unit: string) {
@@ -450,7 +437,6 @@ export function useLedgerPettyCash() {
     emptyLine: emptyPettyCashLine,
     loadBatches,
     fetchBatch,
-    nextBatchNumber,
     nextBatchNumberFromServer,
     saveBatch,
     postBatch,

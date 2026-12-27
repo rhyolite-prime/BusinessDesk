@@ -96,8 +96,8 @@ assert.match(provisioning, /'created'/)
 assert.match(provisioning, /'open'/)
 assert.match(provisioning, /Provisioned with business setup/)
 
-// System numbers are report-only: the three live keys decide ready/missing.
-for (const key of ['journal-batch-id', 'gl-voucher-batch-id', 'gl-receipt-voucher-id']) {
+// System numbers are report-only: the four live keys decide ready/missing.
+for (const key of ['journal-batch-id', 'gl-voucher-batch-id', 'gl-receipt-voucher-id', 'petty-cash-batch-id']) {
   assert.ok(provisioning.includes(key), `system number key ${key}`)
 }
 assert.ok(provisioning.includes('"ready"') && provisioning.includes('"missing"'))

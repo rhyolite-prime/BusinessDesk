@@ -61,7 +61,13 @@ for (const filePath of ['frontend/app/pages/ledger/petty-cash/new.vue', 'fronten
   assert.ok(/<AccountControlPicker\b[^>]*v-model="line\.organizationUnitId"/.test(content), `${filePath} must use AccountControlPicker for Organizational unit`)
   assert.ok((content.match(/<AccountControlPicker\b/g) || []).length === 3, `${filePath} must render 3 AccountControlPicker instances`)
 
-  checks += 19
+  // Requirement 6: Batch number is picked from system numbers (petty-cash-batch-id)
+  assert.ok(content.includes('nextBatchNumberFromServer'), `${filePath} must load batch number preview from server`)
+  assert.ok(content.includes('petty-cash-batch-id'), `${filePath} must reference petty-cash-batch-id system number`)
+  assert.ok(!content.includes('pettyCash.nextBatchNumber('), `${filePath} must not use local hardcoded nextBatchNumber`)
+  assert.ok(/readonly[\s\S]{0,120}aria-label="Batch number"/.test(content), `${filePath} batch number field must be readonly`)
+
+  checks += 23
 }
 
 // Test 4: Check dedicated pages and register component

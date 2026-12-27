@@ -138,8 +138,41 @@ const loadCostCenters = async () => {
     }
   } catch {}
 }
-onMounted(async () => { await ensureBusiness(); await loadCostCenters() })
-watch(businessId, () => { void loadCostCenters() })
+const batchNumberLoading = ref(false)
+const batchNumberError = ref('')
+let numberRequest = 0
+
+async function loadNextBatchNumber() {
+  if (activeBatchId.value || !pettyCash.accountingUnitId.value) return
+  const current = ++numberRequest
+  batchNumberLoading.value = true
+  batchNumberError.value = ''
+  try {
+    const preview = await pettyCash.nextBatchNumberFromServer()
+    if (current !== numberRequest || activeBatchId.value) return
+    form.batchNumber = preview
+  } catch (error: any) {
+    if (current !== numberRequest || activeBatchId.value) return
+    form.batchNumber = ''
+    batchNumberError.value =
+      error?.data?.statusMessage ||
+      error?.statusMessage ||
+      error?.message ||
+      'Configure the General Ledger system number petty-cash-batch-id before creating petty cash batches.'
+  } finally {
+    if (current === numberRequest) batchNumberLoading.value = false
+  }
+}
+
+onMounted(async () => {
+  await ensureBusiness()
+  await loadCostCenters()
+  if (!activeBatchId.value) await loadNextBatchNumber()
+})
+watch(businessId, () => {
+  void loadCostCenters()
+  if (!activeBatchId.value) void loadNextBatchNumber()
+})
 const allowedOrganizationalUnits = computed(() =>
   organizationalUnits.value.filter((unit) => isCostCenterAllowed(unit, currentUserId.value))
 )
@@ -424,6 +457,9 @@ function statusClass(status: LedgerPettyCashStatus) {
 }
 
 function openBatch(batch: LedgerPettyCashBatch) {
+  numberRequest += 1
+  batchNumberLoading.value = false
+  batchNumberError.value = ''
   activeBatchId.value = batch.id
   Object.assign(form, {
     batchDate: batch.batchDate,
@@ -449,7 +485,7 @@ function startNewBatch() {
   activeBatchId.value = ''
   Object.assign(form, {
     batchDate,
-    batchNumber: pettyCash.nextBatchNumber(batchDate),
+    batchNumber: '',
     sourceDocumentNumber: '',
     pettyCashAccountId: cashAccountId,
     currencyCode,
@@ -461,6 +497,8 @@ function startNewBatch() {
   formErrors.value = []
   successMessage.value = ''
   showPostConfirmation.value = false
+  batchNumberError.value = ''
+  if (pettyCash.accountingUnitId.value) void loadNextBatchNumber()
 }
 
 function addLine() {
@@ -487,16 +525,17 @@ function onCurrencyChange() {
 function validateBatch() {
   const errors: string[] = []
   if (!isRealIsoDate(form.batchDate)) errors.push('Enter a valid batch date.')
-  if (!form.batchNumber.trim() || form.batchNumber.trim().length > 40)
-    errors.push('Batch number is required and must be 40 characters or fewer.')
+  if (form.batchNumber.trim().length > 40)
+    errors.push('Batch number must be 40 characters or fewer.')
   else if (
+    form.batchNumber.trim() &&
     batches.value.some(
       (batch) =>
         batch.id !== activeBatchId.value &&
         batch.batchNumber.toLowerCase() === form.batchNumber.trim().toLowerCase(),
     )
   )
-    errors.push('Batch number is already in use; choose a unique number.')
+    errors.push('Batch number is already in use; reload to get the next system number.')
 
   if (form.sourceDocumentNumber.trim().length > 80)
     errors.push('Source document number must be 80 characters or fewer.')
@@ -549,17 +588,28 @@ async function saveCurrentBatch(showFeedback = true) {
   formErrors.value = errors
   if (errors.length) return null
 
-  const saved = await pettyCash.saveBatch({
-    id: activeBatchId.value || undefined,
-    batchDate: form.batchDate,
-    batchNumber: form.batchNumber.trim(),
-    sourceDocumentNumber: form.sourceDocumentNumber.trim(),
-    pettyCashAccountId: form.pettyCashAccountId,
-    currencyCode: form.currencyCode,
-    exchangeRate: voucherRateDisplay(form.exchangeRate) || form.exchangeRate,
-    journalMode: journalMode.value,
-    lines: lines.value.map((line) => ({ ...line, amount: normalizeInputAmount(line.amount) })),
-  })
+  let saved: LedgerPettyCashBatch | null = null
+  try {
+    saved = await pettyCash.saveBatch({
+      id: activeBatchId.value || undefined,
+      batchDate: form.batchDate,
+      batchNumber: activeBatchId.value ? undefined : (form.batchNumber.trim() || undefined),
+      sourceDocumentNumber: form.sourceDocumentNumber.trim(),
+      pettyCashAccountId: form.pettyCashAccountId,
+      currencyCode: form.currencyCode,
+      exchangeRate: voucherRateDisplay(form.exchangeRate) || form.exchangeRate,
+      journalMode: journalMode.value,
+      lines: lines.value.map((line) => ({ ...line, amount: normalizeInputAmount(line.amount) })),
+    })
+  } catch (error: any) {
+    formErrors.value = [
+      pettyCash.error.value ||
+        error?.data?.statusMessage ||
+        error?.statusMessage ||
+        'The petty cash batch could not be saved.',
+    ]
+    return null
+  }
   if (!saved) {
     formErrors.value = ['Posted petty cash batches are locked. Start a new batch to make another entry.']
     return null
@@ -718,16 +768,25 @@ else startNewBatch()
           </label>
           <label class="block">
             <span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Batch number <span class="text-rose-500">*</span>
+              Batch number
             </span>
             <input
-              v-model="form.batchNumber"
+              :value="form.batchNumber"
               type="text"
-              maxlength="40"
-              :disabled="isReadOnly"
-              class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-brand-900/30 dark:disabled:bg-slate-900/60"
-              placeholder="PC-2026-0001"
+              readonly
+              aria-label="Batch number"
+              class="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 font-mono text-xs text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              :placeholder="batchNumberLoading ? 'Loading system number…' : 'Assigned from system numbers'"
             />
+            <span v-if="batchNumberError" class="mt-1 block text-[10px] text-rose-600 dark:text-rose-400">
+              {{ batchNumberError }}
+              <NuxtLink to="/ledger/shared-config/system-numbers" class="font-semibold underline">
+                Open system numbers
+              </NuxtLink>
+            </span>
+            <span v-else-if="!activeBatchId" class="mt-1 block text-[10px] text-slate-400">
+              From system numbers (petty-cash-batch-id)
+            </span>
           </label>
           <label class="block">
             <span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">

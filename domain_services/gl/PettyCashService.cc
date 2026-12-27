@@ -313,11 +313,47 @@ checkReferences(DbClientPtr db, const utils::AuditIdentity &who,
 // ---------------------------------------------------------------------------
 // Batch numbering.
 //
-// A tenant that configured the optional 'petty-cash-batch-id' system number gets
-// its format and per-business counter; everyone else receives the register's
-// historical PC-YYYY-0001 sequence. Issued numbers are never reused, including
-// archived batches, because the table's uniqueness rule covers them too.
+// Every petty cash batch draws its number from the 'petty-cash-batch-id'
+// system number definition under General Ledger (module_id = 1) using each
+// business's counter in core_unit_system_counters. Issued numbers are never
+// reused, including archived batches, because the uniqueness rule covers them.
 // ---------------------------------------------------------------------------
+int64_t previewCounter(const drogon::orm::Row &settings,
+                       const std::string &preview) {
+  batchFormat(settings, 0);
+  const auto pattern = settings["format_pattern"].as<std::string>();
+  const auto at = pattern.find("{NO}");
+  auto left = pattern.substr(0, at), right = pattern.substr(at + 4);
+  auto expand = [&](const std::string &part) {
+    std::string out;
+    for (size_t i = 0; i < part.size();) {
+      if (part.compare(i, 8, "{PREFIX}") == 0) {
+        out += settings["prefix"].as<std::string>();
+        i += 8;
+      } else if (part.compare(i, 8, "{SUFFIX}") == 0) {
+        out += settings["suffix"].as<std::string>();
+        i += 8;
+      } else {
+        out += part[i++];
+      }
+    }
+    return out;
+  };
+  left = expand(left);
+  right = expand(right);
+  if (!preview.starts_with(left) || !preview.ends_with(right) ||
+      preview.size() <= left.size() + right.size())
+    return -1;
+  const auto digits =
+      preview.substr(left.size(), preview.size() - left.size() - right.size());
+  if (digits.size() > 18 || digits.find_first_not_of("0123456789") != std::string::npos)
+    return -1;
+  const auto value = std::stoll(digits);
+  return value > 0 && value <= 2147483647 && batchFormat(settings, value) == preview
+             ? value
+             : -1;
+}
+
 drogon::Task<bool> usedNumber(DbClientPtr db, const std::string &tenant,
                               const std::string &unit, const std::string &number,
                               const std::string &exceptId) {
@@ -339,6 +375,7 @@ drogon::Task<bool> usedNumber(DbClientPtr db, const std::string &tenant,
 
 struct Number {
   std::string value;
+  std::string code;
   std::string error;
 };
 
@@ -346,92 +383,73 @@ drogon::Task<Number> resolveBatchNumber(DbClientPtr db,
                                         const utils::AuditIdentity &who,
                                         const std::string &unit,
                                         const std::string &requested,
-                                        const std::string &batchDate,
                                         const std::string &exceptId) {
   Number out;
+  const auto settings = co_await db->execSqlCoro(
+      "SELECT * FROM core_system_numbers WHERE tenant_id=$1 AND module_id=1 AND "
+      "lower(key)='petty-cash-batch-id' AND is_deleted=false",
+      who.tenantId);
+  if (settings.empty()) {
+    out.code = "validation_error";
+    out.error = "Configure the General Ledger system number petty-cash-batch-id "
+                "before creating petty cash batches.";
+    co_return out;
+  }
+
+  const auto &config = settings[0];
+  const std::string numberId = config["id"].as<std::string>();
+  // Reserve from this business's own counter row (048): seed idempotently,
+  // then hold the row lock for the allocation below.
+  co_await SystemNumberService::seedUnitCounter(db.get(), who.tenantId, unit,
+                                                numberId, who.userId);
+  const auto counters = co_await db->execSqlCoro(
+      "SELECT last_no FROM core_unit_system_counters WHERE tenant_id=$1 AND "
+      "accounting_unit_id=$2 AND system_number_id=$3 FOR UPDATE",
+      who.tenantId, unit, numberId);
+  if (counters.empty()) {
+    out.code = "database_error";
+    out.error = "Petty cash numbering is unavailable for this business.";
+    co_return out;
+  }
+
+  int64_t counter = static_cast<int64_t>(counters[0]["last_no"].as<int>()) + 1;
   if (!requested.empty()) {
-    if (co_await usedNumber(db, who.tenantId, unit, requested, exceptId)) {
-      out.error = "Batch number " + requested +
-                  " is already in use in this business. Choose another number or "
-                  "reload to take the next one.";
+    counter = previewCounter(config, requested);
+    if (counter < 1) {
+      out.code = "validation_error";
+      out.error = "Batch preview no longer matches the numbering settings. Reload "
+                  "the petty cash form.";
       co_return out;
     }
-    out.value = requested;
-    co_return out;
   }
 
   // Serialize number generation against other writers without blocking readers.
   co_await db->execSqlCoro(
       "LOCK TABLE gl_petty_cash_transactions IN SHARE ROW EXCLUSIVE MODE");
 
-  const auto settings = co_await db->execSqlCoro(
-      "SELECT * FROM core_system_numbers WHERE tenant_id=$1 AND module_id=1 AND "
-      "lower(key)='petty-cash-batch-id' AND is_deleted=false",
-      who.tenantId);
-  if (!settings.empty()) {
-    const auto &config = settings[0];
-    const std::string numberId = config["id"].as<std::string>();
-    co_await SystemNumberService::seedUnitCounter(db.get(), who.tenantId, unit,
-                                                 numberId, who.userId);
-    const auto counters = co_await db->execSqlCoro(
-        "SELECT last_no FROM core_unit_system_counters WHERE tenant_id=$1 AND "
-        "accounting_unit_id=$2 AND system_number_id=$3 FOR UPDATE",
-        who.tenantId, unit, numberId);
-    int64_t counter = counters.empty()
-                          ? static_cast<int64_t>(config["last_no"].as<int>()) + 1
-                          : static_cast<int64_t>(counters[0]["last_no"].as<int>()) +
-                                1;
-    while (counter <= 2147483647) {
-      const std::string candidate = batchFormat(config, counter);
-      if (!co_await usedNumber(db, who.tenantId, unit, candidate, exceptId)) {
-        out.value = candidate;
-        break;
-      }
-      ++counter;
-    }
-    if (out.value.empty()) {
-      out.error = "The petty cash system number is exhausted.";
-      co_return out;
-    }
-    co_await db->execSqlCoro(
-        "UPDATE core_unit_system_counters SET last_no=GREATEST(last_no,$4::int), "
-        "updated_at=now(),updated_by=$5::uuid WHERE tenant_id=$1::uuid AND "
-        "accounting_unit_id=$2::uuid AND system_number_id=$3::uuid",
-        who.tenantId, unit, numberId, static_cast<int>(counter), who.userId);
-    co_await db->execSqlCoro(
-        "UPDATE core_system_numbers SET "
-        "last_no=GREATEST(last_no,$2::bigint)::integer,last_modified_at=now(),"
-        "last_modified_by_user_id=$3 WHERE id=$1",
-        numberId, counter, who.userId);
-    co_return out;
-  }
-
-  const std::string year = batchDate.substr(0, 4);
-  const std::string pattern = "^PC-" + year + "-[0-9]{1,9}$";
-  const std::string extract = "SELECT COALESCE(max((substring(batch_number from "
-                              "'^PC-" + year +
-                              "-([0-9]{1,9})$'))::int),0)::int AS last FROM "
-                              "gl_petty_cash_transactions WHERE tenant_id=$1 AND "
-                              "accounting_unit_id=$2 AND batch_number ~ $3";
-  const auto highest =
-      co_await db->execSqlCoro(extract, who.tenantId, unit, pattern);
-  int64_t counter =
-      highest.empty() ? 1 : static_cast<int64_t>(highest[0]["last"].as<int>()) + 1;
-  for (int attempts = 0; attempts < 500 && counter <= 2147483647;
-       ++attempts, ++counter) {
-    std::string digits = std::to_string(counter);
-    if (digits.size() < 4)
-      digits.insert(0, 4 - digits.size(), '0');
-    const std::string candidate = "PC-" + year + "-" + digits;
+  while (counter <= 2147483647) {
+    const std::string candidate = batchFormat(config, counter);
     if (!co_await usedNumber(db, who.tenantId, unit, candidate, exceptId)) {
       out.value = candidate;
       break;
     }
+    ++counter;
   }
   if (out.value.empty()) {
-    out.error = "No petty cash batch number is available for this business.";
+    out.code = "conflict";
+    out.error = "The petty cash system number is exhausted.";
     co_return out;
   }
+  co_await db->execSqlCoro(
+      "UPDATE core_unit_system_counters SET last_no=GREATEST(last_no,$4::int), "
+      "updated_at=now(),updated_by=$5::uuid WHERE tenant_id=$1::uuid AND "
+      "accounting_unit_id=$2::uuid AND system_number_id=$3::uuid",
+      who.tenantId, unit, numberId, static_cast<int>(counter), who.userId);
+  co_await db->execSqlCoro(
+      "UPDATE core_system_numbers SET "
+      "last_no=GREATEST(last_no,$2::bigint)::integer,last_modified_at=now(),"
+      "last_modified_by_user_id=$3 WHERE id=$1",
+      numberId, counter, who.userId);
   co_return out;
 }
 
@@ -998,12 +1016,31 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
   }
 
   if (op == "next-number") {
-    const auto today = co_await db->execSqlCoro("SELECT to_char(current_date,'YYYY-MM-DD') AS d");
-    const std::string todayText = today.empty() ? std::string() : today[0]["d"].as<std::string>();
-    const auto number = co_await resolveBatchNumber(db, who, unit, "", todayText, "");
-    if (!number.error.empty())
-      co_return fail("validation_error", number.error);
-    r.result["batchNumber"] = number.value;
+    const auto settings = co_await db->execSqlCoro(
+        "SELECT * FROM core_system_numbers WHERE tenant_id=$1 AND module_id=1 AND "
+        "lower(key)='petty-cash-batch-id' AND is_deleted=false",
+        who.tenantId);
+    if (settings.empty())
+      co_return fail("validation_error",
+                     "Configure the General Ledger system number petty-cash-batch-id "
+                     "before creating petty cash batches.");
+    const auto &config = settings[0];
+    // Preview this business's next number without consuming it (048).
+    const auto base = co_await SystemNumberService::peekUnitNumber(
+        db.get(), who.tenantId, unit, config["id"].as<std::string>(),
+        static_cast<int64_t>(config["last_no"].as<int>()));
+    int64_t counter = base + 1;
+    std::string candidate;
+    while (counter <= 2147483647) {
+      candidate = batchFormat(config, counter);
+      if (!co_await usedNumber(db, who.tenantId, unit, candidate, ""))
+        break;
+      ++counter;
+      candidate.clear();
+    }
+    if (candidate.empty())
+      co_return fail("conflict", "The petty cash system number is exhausted.");
+    r.result["batchNumber"] = candidate;
     r.result["reserved"] = false;
     r.success = true;
     co_return r;
@@ -1111,20 +1148,17 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
 
     std::string batchId = id;
     if (op == "update") {
-      const std::string number = requested.empty() ? currentNumber : requested;
-      if (co_await usedNumber(db, who.tenantId, unit, number, id))
-        co_return fail("conflict", "Batch number " + number +
-                                       " is already in use in this business.");
-      draft.header["batchNumber"] = number;
+      draft.header["batchNumber"] = currentNumber;
       co_await db->execSqlCoro(
           "DELETE FROM gl_petty_cash_transaction_lines WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND petty_cash_transaction_id=$3::uuid",
           who.tenantId, unit, id);
     } else {
-      const auto number = co_await resolveBatchNumber(
-          db, who, unit, requested, draft.header["batchDate"].asString(), "");
+      const auto number =
+          co_await resolveBatchNumber(db, who, unit, requested, "");
       if (!number.error.empty())
-        co_return fail("conflict", number.error);
+        co_return fail(number.code.empty() ? "conflict" : number.code,
+                       number.error);
       draft.header["batchNumber"] = number.value;
       const auto inserted = co_await db->execSqlCoro(
           "INSERT INTO gl_petty_cash_transactions(tenant_id,accounting_unit_id,"
