@@ -28,6 +28,7 @@ import {
 } from '../../../features/ledger/petty-cash-data'
 import { useLedgerSetup } from '../../../features/ledger/setup-data'
 import { useLedgerApi } from '../../../features/ledger/useLedgerApi'
+import { usePettyCashRecipients } from '../../../features/ledger/usePettyCashRecipients'
 import PettyCashRegister from '../../../features/ledger/components/PettyCashRegister.vue'
 
 definePageMeta({ layout: 'admin-ledger' })
@@ -75,6 +76,8 @@ const request = useRequestFetch()
 const api = useLedgerApi()
 const setup = useLedgerSetup()
 const pettyCash = useLedgerPettyCash()
+const recipientDirectory = usePettyCashRecipients()
+const recipientOptions = computed(() => recipientDirectory.recipients.value)
 
 const { data: accountResponse, error: accountError, refresh: refreshAccounts } = await useAsyncData<AccountsResponse>(
   'ledger-petty-cash-accounts',
@@ -167,12 +170,16 @@ async function loadNextBatchNumber() {
 
 onMounted(async () => {
   await ensureBusiness()
-  await loadCostCenters()
+  await Promise.all([loadCostCenters(), recipientDirectory.load()])
   if (!activeBatchId.value) await loadNextBatchNumber()
 })
 watch(businessId, () => {
   void loadCostCenters()
+  void recipientDirectory.load()
   if (!activeBatchId.value) void loadNextBatchNumber()
+})
+watch(recipientOptions, () => {
+  syncLineRecipientIds()
 })
 const allowedOrganizationalUnits = computed(() =>
   organizationalUnits.value.filter((unit) => isCostCenterAllowed(unit, currentUserId.value))
@@ -397,8 +404,28 @@ function makeLine(date = form.batchDate, expenseAccountId = defaultExpenseAccoun
     description: '',
     amount: '',
     organizationUnitId: '',
+    recipientId: '',
     recipientName: '',
   }
+}
+
+function syncLineRecipientIds() {
+  for (const line of lines.value) {
+    if (line.recipientId || !line.recipientName.trim()) continue
+    const match = recipientOptions.value.find(
+      (item) => item.recipient.trim().toLowerCase() === line.recipientName.trim().toLowerCase(),
+    )
+    if (match) {
+      line.recipientId = match.id
+      line.recipientName = match.recipient
+    }
+  }
+}
+
+function onSelectRecipient(line: LedgerPettyCashLine, recipientId: string) {
+  line.recipientId = recipientId
+  const match = recipientOptions.value.find((item) => item.id === recipientId)
+  line.recipientName = match?.recipient || ''
 }
 
 function defaultCashAccountId() {
@@ -472,6 +499,7 @@ function openBatch(batch: LedgerPettyCashBatch) {
     exchangeRate: voucherRateDisplay(batch.exchangeRate),
   })
   lines.value = batch.lines.map((line) => ({ ...line }))
+  syncLineRecipientIds()
   journalMode.value = batch.journalMode
   recordStatus.value = batch.status
   formErrors.value = []
@@ -985,16 +1013,28 @@ else startNewBatch()
                     />
                   </td>
                   <td class="px-2 py-2">
-                    <input
-                      v-model="line.recipientName"
-                      type="text"
-                      list="petty-cash-recipient-options"
-                      maxlength="120"
+                    <select
+                      :value="line.recipientId || ''"
                       :disabled="isReadOnly"
                       class="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-[10px] outline-none focus:border-brand-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
-                      placeholder="Recipient"
                       :aria-label="`Recipient for expense ${index + 1}`"
-                    />
+                      @change="onSelectRecipient(line, ($event.target as HTMLSelectElement).value)"
+                    >
+                      <option value="">Select recipient</option>
+                      <option
+                        v-if="line.recipientId && !recipientOptions.some((item) => item.id === line.recipientId)"
+                        :value="line.recipientId"
+                      >
+                        {{ line.recipientName || 'Recipient unavailable' }}
+                      </option>
+                      <option
+                        v-for="recipient in recipientOptions"
+                        :key="recipient.id"
+                        :value="recipient.id"
+                      >
+                        {{ recipient.recipient }}
+                      </option>
+                    </select>
                   </td>
                   <td class="px-2 py-2 text-center">
                     <button
