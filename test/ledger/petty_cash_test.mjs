@@ -67,7 +67,11 @@ for (const filePath of ['frontend/app/pages/ledger/petty-cash/new.vue', 'fronten
   assert.ok(!content.includes('pettyCash.nextBatchNumber('), `${filePath} must not use local hardcoded nextBatchNumber`)
   assert.ok(/readonly[\s\S]{0,120}aria-label="Batch number"/.test(content), `${filePath} batch number field must be readonly`)
 
-  checks += 23
+  // Requirement 7: Amount input stays a decimal string so parseLedgerAmount never receives a coerced number
+  assert.ok(!/v-model="line\.amount"[\s\S]{0,60}type="number"/.test(content), `${filePath} amount input must not use type="number"`)
+  assert.ok(/v-model="line\.amount"[\s\S]{0,80}inputmode="decimal"/.test(content), `${filePath} amount input must use inputmode="decimal"`)
+
+  checks += 25
 }
 
 // Test 4: Check dedicated pages and register component
