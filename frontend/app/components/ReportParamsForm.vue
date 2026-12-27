@@ -17,7 +17,7 @@ interface PeriodOption {
   endDate: string
 }
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   params: ReportParamsState
   option: ReportOptionDef
   accountOptions: PickerOption[]
@@ -44,6 +44,9 @@ function periodTitle(period: PeriodOption): string {
   return `${monthName} ${year}`
 }
 
+// GL Transactions reports call the cost-center picker "Org. unit" (OU).
+const orgUnitLabel = computed(() => (props.option.params.startsWith('gl-') ? 'Org. unit' : 'Cost center'))
+
 function periodOptionLabel(period: PeriodOption): string {
   return `${period.period} · ${periodTitle(period)} (${formatReportDate(period.beginDate, 'UTC')} – ${formatReportDate(period.endDate, 'UTC')})`
 }
@@ -53,11 +56,11 @@ function periodOptionLabel(period: PeriodOption): string {
   <div :class="compact ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3'">
     <!-- OU = cost center (shared by all report options except the parameter-free chart) -->
     <AccountControlPicker
-      v-if="option.params !== 'none'"
+      v-if="option.params !== 'none' && option.params !== 'gl-date'"
       show-label
       v-model="params.costCenterId"
       kind="cost-centers"
-      label="Cost center"
+      :label="orgUnitLabel"
       empty-label="All cost centers"
       :options="centerOptions"
       :disabled="directoryLoading || !hasUnit"
@@ -311,6 +314,73 @@ function periodOptionLabel(period: PeriodOption): string {
           </label>
         </div>
       </fieldset>
+    </template>
+
+    <!-- GL Transactions: account ledgers (By Account, Prior, All, No Balance) -->
+    <template v-else-if="option.params === 'gl-account-ledger'">
+      <FormField label="Start date" required>
+        <input v-model="params.startDate" required type="date" min="1900-01-01" :max="params.endDate" class="report-input tnum" />
+      </FormField>
+      <FormField label="End date" required>
+        <input v-model="params.endDate" required type="date" :min="params.startDate" max="2999-12-31" class="report-input tnum" />
+      </FormField>
+      <AccountControlPicker
+        show-label
+        v-model="params.accountId"
+        kind="accounts"
+        label="Account no."
+        empty-label="All accounts"
+        :options="accountOptions"
+        :disabled="directoryLoading || !hasUnit"
+      />
+      <FormField label="Batch no.">
+        <input v-model="params.batchNo" type="text" maxlength="50" placeholder="All batches" class="report-input tnum" />
+      </FormField>
+      <fieldset :class="compact ? 'sm:col-span-2' : 'sm:col-span-2 xl:col-span-3'">
+        <legend class="param-label">Currency transactions</legend>
+        <div class="mt-1.5 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-canvas/50 px-3 py-2">
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.glLocalTransactions" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            Local currency transactions
+          </label>
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input v-model="params.glForeignTransactions" type="checkbox" class="h-4 w-4 rounded border-line accent-brand-700" />
+            Foreign currency transactions
+          </label>
+        </div>
+      </fieldset>
+    </template>
+
+    <!-- GL Transactions: batch transactions -->
+    <template v-else-if="option.params === 'gl-batch'">
+      <FormField label="Start date" required>
+        <input v-model="params.startDate" required type="date" min="1900-01-01" :max="params.endDate" class="report-input tnum" />
+      </FormField>
+      <FormField label="End date" required>
+        <input v-model="params.endDate" required type="date" :min="params.startDate" max="2999-12-31" class="report-input tnum" />
+      </FormField>
+      <AccountControlPicker
+        show-label
+        v-model="params.accountId"
+        kind="accounts"
+        label="Account no."
+        empty-label="All accounts"
+        :options="accountOptions"
+        :disabled="directoryLoading || !hasUnit"
+      />
+      <FormField label="Batch no.">
+        <input v-model="params.batchNo" type="text" maxlength="50" placeholder="All batches" class="report-input tnum" />
+      </FormField>
+    </template>
+
+    <!-- GL Transactions: date range only, plus org unit where the report lists it -->
+    <template v-else-if="option.params === 'gl-org-unit-date' || option.params === 'gl-date'">
+      <FormField label="Start date" required>
+        <input v-model="params.startDate" required type="date" min="1900-01-01" :max="params.endDate" class="report-input tnum" />
+      </FormField>
+      <FormField label="End date" required>
+        <input v-model="params.endDate" required type="date" :min="params.startDate" max="2999-12-31" class="report-input tnum" />
+      </FormField>
     </template>
 
     <!-- Comparative Balance Sheet option -->
