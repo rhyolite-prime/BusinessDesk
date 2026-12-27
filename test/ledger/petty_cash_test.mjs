@@ -79,7 +79,13 @@ for (const filePath of ['frontend/app/pages/ledger/petty-cash/new.vue', 'fronten
   assert.ok(content.includes('currency.id'), `${filePath} must key currency options by id`)
   assert.ok(content.includes('Unavailable'), `${filePath} must show unavailable fallback for missing currency`)
 
-  checks += 29
+  // Requirement 9: Recipient field is a dropdown populated from petty cash recipient setup
+  assert.ok(content.includes('usePettyCashRecipients'), `${filePath} must use usePettyCashRecipients`)
+  assert.ok(!content.includes('petty-cash-recipient-options'), `${filePath} must not use text datalist for recipients`)
+  assert.ok(!content.includes('setup.pettyCashRecipients'), `${filePath} must not use hardcoded setup.pettyCashRecipients`)
+  assert.ok(/<select[\s\S]{0,400}Recipient for expense/.test(content), `${filePath} must render a select dropdown for recipients`)
+
+  checks += 33
 }
 
 // Test 4: Check dedicated pages and register component
