@@ -12,6 +12,7 @@ import {
 } from '../../app/features/reports/report-generation'
 import { checkAuthOrigin } from '../../layers/shared/server/utils/tenant-auth'
 import { ledgerSetupRequest } from './account-head-api'
+import { glTransactionReport } from './gl-transaction-report-api'
 import { companyProfileRequest } from './company-profile-api'
 import { requireBusinessDeskSession } from './auth'
 
@@ -546,6 +547,11 @@ export async function reportGenerationRequest(event: H3Event): Promise<ReportGen
         unitTimeZone,
       }
     }
+  }
+
+  if (reportType.id === 'gl-transactions') {
+    const { result, unitTimeZone } = await glTransactionReport(event, validated)
+    return { implemented: true, kind: 'gl-transactions', result, unitTimeZone }
   }
 
   return {
