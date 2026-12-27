@@ -670,7 +670,8 @@ async function saveCurrentBatch(showFeedback = true) {
 }
 
 async function saveDraft() {
-  await saveCurrentBatch()
+  const saved = await saveCurrentBatch()
+  if (saved) await navigateTo('/ledger/petty-cash/history')
 }
 
 function requestPost() {

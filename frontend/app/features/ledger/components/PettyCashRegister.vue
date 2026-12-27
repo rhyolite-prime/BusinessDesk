@@ -583,7 +583,7 @@ function exportCsv() {
                     <Eye :size="14" />
                   </button>
                   <NuxtLink
-                    v-if="!history && batch.status === 'draft'"
+                    v-if="batch.status === 'draft'"
                     :to="`/ledger/petty-cash/new?id=${encodeURIComponent(batch.id)}`"
                     class="rounded-md p-2 text-slate-400 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-950/30 dark:hover:text-brand-300"
                     :aria-label="`Edit ${batch.batchNumber}`"
@@ -593,7 +593,7 @@ function exportCsv() {
                     <FilePenLine :size="14" />
                   </NuxtLink>
                   <button
-                    v-if="!history && batch.status === 'draft'"
+                    v-if="batch.status === 'draft'"
                     type="button"
                     class="rounded-md p-2 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
                     :aria-label="`Post ${batch.batchNumber}`"
@@ -603,7 +603,7 @@ function exportCsv() {
                     <ShieldCheck :size="14" />
                   </button>
                   <button
-                    v-if="!history && batch.status === 'draft'"
+                    v-if="batch.status === 'draft'"
                     type="button"
                     class="rounded-md p-2 text-rose-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30"
                     :aria-label="`Delete ${batch.batchNumber}`"
