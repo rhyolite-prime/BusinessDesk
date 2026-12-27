@@ -936,9 +936,8 @@ else startNewBatch()
                   <td class="px-2 py-2">
                     <input
                       v-model="line.amount"
-                      type="number"
-                      min="0"
-                      step="0.01"
+                      type="text"
+                      inputmode="decimal"
                       :disabled="isReadOnly"
                       class="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-right text-[10px] tabular-nums outline-none focus:border-brand-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
                       placeholder="0.00"
