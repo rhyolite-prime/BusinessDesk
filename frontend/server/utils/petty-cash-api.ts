@@ -190,9 +190,10 @@ export async function pettyCashRequest(
     method === 'POST' || method === 'PUT' || method === 'DELETE'
       ? await readBody(event).catch(() => ({}))
       : undefined
-  const unit = mode === 'list' || mode === 'options' || mode === 'next-number'
-    ? query.accountingUnitId
-    : body?.accountingUnitId
+  const unit =
+    mode === 'list' || mode === 'detail' || mode === 'options' || mode === 'next-number'
+      ? query.accountingUnitId
+      : body?.accountingUnitId ?? query.accountingUnitId
   if (!uuidPattern.test(String(unit || '')))
     throw createError({
       statusCode: 400,

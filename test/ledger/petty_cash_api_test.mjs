@@ -107,6 +107,11 @@ want(proxy, 'checkAuthOrigin', 'writes must check the origin')
 want(proxy, "'Cache-Control', 'no-store'", 'petty cash responses must not be cached')
 want(proxy, '/api/v1/ledger/petty-cash-recipients', 'the recipient proxy must target the service route')
 want(proxy, '/api/v1/ledger/petty-cash', 'the batch proxy must target the service route')
+want(
+  proxy,
+  "mode === 'list' || mode === 'detail' || mode === 'options' || mode === 'next-number'",
+  'detail GET must read accountingUnitId from the query string',
+)
 for (const route of [
   'frontend/server/api/ledger/petty-cash/index.get.ts',
   'frontend/server/api/ledger/petty-cash/index.post.ts',
