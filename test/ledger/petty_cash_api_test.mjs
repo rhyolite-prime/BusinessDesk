@@ -69,6 +69,8 @@ want(service, "petty-cash-batch-id", 'numbering must honour the system number de
 want(service, 'SystemNumberService::peekUnitNumber', 'next-number must preview without consuming the counter')
 want(service, 'previewCounter(', 'create must validate previewed batch numbers against the system number config')
 reject(service, '^PC-" + year', 'service must not fall back to hardcoded PC-YYYY numbering')
+want(service, 'else if (!parsed.empty())', 'empty allowed_user_ids array must permit all tenant users')
+reject(service, 'Json::Reader reader;\n      permitted = false;', 'must not deny empty allowed_user_ids before checking parsed.empty()')
 want(service, "transaction_type='petty_cash'", 'an approval policy must block direct posting')
 want(service, "allow_manual_posting", 'only manually postable accounts may be used')
 want(service, 'is_control_account', 'control accounts must be refused')

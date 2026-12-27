@@ -77,6 +77,13 @@ const setup = useLedgerSetup()
 const pettyCash = useLedgerPettyCash()
 const recipientDirectory = usePettyCashRecipients()
 const recipientOptions = computed(() => recipientDirectory.recipients.value)
+const recipientChoices = computed(() =>
+  recipientOptions.value.map((recipient) => ({
+    id: recipient.id,
+    label: recipient.recipient,
+    type: 'Recipients',
+  })),
+)
 
 const { data: accountResponse, error: accountError, refresh: refreshAccounts } = await useAsyncData<AccountsResponse>(
   'ledger-petty-cash-new-accounts',
@@ -931,7 +938,7 @@ watch(
             </button>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full min-w-[1160px] text-left">
+            <table class="w-full min-w-[1220px] text-left">
               <thead class="bg-white text-[9px] font-semibold uppercase tracking-[0.09em] text-slate-400 dark:bg-[#15201e]">
                 <tr>
                   <th class="w-[130px] px-3 py-2.5">Date</th>
@@ -940,7 +947,7 @@ watch(
                   <th class="w-[180px] px-3 py-2.5">Description</th>
                   <th class="w-[120px] px-3 py-2.5 text-right">Amount</th>
                   <th class="min-w-[185px] px-3 py-2.5">Organizational unit</th>
-                  <th class="w-[150px] px-3 py-2.5">Recipient</th>
+                  <th class="min-w-[190px] px-3 py-2.5">Recipient</th>
                   <th class="w-12 px-2 py-2.5"></th>
                 </tr>
               </thead>
@@ -1016,28 +1023,17 @@ watch(
                     />
                   </td>
                   <td class="px-2 py-2">
-                    <select
-                      :value="line.recipientId || ''"
+                    <AccountControlPicker
+                      :model-value="line.recipientId || ''"
+                      kind="recipients"
+                      :label="`Recipient for expense ${index + 1}`"
+                      :options="recipientChoices"
                       :disabled="isReadOnly"
-                      class="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-[10px] outline-none focus:border-brand-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
-                      :aria-label="`Recipient for expense ${index + 1}`"
-                      @change="onSelectRecipient(line, ($event.target as HTMLSelectElement).value)"
-                    >
-                      <option value="">Select recipient</option>
-                      <option
-                        v-if="line.recipientId && !recipientOptions.some((item) => item.id === line.recipientId)"
-                        :value="line.recipientId"
-                      >
-                        {{ line.recipientName || 'Recipient unavailable' }}
-                      </option>
-                      <option
-                        v-for="recipient in recipientOptions"
-                        :key="recipient.id"
-                        :value="recipient.id"
-                      >
-                        {{ recipient.recipient }}
-                      </option>
-                    </select>
+                      :unavailable-text="line.recipientId ? (line.recipientName || 'Recipient unavailable') : undefined"
+                      empty-label="No recipient"
+                      portal
+                      @update:model-value="value => onSelectRecipient(line, value)"
+                    />
                   </td>
                   <td class="px-2 py-2 text-center">
                     <button
