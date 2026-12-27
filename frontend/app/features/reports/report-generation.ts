@@ -1,6 +1,7 @@
 import type { AccountDetail } from '../ledger/account-detail-types'
 import type { LedgerAccountControl } from '../ledger/setup-data'
 import type { BalanceSheetChart } from './balance-sheet'
+import type { GlTransactionResult } from './gl-transactions'
 import type { BalanceSnapshot, PostedBalance, ReportBudget } from './financial-reports'
 import type { ReportParamsState, TrialBalanceAccountScope } from './report-params'
 import {
@@ -181,6 +182,13 @@ export type ReportGenerationResponse =
       columns: OperatingStatementColumn[]
       /** Stable sub-type value: cumulative, q1 … q4. */
       subtype: string
+      unitTimeZone: string
+    }
+  | {
+      implemented: true
+      /** GL Transactions: the backend rows, built into a report in the browser. */
+      kind: 'gl-transactions'
+      result: GlTransactionResult
       unitTimeZone: string
     }
   | {
