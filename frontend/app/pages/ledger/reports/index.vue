@@ -34,6 +34,7 @@ import {
   reportSubtypeLabel,
 } from '../../../features/reports/report-structure'
 import { createReportParams } from '../../../features/reports/report-params'
+import { glTransactionReport } from '../../../features/reports/gl-transactions'
 import {
   buildReportGenerationRequest,
   type ReportGenerationResponse,
@@ -461,14 +462,43 @@ async function generate({ ratesConfirmed = false } = {}) {
       })
       return
     }
-    // Trial Balance and Balance Sheet reports from the posted totals per account.
-    const snapshot = data.snapshot
-    retainSnapshotCenters(snapshot)
     const accountLabel = accountChoices.value.find((a) => a.id === params.accountId)?.label || ''
     const costCenterName =
       params.costCenterId === 'unassigned'
         ? 'Unassigned cost center'
         : directoryCenters.value.find((c) => c.id === params.costCenterId)?.name || ''
+    if (data.kind === 'gl-transactions') {
+      // GL Transactions: the backend rows, laid out as a report in the browser.
+      const glType = findReportType(selection.typeId)
+      const glOption = glType ? findReportOption(glType, selection.optionId) : undefined
+      const glSubtype = glOption?.subtypes.find((item) => item.value === selection.subtype)?.label ?? ''
+      const currencies =
+        glOption?.params === 'gl-account-ledger'
+          ? params.glLocalTransactions && params.glForeignTransactions
+            ? 'Local and foreign currency transactions'
+            : params.glLocalTransactions
+              ? 'Local currency transactions only'
+              : 'Foreign currency transactions only'
+          : ''
+      const result = glTransactionReport(data.result, {
+        title: glOption?.label ?? 'GL Transactions',
+        subtitle: glSubtype,
+        filters: [
+          accountLabel && `Account: ${accountLabel}`,
+          params.batchNo && `Batch: ${params.batchNo}`,
+          params.costCenterId && `Org. unit: ${params.costCenterId === 'unassigned' ? 'Unassigned' : costCenterName}`,
+          currencies,
+        ].filter((item): item is string => !!item),
+        unitTimeZone: data.unitTimeZone,
+      })
+      if (current !== generation) return
+      report.value = result.report
+      reportWarnings.value = result.warnings
+      return
+    }
+    // Trial Balance and Balance Sheet reports from the posted totals per account.
+    const snapshot = data.snapshot
+    retainSnapshotCenters(snapshot)
     if (data.kind === 'standard-trial-balance' && params.tbRevalue) {
       // Revalue flow: first ask for the new rates, then render the report
       // the server restated at them.
