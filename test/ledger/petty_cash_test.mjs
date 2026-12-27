@@ -104,6 +104,10 @@ const compContent = fs.readFileSync('frontend/app/features/ledger/components/Pet
 assert.ok(compContent.includes('Batches in view'), 'PettyCashRegister must have summary cards')
 assert.ok(compContent.includes('exportCsv'), 'PettyCashRegister must support CSV export')
 assert.ok(compContent.includes('Proposed journal entry'), 'PettyCashRegister must show proposed journal entry in detail modal')
-checks += 7
+assert.ok(compContent.includes('ensureBusiness'), 'PettyCashRegister must ensure active business before loading batches')
+assert.ok(compContent.includes('useAsyncData'), 'PettyCashRegister must load batches on initial render')
+assert.ok(compContent.includes('onMounted'), 'PettyCashRegister must refresh batches on mount')
+assert.ok(!compContent.includes("if (props.history && batch.status !== 'posted') return false"), 'PettyCashRegister history must display all petty cash records matching the status tabs')
+checks += 11
 
 console.log(`${checks} petty cash checks passed successfully!`)
