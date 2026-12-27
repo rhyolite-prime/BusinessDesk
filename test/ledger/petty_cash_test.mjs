@@ -95,6 +95,9 @@ assert.ok(/@click="saveDraft"[\s\S]{0,120}Save Petty Cash/.test(indexContent), '
 assert.ok(!/@click="requestPost"[\s\S]{0,120}Save Petty Cash/.test(indexContent), 'index.vue Save Petty Cash button must not call requestPost without a confirmation modal')
 assert.ok(/async function saveDraft\(\)[\s\S]{0,160}navigateTo\('\/ledger\/petty-cash\/history'\)/.test(indexContent), 'index.vue saveDraft must navigate to petty cash history on success')
 
+const newContent = fs.readFileSync('frontend/app/pages/ledger/petty-cash/new.vue', 'utf8')
+assert.ok(/async function saveDraft\(\)[\s\S]{0,200}isEdit[\s\S]{0,120}navigateTo\('\/ledger\/petty-cash\/history'\)/.test(newContent), 'new.vue saveDraft must navigate to petty cash history after updating in edit mode')
+
 const registerContent = fs.readFileSync('frontend/app/pages/ledger/petty-cash/register.vue', 'utf8')
 assert.ok(registerContent.includes('PettyCashRegister'), 'register.vue must render PettyCashRegister')
 
@@ -110,6 +113,6 @@ assert.ok(compContent.includes('useAsyncData'), 'PettyCashRegister must load bat
 assert.ok(compContent.includes('onMounted'), 'PettyCashRegister must refresh batches on mount')
 assert.ok(!compContent.includes("if (props.history && batch.status !== 'posted') return false"), 'PettyCashRegister history must display all petty cash records matching the status tabs')
 assert.ok(!/v-if="!history && batch\.status === 'draft'"/.test(compContent), 'PettyCashRegister must show edit, post, and delete actions for draft batches on history page too')
-checks += 13
+checks += 14
 
 console.log(`${checks} petty cash checks passed successfully!`)

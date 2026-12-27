@@ -656,7 +656,9 @@ async function saveCurrentBatch(showFeedback = true) {
 }
 
 async function saveDraft() {
-  await saveCurrentBatch()
+  const isEdit = Boolean(activeBatchId.value)
+  const saved = await saveCurrentBatch()
+  if (saved && isEdit) await navigateTo('/ledger/petty-cash/history')
 }
 
 function requestPost() {
