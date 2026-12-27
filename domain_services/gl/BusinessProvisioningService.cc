@@ -461,10 +461,11 @@ drogon::Task<dto::BaseApiResponse> BusinessProvisioningService::seed(
   const auto numbers = co_await db->execSqlCoro(
       "SELECT count(DISTINCT lower(key))::int AS n FROM core_system_numbers "
       "WHERE tenant_id=$1 AND is_deleted=false AND lower(key) IN "
-      "('journal-batch-id','gl-voucher-batch-id','gl-receipt-voucher-id')",
+      "('journal-batch-id','gl-voucher-batch-id','gl-receipt-voucher-id',"
+      "'petty-cash-batch-id')",
       who.tenantId);
   const int readyKeys = numbers.empty() ? 0 : numbers.front()["n"].as<int>();
-  result.result["systemNumbers"] = readyKeys == 3 ? "ready" : "missing";
+  result.result["systemNumbers"] = readyKeys == 4 ? "ready" : "missing";
   co_return result;
 }
 
