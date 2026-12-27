@@ -419,6 +419,7 @@ export function useLedgerPettyCash() {
       return withJournal
     } catch (error: any) {
       loadError.value =
+        error?.data?.statusMessage ||
         error?.statusMessage ||
         error?.data?.message ||
         'The petty cash batch could not be posted. Check the open period and account settings.'
