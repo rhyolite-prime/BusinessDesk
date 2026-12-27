@@ -47,7 +47,21 @@ for (const filePath of ['frontend/app/pages/ledger/petty-cash/new.vue', 'fronten
   )
   assert.ok(!content.includes('2xl:grid-cols-[minmax(0,1.55fr)_minmax(390px,0.9fr)]'), `${filePath} must not use 2-column sidebar grid for proposed journal`)
 
-  checks += 7
+  // Requirement 5: Searchable AccountControlPicker for Petty Cash G/L, Expense G/L, and Organizational unit
+  assert.ok(content.includes('costCenterOptions'), `${filePath} must use costCenterOptions for organizational unit picker`)
+  assert.ok(content.includes('parentId: c.parentId || null'), `${filePath} must preserve parentId when mapping cost centers`)
+  assert.ok(content.includes('label="Petty Cash G/L *"'), `${filePath} must use AccountControlPicker for Petty Cash G/L`)
+  assert.ok(content.includes(':options="pettyCashAccountChoices"'), `${filePath} must pass pettyCashAccountChoices`)
+  assert.ok(content.includes(':options="expenseAccountChoices"'), `${filePath} must pass expenseAccountChoices`)
+  assert.ok(content.includes(':options="organizationalUnitChoices"'), `${filePath} must pass organizationalUnitChoices`)
+  assert.ok(!/<select\b[^>]*v-model="form\.pettyCashAccountId"/.test(content), `${filePath} must not use native select for Petty Cash G/L`)
+  assert.ok(!/<select\b[^>]*v-model="line\.expenseAccountId"/.test(content), `${filePath} must not use native select for Expense G/L`)
+  assert.ok(!/<select\b[^>]*v-model="line\.organizationUnitId"/.test(content), `${filePath} must not use native select for Organizational unit`)
+  assert.ok(/<AccountControlPicker\b[^>]*v-model="line\.expenseAccountId"/.test(content), `${filePath} must use AccountControlPicker for Expense G/L`)
+  assert.ok(/<AccountControlPicker\b[^>]*v-model="line\.organizationUnitId"/.test(content), `${filePath} must use AccountControlPicker for Organizational unit`)
+  assert.ok((content.match(/<AccountControlPicker\b/g) || []).length === 3, `${filePath} must render 3 AccountControlPicker instances`)
+
+  checks += 19
 }
 
 // Test 4: Check dedicated pages and register component
