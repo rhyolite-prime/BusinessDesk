@@ -24,8 +24,9 @@ import {
   type LedgerPettyCashJournalMode,
   type LedgerPettyCashLine,
   type LedgerPettyCashStatus,
+  type PettyCashCurrencyOption,
 } from '../../../features/ledger/petty-cash-data'
-import { ledgerCurrencyOptions, useLedgerSetup } from '../../../features/ledger/setup-data'
+import { useLedgerSetup } from '../../../features/ledger/setup-data'
 import { useLedgerApi } from '../../../features/ledger/useLedgerApi'
 import PettyCashRegister from '../../../features/ledger/components/PettyCashRegister.vue'
 
@@ -109,12 +110,12 @@ const expenseAccountChoices = computed(() =>
     type: 'GL accounts',
   })),
 )
-const currencyOptions = computed(() => {
-  const supported = ledgerCurrencyOptions.filter((currency) =>
-    activeAccounts.value.some((account) => account.currency.toUpperCase() === currency.code),
-  )
-  return supported.length ? supported : ledgerCurrencyOptions
-})
+const { data: currencyResponse, error: currencyError, refresh: refreshCurrencies } = await useAsyncData<PettyCashCurrencyOption[]>(
+  'ledger-petty-cash-currencies',
+  () => pettyCash.loadCurrencies(),
+  { default: () => [] },
+)
+const currencyOptions = computed(() => currencyResponse.value ?? [])
 
 const batches = pettyCash.batches
 // The register and this form read the batches the ledger service has stored; an
@@ -541,8 +542,8 @@ function validateBatch() {
     errors.push('Source document number must be 80 characters or fewer.')
   if (!form.pettyCashAccountId || !pettyCashAccounts.value.some((account) => account.id === form.pettyCashAccountId))
     errors.push('Select an active Petty Cash G/L account.')
-  if (!currencyOptions.value.some((currency) => currency.code === form.currencyCode))
-    errors.push('Select a supported transaction currency.')
+  if (!form.currencyCode || !currencyOptions.value.some((currency) => currency.code === form.currencyCode))
+    errors.push('Select an active transaction currency.')
   const rate = parseLedgerRate(form.exchangeRate)
   if (rate === null || rate <= BigInt(0)) errors.push('Enter a valid positive exchange rate.')
   if (selectedCashAccount.value && selectedCashAccount.value.currency.toUpperCase() !== form.currencyCode) {
@@ -822,10 +823,24 @@ else startNewBatch()
               class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-brand-900/30 dark:disabled:bg-slate-900/60"
               @change="onCurrencyChange"
             >
-              <option v-for="currency in currencyOptions" :key="currency.code" :value="currency.code">
+              <option value="" disabled>Select currency</option>
+              <option
+                v-if="
+                  form.currencyCode &&
+                  !currencyOptions.some((currency) => currency.code === form.currencyCode)
+                "
+                :value="form.currencyCode"
+              >
+                {{ form.currencyCode }} — Unavailable
+              </option>
+              <option v-for="currency in currencyOptions" :key="currency.id" :value="currency.code">
                 {{ currency.code }} — {{ currency.name }}
               </option>
             </select>
+            <span v-if="currencyError" class="mt-1 block text-[10px] text-rose-600 dark:text-rose-400">
+              Unable to load currencies.
+              <button type="button" class="font-semibold underline" @click="() => refreshCurrencies()">Retry</button>
+            </span>
           </label>
           <label class="block">
             <span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">

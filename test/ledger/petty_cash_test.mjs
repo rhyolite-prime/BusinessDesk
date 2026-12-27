@@ -20,7 +20,9 @@ const dataContent = fs.readFileSync('frontend/app/features/ledger/petty-cash-dat
 assert.ok(dataContent.includes("exchangeRate: '1.0000'"), 'Seed data should use 4 dp exchange rate')
 assert.ok(!dataContent.includes("exchangeRate: '1.0000000000'"), 'Old 10 dp exchange rate should be removed from seed data')
 assert.ok(dataContent.includes('batchOriginator?: string'), 'batchOriginator should be optional in batch interface')
-checks += 3
+assert.ok(dataContent.includes("'/api/shared/currencies'"), 'petty-cash-data.ts should load currencies from /api/shared/currencies')
+assert.ok(dataContent.includes('loadCurrencies'), 'petty-cash-data.ts should expose loadCurrencies')
+checks += 5
 
 // Test 3: Check entry forms (new.vue and index.vue)
 for (const filePath of ['frontend/app/pages/ledger/petty-cash/new.vue', 'frontend/app/pages/ledger/petty-cash/index.vue']) {
@@ -71,7 +73,13 @@ for (const filePath of ['frontend/app/pages/ledger/petty-cash/new.vue', 'fronten
   assert.ok(!/v-model="line\.amount"[\s\S]{0,60}type="number"/.test(content), `${filePath} amount input must not use type="number"`)
   assert.ok(/v-model="line\.amount"[\s\S]{0,80}inputmode="decimal"/.test(content), `${filePath} amount input must use inputmode="decimal"`)
 
-  checks += 25
+  // Requirement 8: Currency dropdown loads active currencies from the API (matching journals/new.vue)
+  assert.ok(!content.includes('ledgerCurrencyOptions'), `${filePath} must not use hardcoded ledgerCurrencyOptions`)
+  assert.ok(content.includes('pettyCash.loadCurrencies()'), `${filePath} must load currencies from the API`)
+  assert.ok(content.includes('currency.id'), `${filePath} must key currency options by id`)
+  assert.ok(content.includes('Unavailable'), `${filePath} must show unavailable fallback for missing currency`)
+
+  checks += 29
 }
 
 // Test 4: Check dedicated pages and register component
