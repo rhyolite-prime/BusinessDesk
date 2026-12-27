@@ -1348,11 +1348,11 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
   }
 
   const std::string journalBatchId = posted.result["id"].asString();
-  // gl_journal_lines carries no line ordinal, so each stamp is matched to its
-  // debit line by insertion order. If the journal wrote fewer debit lines than the
-  // plan expected, the stamps are skipped rather than guessed: the receipt
-  // reference and description already identify the party, and the batch keeps its
-  // journal_batch_id link.
+  // Match each stamp to its debit journal line using JournalService's stored
+  // line_number ordinal (falling back to creation order when NULL). If the
+  // journal wrote fewer debit lines than the plan expected, skip stamps rather
+  // than guessing: the receipt reference and description already identify the
+  // party, and the batch keeps its journal_batch_id link.
   const auto counted = co_await db->execSqlCoro(
       "SELECT count(*)::int AS debit_lines FROM gl_journal_lines WHERE tenant_id=$1 "
       "AND accounting_unit_id=$2 AND journal_batch_id=$3::uuid AND is_deleted=false "
@@ -1365,8 +1365,8 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
     lastStamped = std::max(lastStamped, stamp["lineNumber"].asInt());
   if (!plan.stamps.empty() && debitLines >= lastStamped)
     co_await db->execSqlCoro(
-        "WITH ordered AS (SELECT l.ctid AS tid,row_number() OVER (ORDER BY "
-        "(l.ctid).block_number,(l.ctid).offset_number) AS n FROM gl_journal_lines l "
+        "WITH ordered AS (SELECT l.id,row_number() OVER (ORDER BY "
+        "l.line_number NULLS LAST,l.created_at,l.id) AS n FROM gl_journal_lines l "
         "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND l.journal_batch_id="
         "$3::uuid AND l.is_deleted=false AND l.debit_amount > 0) "
         "UPDATE gl_journal_lines t SET petty_cash_recipient_id=s.recipient_id,"
@@ -1376,7 +1376,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, const std::string &op,
         "AS recipient_name FROM jsonb_array_elements($4::jsonb) "
         "WITH ORDINALITY AS e(value,n) "
         "ORDER BY (e.value->>'lineNumber')::int,e.n) s "
-        "JOIN ordered o ON o.n=s.line_number WHERE t.ctid=o.tid",
+        "JOIN ordered o ON o.n=s.line_number WHERE t.id=o.id",
         who.tenantId, unit, journalBatchId, dumpJson(plan.stamps));
 
   co_await db->execSqlCoro(
@@ -1526,7 +1526,9 @@ PettyCashService::execute(std::string op, std::string id, Json::Value body,
   } catch (const std::invalid_argument &) {
     co_return fail("validation_error",
                    "Check the petty cash numbering settings and batch details.");
-  } catch (const std::exception &) {
+  } catch (const std::exception &e) {
+    LOG_ERROR << "PettyCashService::execute failed for op=" << op
+              << " unit=" << unit << ": " << e.what();
     co_return fail("database_error",
                    "Petty cash service unavailable. Apply migration 056 and retry.");
   }
