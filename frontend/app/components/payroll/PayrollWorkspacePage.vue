@@ -4,6 +4,7 @@ import type { PayrollDemoRecord } from '../../features/payroll/demo-data'
 import { buildPayrollPageSeed, usePayrollDemoData } from '../../features/payroll/demo-data'
 import type { PayrollPageDefinition } from '../../features/payroll/catalog'
 import { sectionLabel } from '../../features/payroll/catalog'
+import { getPayrollSetupConfig } from '../../features/payroll/setup-config'
 
 interface PayrollColumn {
   key: string
@@ -14,6 +15,10 @@ interface PayrollColumn {
 }
 
 const props = defineProps<{ page: PayrollPageDefinition }>()
+
+// Setup screens are live CRUD screens backed by the payroll API; everything
+// else keeps the guided demo behaviour.
+const liveSetupConfig = getPayrollSetupConfig(props.page.id)
 
 const payroll = usePayrollDemoData()
 const toast = useToast()
@@ -57,7 +62,7 @@ const isRunPayroll = computed(() => props.page.id === 'process-run-payroll')
 const isPostPayroll = computed(() => props.page.id === 'process-post-payroll')
 const isEmailPayslips = computed(() => props.page.id === 'process-email-payslips')
 const isEmailTemplate = computed(() => props.page.id === 'process-payslip-email-template')
-const isInitialization = computed(() => props.page.id === 'setup-initialize' || props.page.id === 'setup-initialize-pay-month')
+const isInitialization = computed(() => props.page.id === 'setup-initialize-pay-month')
 const isSalaryIncrease = computed(() => props.page.kind === 'salary-increase')
 const isSpecialEarnings = computed(() => props.page.id === 'process-special-earnings')
 const isEditable = computed(() => ['resource', 'setup', 'entry'].includes(props.page.kind) || isSpecialEarnings.value)
@@ -520,7 +525,8 @@ function openFilePicker() {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <PayrollSetupPage v-if="liveSetupConfig" :config="liveSetupConfig" />
+  <div v-else class="space-y-6">
     <PageHeader :title="page.title" :subtitle="page.description" :icon="page.icon">
       <BaseButton to="/payroll" variant="secondary" size="sm"><ArrowRight :size="14" class="rotate-180" /> Dashboard</BaseButton>
       <BaseButton v-if="isEditable && !isInitialization && !isApprovalPage" size="sm" @click="openCreate"><Plus :size="15" /> Add {{ page.title.toLowerCase().includes('employee') ? 'employee' : 'record' }}</BaseButton>
