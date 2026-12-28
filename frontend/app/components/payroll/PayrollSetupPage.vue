@@ -141,6 +141,16 @@ function blankForm(fields: SetupField[] = config.fields) {
   return out
 }
 
+// GL account selects use the same searchable picker as the ledger forms.
+const isGlField = (field: SetupField) => field.type === 'select' && field.optionsKey === 'accountDetails'
+const glPickerOptions = computed(() =>
+  options.accountDetails.map((o) => ({
+    id: o.id,
+    label: [o.accountNumber, o.accountName].filter(Boolean).join(' — '),
+    type: 'GL accounts',
+  })),
+)
+
 function fieldOptions(field: SetupField): Array<{ value: string | number; label: string }> {
   if (field.options) return field.options
   if (field.optionsKey === 'employeeCategories')
@@ -764,8 +774,17 @@ watch(businessId, () => {
           :required="field.required"
           :class="config.fields.length % 2 === 1 && field === config.fields[config.fields.length - 1] ? 'sm:col-span-2' : ''"
         >
+          <AccountControlPicker
+            v-if="isGlField(field)"
+            :model-value="form[field.key] ?? ''"
+            kind="accounts"
+            :label="field.label"
+            empty-label="Not configured"
+            :options="glPickerOptions"
+            @update:model-value="form[field.key] = $event"
+          />
           <SelectInput
-            v-if="field.type === 'select'"
+            v-else-if="field.type === 'select'"
             v-model="form[field.key]"
             :options="fieldOptions(field)"
           />
@@ -813,8 +832,17 @@ watch(businessId, () => {
           :label="field.label"
           :required="field.required"
         >
+          <AccountControlPicker
+            v-if="isGlField(field)"
+            :model-value="childForm[field.key] ?? ''"
+            kind="accounts"
+            :label="field.label"
+            empty-label="Not configured"
+            :options="glPickerOptions"
+            @update:model-value="childForm[field.key] = $event"
+          />
           <SelectInput
-            v-if="field.type === 'select'"
+            v-else-if="field.type === 'select'"
             v-model="childForm[field.key]"
             :options="fieldOptions(field)"
           />
