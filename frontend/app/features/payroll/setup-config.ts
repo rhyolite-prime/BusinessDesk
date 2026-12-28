@@ -36,7 +36,7 @@ export interface SetupConfig {
   id: string
   title: string
   description: string
-  mode: 'simple' | 'compound' | 'nested' | 'singleton' | 'history'
+  mode: 'simple' | 'compound' | 'nested' | 'singleton'
   resource: string
   listKey?: string
   fields: SetupField[]
