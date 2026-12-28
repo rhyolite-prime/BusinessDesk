@@ -599,17 +599,19 @@ const char *referenceTable(const std::string &key) {
   return found == tables.end() ? nullptr : found->second;
 }
 
-// Plain function (not a coroutine) that hands back the awaited query task.
+// Must be a coroutine: exists() keeps a reference to its SQL text until the
+// query runs. A plain function that returned exists(...) directly would leave
+// that reference pointing at a temporary destroyed on return (use-after-free),
+// which sent stray bytes to PostgreSQL ("invalid byte sequence").
 drogon::Task<bool> referenceExists(std::shared_ptr<drogon::orm::Transaction> db, const char *table,
                                    const std::string &tenant,
                                    const std::string &unit,
                                    const std::string &id) {
-  return exists(
-      std::move(db),
-      "SELECT id FROM " + std::string(table) +
-          " WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND "
-          "is_deleted=false",
-      {tenant, unit, id});
+  const std::string sql = "SELECT id FROM " + std::string(table) +
+                          " WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND "
+                          "is_deleted=false";
+  std::vector<std::string> params{tenant, unit, id};
+  co_return co_await exists(std::move(db), sql, std::move(params));
 }
 
 // Empty string when every reference in the payload resolves; otherwise the
