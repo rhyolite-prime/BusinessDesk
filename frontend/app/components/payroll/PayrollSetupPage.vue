@@ -65,9 +65,14 @@ const historyTitle = ref('')
 const historyError = ref('')
 const historySaveBusy = ref(false)
 
-// Historical tax table: a snapshot picker plus the snapshot's tax bands.
+// Tax table history: saved snapshots of the live table, newest first. Selecting
+// one previews its bands; restore and delete act on the selected snapshot.
 const historyList = ref<Array<Record<string, any>>>([])
 const historyId = ref('')
+const historyLoadError = ref('')
+const historyActionError = ref('')
+const restoreOpen = ref(false)
+const historyDeleteOpen = ref(false)
 
 const message = (e: unknown) =>
   (e as { data?: { statusMessage?: string }; message?: string })?.data
@@ -192,12 +197,6 @@ async function load() {
       options.allowanceTypes = (data?.allowanceTypes || []) as Array<{ id: string; name: string }>
     } else if (config.mode === 'nested') {
       rows.value = (data as SetupRecord[]) || []
-    } else if (config.mode === 'history') {
-      historyList.value = (data as SetupRecord[]) || []
-      historyId.value = historyList.value[0]?.id || ''
-      rows.value = historyList.value[0]?.taxTableList || []
-      loading.value = false
-      return
     } else if (config.mode === 'singleton') {
       Object.assign(form, blankForm(), (data || {}) as SetupRecord)
       loading.value = false
@@ -212,6 +211,7 @@ async function load() {
         : []
     }
     childRows.value = children
+    if (config.history) await loadHistory(unit)
   } catch (e) {
     if (unit === businessId.value) error.value = message(e)
   } finally {
@@ -438,13 +438,15 @@ async function saveHistory() {
   historySaveBusy.value = true
   historyError.value = ''
   try {
-    await scopedRequest('/api/payroll/tax-table-history', {
+    const saved = (await scopedRequest('/api/payroll/tax-table-history', {
       method: 'POST',
       body: { title: historyTitle.value },
-    })
+    })) as SetupRecord
     notice.value = 'Tax history saved.'
     historyOpen.value = false
     historyTitle.value = ''
+    await loadHistory(businessId.value)
+    if (saved?.id) historyId.value = String(saved.id)
   } catch (e) {
     historyError.value = message(e)
   } finally {
@@ -456,39 +458,65 @@ const selectedHistory = computed(
   () => historyList.value.find((item) => item.id === historyId.value) || null,
 )
 
-function onHistoryChange() {
-  rows.value = selectedHistory.value?.taxTableList || []
+async function loadHistory(unit: string) {
+  historyLoadError.value = ''
+  try {
+    const data = (await scopedRequest('/api/payroll/tax-table-history')) as Array<Record<string, any>>
+    if (unit !== businessId.value) return
+    historyList.value = data || []
+    if (!historyList.value.some((item) => item.id === historyId.value))
+      historyId.value = historyList.value[0]?.id || ''
+  } catch (e) {
+    if (unit === businessId.value) historyLoadError.value = message(e)
+  }
 }
 
+function confirmRestore() {
+  if (!selectedHistory.value) return
+  historyActionError.value = ''
+  restoreOpen.value = true
+}
+
+// Restoring replaces the live tax table with the snapshot's bands.
 async function restoreHistory() {
   if (busy.value || !selectedHistory.value) return
   busy.value = true
-  error.value = ''
+  historyActionError.value = ''
   try {
     await scopedRequest(`/api/payroll/tax-table-history/${selectedHistory.value.id}/restore`, {
       method: 'POST',
     })
+    restoreOpen.value = false
     notice.value = 'Tax table history restored.'
+    await load()
   } catch (e) {
-    error.value = message(e)
+    historyActionError.value = message(e)
   } finally {
     busy.value = false
   }
 }
 
+function confirmHistoryDelete() {
+  if (!selectedHistory.value) return
+  historyActionError.value = ''
+  historyDeleteOpen.value = true
+}
+
 async function deleteHistory() {
   if (busy.value || !selectedHistory.value) return
   busy.value = true
-  error.value = ''
+  historyActionError.value = ''
   try {
     await scopedRequest(`/api/payroll/tax-table-history/${selectedHistory.value.id}`, {
       method: 'DELETE',
       body: { version: selectedHistory.value.version },
     })
-    notice.value = config.messages.deleted
-    await load()
+    historyDeleteOpen.value = false
+    notice.value = 'Tax table history deleted.'
+    historyId.value = ''
+    await loadHistory(businessId.value)
   } catch (e) {
-    error.value = message(e)
+    historyActionError.value = message(e)
   } finally {
     busy.value = false
   }
@@ -511,6 +539,7 @@ watch(businessId, () => {
   rows.value = []
   childRows.value = {}
   historyList.value = []
+  historyId.value = ''
   void load()
 })
 </script>
@@ -532,24 +561,6 @@ watch(businessId, () => {
           @click="historyOpen = true"
         >
           Save to history
-        </BaseButton>
-        <BaseButton
-          v-if="config.mode === 'history'"
-          variant="secondary"
-          icon="arrow-path"
-          :disabled="busy || !selectedHistory"
-          @click="restoreHistory"
-        >
-          Restore selected
-        </BaseButton>
-        <BaseButton
-          v-if="config.mode === 'history'"
-          variant="danger"
-          icon="trash"
-          :disabled="busy || !selectedHistory"
-          @click="deleteHistory"
-        >
-          Delete selected
         </BaseButton>
         <BaseButton
           v-else-if="config.mode !== 'singleton'"
@@ -576,27 +587,6 @@ watch(businessId, () => {
     >
       {{ error }}
     </p>
-
-    <!-- Historical tax table snapshot picker -->
-    <section
-      v-if="config.mode === 'history'"
-      class="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-surface p-4 shadow-sm"
-    >
-      <FormField label="Tax history" class="min-w-[260px] flex-1">
-        <SelectInput
-          :model-value="historyId"
-          :options="historyList.map((item) => ({
-            value: item.id,
-            label: `${item.title} - ${formatDate(item.createdAt)}`,
-          }))"
-          placeholder="Select Tax History"
-          @update:model-value="historyId = String($event); onHistoryChange()"
-        />
-      </FormField>
-      <p v-if="!historyList.length" class="text-xs text-ink-faint">
-        No tax table history saved yet. Save a snapshot from the Tax Table screen.
-      </p>
-    </section>
 
     <!-- Singleton form (IRS signature, pay month) -->
     <section
@@ -887,6 +877,123 @@ watch(businessId, () => {
         <BaseButton variant="secondary" :disabled="busy" @click="childDialog = false">Cancel</BaseButton>
         <BaseButton type="button" :disabled="busy" @click="saveChild">
           {{ busy ? 'Saving…' : 'Save' }}
+        </BaseButton>
+      </template>
+    </ModalShell>
+
+    <!-- Tax table history: saved snapshots of the live table -->
+    <section
+      v-if="config.history"
+      aria-label="Tax table history"
+      class="space-y-4 rounded-xl border border-line bg-surface p-5 shadow-sm"
+    >
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-semibold text-ink">Tax table history</h2>
+          <p class="mt-1 text-xs text-ink-faint">
+            Saved snapshots of the tax table. Preview one, restore it as the live table or delete it.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <BaseButton
+            variant="secondary"
+            icon="arrow-path"
+            :disabled="busy || loading || !selectedHistory"
+            @click="confirmRestore"
+          >
+            Restore as live table
+          </BaseButton>
+          <BaseButton
+            variant="danger"
+            icon="trash"
+            :disabled="busy || loading || !selectedHistory"
+            @click="confirmHistoryDelete"
+          >
+            Delete snapshot
+          </BaseButton>
+        </div>
+      </div>
+      <FormField label="Snapshot" class="min-w-[260px] max-w-xl">
+        <SelectInput
+          :model-value="historyId"
+          :options="historyList.map((item) => ({
+            value: item.id,
+            label: `${item.title} - ${formatDate(item.createdAt)}`,
+          }))"
+          placeholder="Select a snapshot"
+          @update:model-value="historyId = String($event)"
+        />
+      </FormField>
+      <p v-if="historyLoadError" role="alert" class="text-xs text-rose-600">{{ historyLoadError }}</p>
+      <p v-else-if="!historyList.length" class="text-xs text-ink-faint">
+        No tax table history saved yet. Use Save to history to snapshot the live table.
+      </p>
+      <div v-if="selectedHistory" class="overflow-x-auto rounded-lg border border-line">
+        <table class="w-full min-w-[480px] text-left text-xs">
+          <caption class="sr-only">Bands in {{ selectedHistory.title }}</caption>
+          <thead class="bg-canvas text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+            <tr>
+              <th
+                v-for="column in config.columns"
+                :key="column.key"
+                class="px-4 py-3"
+                :class="column.align === 'right' ? 'text-right' : ''"
+              >
+                {{ column.label }}
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line">
+            <tr v-if="!(selectedHistory.taxTableList || []).length">
+              <td :colspan="config.columns.length" class="px-4 py-4 text-center text-ink-faint">
+                This snapshot has no tax bands.
+              </td>
+            </tr>
+            <tr v-for="(band, index) in selectedHistory.taxTableList || []" :key="index">
+              <td
+                v-for="column in config.columns"
+                :key="column.key"
+                class="px-4 py-3"
+                :class="column.align === 'right' ? 'text-right' : ''"
+              >
+                {{ cellText(band, column.key) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Restore tax table history modal -->
+    <ModalShell v-if="restoreOpen" :open="restoreOpen" title="Restore tax table" @close="restoreOpen = false">
+      <p class="text-sm text-ink-soft">
+        Replace the live tax table with “{{ selectedHistory?.title }}”? The current bands will be replaced by the
+        {{ selectedHistory?.taxTableList?.length || 0 }} bands in this snapshot.
+      </p>
+      <p v-if="historyActionError" role="alert" class="mt-3 text-xs text-rose-600">{{ historyActionError }}</p>
+      <template #footer>
+        <BaseButton variant="secondary" :disabled="busy" @click="restoreOpen = false">Cancel</BaseButton>
+        <BaseButton :disabled="busy" @click="restoreHistory">
+          {{ busy ? 'Restoring…' : 'Restore' }}
+        </BaseButton>
+      </template>
+    </ModalShell>
+
+    <!-- Delete tax table history modal -->
+    <ModalShell
+      v-if="historyDeleteOpen"
+      :open="historyDeleteOpen"
+      title="Delete snapshot"
+      @close="historyDeleteOpen = false"
+    >
+      <p class="text-sm text-ink-soft">
+        Delete “{{ selectedHistory?.title }}”? This is a soft deletion. The live tax table is not changed.
+      </p>
+      <p v-if="historyActionError" role="alert" class="mt-3 text-xs text-rose-600">{{ historyActionError }}</p>
+      <template #footer>
+        <BaseButton variant="secondary" :disabled="busy" @click="historyDeleteOpen = false">Cancel</BaseButton>
+        <BaseButton variant="danger" :disabled="busy" @click="deleteHistory">
+          {{ busy ? 'Deleting…' : 'Delete' }}
         </BaseButton>
       </template>
     </ModalShell>
