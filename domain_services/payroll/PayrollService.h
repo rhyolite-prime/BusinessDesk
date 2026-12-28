@@ -23,9 +23,11 @@ class PayrollService {
 public:
   // resource: URL segment, e.g. "employee-categories", "allowance-types".
   // action: list | get | create | update | delete | save | restore.
+  // unitId: the accounting unit (business) whose setups are read or written.
+  // It is checked against the tenant and the signed-in user before use.
   static drogon::Task<dto::BaseApiResponse>
   execute(std::string resource, std::string action, std::string id,
-          Json::Value body, utils::AuditIdentity identity);
+          Json::Value body, utils::AuditIdentity identity, std::string unitId);
 };
 
 } // namespace business_desk::domain_services

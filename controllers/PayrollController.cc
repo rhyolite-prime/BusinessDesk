@@ -49,9 +49,11 @@ drogon::Task<drogon::HttpResponsePtr> run(drogon::HttpRequestPtr req,
   if (req->getMethod() == drogon::Get && method == "list")
     mergeParentFilters(req, body);
 
+  // Every payroll setup call is scoped to one business (accounting unit).
+  const auto unitId = req->getParameter("accountingUnitId");
   const auto result = co_await business_desk::domain_services::PayrollService::
       execute(resource, actionFor(resource, method), id, body,
-              business_desk::utils::extractAuditIdentity(req));
+              business_desk::utils::extractAuditIdentity(req), unitId);
 
   auto r = drogon::HttpResponse::newHttpJsonResponse(result.toJson());
   r->addHeader("Cache-Control", "no-store");

@@ -4,6 +4,17 @@ import type { SetupConfig, SetupField } from '../../features/payroll/setup-confi
 
 const props = defineProps<{ config: SetupConfig }>()
 const request = useRequestFetch()
+const { businessId, ensureBusiness } = useActiveBusiness()
+
+// Payroll setups are per business: every call carries the business selected in
+// the global dropdown, and switching the dropdown reloads the page.
+function withBusiness(url: string): string {
+  const sep = url.includes('?') ? '&' : '?'
+  return `${url}${sep}accountingUnitId=${encodeURIComponent(businessId.value)}`
+}
+function scopedRequest(url: string, options?: Record<string, any>) {
+  return (request as any)(withBusiness(url), options)
+}
 
 const apiBase = `/api/payroll/${props.config.resource}`
 const config = props.config
@@ -144,10 +155,18 @@ function fieldOptions(field: SetupField): Array<{ value: string | number; label:
 type SetupRecord = Record<string, any>
 
 async function load() {
+  if (!businessId.value) await ensureBusiness()
+  if (!businessId.value) {
+    error.value = 'Select a business to view payroll setups.'
+    rows.value = []
+    return
+  }
+  const unit = businessId.value
   loading.value = true
   error.value = ''
   try {
-    const data = (await request(apiBase)) as SetupRecord
+    const data = (await scopedRequest(apiBase)) as SetupRecord
+    if (unit !== businessId.value) return
     if (config.mode === 'compound') {
       rows.value = (data?.[config.listKey || ''] as SetupRecord[]) || []
       options.employeeCategories = (data?.employeeCategories || []) as Array<{ id: string; name: string }>
@@ -176,9 +195,9 @@ async function load() {
     }
     childRows.value = children
   } catch (e) {
-    error.value = message(e)
+    if (unit === businessId.value) error.value = message(e)
   } finally {
-    loading.value = false
+    if (unit === businessId.value) loading.value = false
   }
 }
 
@@ -202,8 +221,8 @@ async function save() {
   formError.value = ''
   try {
     const body = payload(config.fields, form)
-    if (editing.value) await request(`${apiBase}/${editing.value.id}`, { method: 'PUT', body })
-    else await request(apiBase, { method: 'POST', body })
+    if (editing.value) await scopedRequest(`${apiBase}/${editing.value.id}`, { method: 'PUT', body })
+    else await scopedRequest(apiBase, { method: 'POST', body })
     notice.value = editing.value ? config.messages.updated : config.messages.created
     dialog.value = false
     editing.value = null
@@ -221,7 +240,7 @@ async function saveSingleton() {
   formError.value = ''
   try {
     const body = payload(config.fields, form)
-    await request(apiBase, { method: 'POST', body })
+    await scopedRequest(apiBase, { method: 'POST', body })
     notice.value = config.messages.created
     await load()
   } catch (e) {
@@ -241,7 +260,7 @@ async function remove() {
   busy.value = true
   deleteError.value = ''
   try {
-    await request(`${apiBase}/${deleteTarget.value.id}`, {
+    await scopedRequest(`${apiBase}/${deleteTarget.value.id}`, {
       method: 'DELETE',
       body: { version: deleteTarget.value.version },
     })
@@ -332,11 +351,11 @@ async function saveChild() {
     for (const [key] of Object.entries(config.child.inherit || {}))
       body[key] = childForm[key] ?? null
     if (childEditing.value)
-      await request(`/api/payroll/${config.child.resource}/${childEditing.value.id}`, {
+      await scopedRequest(`/api/payroll/${config.child.resource}/${childEditing.value.id}`, {
         method: 'PUT',
         body,
       })
-    else await request(`/api/payroll/${config.child.resource}`, { method: 'POST', body })
+    else await scopedRequest(`/api/payroll/${config.child.resource}`, { method: 'POST', body })
     notice.value = childEditing.value
       ? `${config.messages.updated}`
       : childLabel('created')
@@ -379,7 +398,7 @@ async function removeChild() {
   busy.value = true
   childDeleteError.value = ''
   try {
-    await request(
+    await scopedRequest(
       `/api/payroll/${config.child.resource}/${childDeleteTarget.value.row.id}`,
       {
         method: 'DELETE',
@@ -401,7 +420,7 @@ async function saveHistory() {
   historySaveBusy.value = true
   historyError.value = ''
   try {
-    await request('/api/payroll/tax-table-history', {
+    await scopedRequest('/api/payroll/tax-table-history', {
       method: 'POST',
       body: { title: historyTitle.value },
     })
@@ -428,7 +447,7 @@ async function restoreHistory() {
   busy.value = true
   error.value = ''
   try {
-    await request(`/api/payroll/tax-table-history/${selectedHistory.value.id}/restore`, {
+    await scopedRequest(`/api/payroll/tax-table-history/${selectedHistory.value.id}/restore`, {
       method: 'POST',
     })
     notice.value = 'Tax table history restored.'
@@ -444,7 +463,7 @@ async function deleteHistory() {
   busy.value = true
   error.value = ''
   try {
-    await request(`/api/payroll/tax-table-history/${selectedHistory.value.id}`, {
+    await scopedRequest(`/api/payroll/tax-table-history/${selectedHistory.value.id}`, {
       method: 'DELETE',
       body: { version: selectedHistory.value.version },
     })
@@ -470,6 +489,12 @@ const formatDate = (value?: string) => {
 }
 
 onMounted(load)
+watch(businessId, () => {
+  rows.value = []
+  childRows.value = {}
+  historyList.value = []
+  void load()
+})
 </script>
 
 <template>

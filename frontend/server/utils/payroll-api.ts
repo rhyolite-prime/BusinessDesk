@@ -79,6 +79,14 @@ export async function payrollRequest(
     throw createError({ statusCode: 400, statusMessage: 'Invalid record ID.' })
   if (action && action !== 'restore')
     throw createError({ statusCode: 400, statusMessage: 'Invalid action.' })
+  // Every payroll setup call is scoped to one business (accounting unit).
+  const query = getQuery(event)
+  const accountingUnitId = String(query.accountingUnitId || '')
+  if (!uuidPattern.test(accountingUnitId))
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Select a business before using payroll setups.',
+    })
 
   const config = useRuntimeConfig(event)
   const base = String(
@@ -103,7 +111,7 @@ export async function payrollRequest(
     response = await $fetch(path.join('/'), {
       method,
       body: method === 'GET' ? undefined : await readBody(event),
-      query: method === 'GET' ? getQuery(event) : undefined,
+      query: { ...query, accountingUnitId },
       retry: 0,
       timeout: 20000,
       headers: { authorization: `Bearer ${accessToken}` },
