@@ -681,7 +681,7 @@ watch(businessId, () => {
                   <td :colspan="config.columns.length + 2" class="bg-canvas/60 px-4 py-4">
                     <div class="mb-3 flex items-center justify-between">
                       <p class="text-xs font-semibold text-ink-soft">
-                        {{ config.child.listKey === 'payCalendarDetails' ? 'Monthly details' : 'Rates / notches' }}
+                        {{ config.child.listKey === 'payCalendarDetails' ? 'Monthly details' : 'Rates' }}
                       </p>
                       <BaseButton size="sm" icon="plus" :disabled="busy" @click="openChildCreate(row.id, row)">
                         Add
