@@ -49,8 +49,7 @@ CREATE TABLE pay_employee_categories (
     version integer NOT NULL DEFAULT 1 CHECK (version > 0),
     FOREIGN KEY (tenant_id, accounting_unit_id)
         REFERENCES core_accounting_units (tenant_id, id),
-    UNIQUE (tenant_id, id),
-    UNIQUE (tenant_id, accounting_unit_id, id)
+    UNIQUE (tenant_id, id)
 );
 CREATE UNIQUE INDEX uq_pay_employee_categories_live_name
     ON pay_employee_categories (tenant_id, accounting_unit_id, lower(btrim(name))) WHERE is_deleted = false;
@@ -261,8 +260,7 @@ CREATE TABLE pay_allowance_types (
     version integer NOT NULL DEFAULT 1 CHECK (version > 0),
     FOREIGN KEY (tenant_id, accounting_unit_id)
         REFERENCES core_accounting_units (tenant_id, id),
-    UNIQUE (tenant_id, id),
-    UNIQUE (tenant_id, accounting_unit_id, id)
+    UNIQUE (tenant_id, id)
 );
 CREATE UNIQUE INDEX uq_pay_allowance_types_live_name
     ON pay_allowance_types (tenant_id, accounting_unit_id, lower(btrim(name))) WHERE is_deleted = false;
@@ -273,8 +271,8 @@ CREATE TABLE pay_allowance_rates (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),
     accounting_unit_id uuid NOT NULL,
-    allowance_type_id uuid NOT NULL,
-    employee_category_id uuid,
+    allowance_type_id uuid NOT NULL REFERENCES pay_allowance_types(id) ON DELETE CASCADE,
+    employee_category_id uuid REFERENCES pay_employee_categories(id) ON DELETE SET NULL,
     fixed_amount boolean NOT NULL DEFAULT false,
     amount numeric(18,4) NOT NULL DEFAULT 0 CHECK (amount >= 0),
     percentage_basic numeric(18,6) NOT NULL DEFAULT 0 CHECK (percentage_basic >= 0),
@@ -291,10 +289,6 @@ CREATE TABLE pay_allowance_rates (
     version integer NOT NULL DEFAULT 1 CHECK (version > 0),
     FOREIGN KEY (tenant_id, accounting_unit_id)
         REFERENCES core_accounting_units (tenant_id, id),
-    FOREIGN KEY (tenant_id, accounting_unit_id, allowance_type_id)
-        REFERENCES pay_allowance_types (tenant_id, accounting_unit_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (tenant_id, accounting_unit_id, employee_category_id)
-        REFERENCES pay_employee_categories (tenant_id, accounting_unit_id, id) ON DELETE SET NULL (employee_category_id),
     UNIQUE (tenant_id, id)
 );
 CREATE INDEX ix_pay_allowance_rates_type
@@ -322,8 +316,7 @@ CREATE TABLE pay_deduction_types (
     version integer NOT NULL DEFAULT 1 CHECK (version > 0),
     FOREIGN KEY (tenant_id, accounting_unit_id)
         REFERENCES core_accounting_units (tenant_id, id),
-    UNIQUE (tenant_id, id),
-    UNIQUE (tenant_id, accounting_unit_id, id)
+    UNIQUE (tenant_id, id)
 );
 CREATE UNIQUE INDEX uq_pay_deduction_types_live_name
     ON pay_deduction_types (tenant_id, accounting_unit_id, lower(btrim(name))) WHERE is_deleted = false;
@@ -334,8 +327,8 @@ CREATE TABLE pay_deduction_rates (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),
     accounting_unit_id uuid NOT NULL,
-    deduction_type_id uuid NOT NULL,
-    employee_category_id uuid,
+    deduction_type_id uuid NOT NULL REFERENCES pay_deduction_types(id) ON DELETE CASCADE,
+    employee_category_id uuid REFERENCES pay_employee_categories(id) ON DELETE SET NULL,
     fixed_amount boolean NOT NULL DEFAULT false,
     amount numeric(18,4) NOT NULL DEFAULT 0 CHECK (amount >= 0),
     percentage_basic numeric(18,6) NOT NULL DEFAULT 0 CHECK (percentage_basic >= 0),
@@ -351,10 +344,6 @@ CREATE TABLE pay_deduction_rates (
     version integer NOT NULL DEFAULT 1 CHECK (version > 0),
     FOREIGN KEY (tenant_id, accounting_unit_id)
         REFERENCES core_accounting_units (tenant_id, id),
-    FOREIGN KEY (tenant_id, accounting_unit_id, deduction_type_id)
-        REFERENCES pay_deduction_types (tenant_id, accounting_unit_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (tenant_id, accounting_unit_id, employee_category_id)
-        REFERENCES pay_employee_categories (tenant_id, accounting_unit_id, id) ON DELETE SET NULL (employee_category_id),
     UNIQUE (tenant_id, id)
 );
 CREATE INDEX ix_pay_deduction_rates_type
@@ -382,8 +371,7 @@ CREATE TABLE pay_overtime_types (
     version integer NOT NULL DEFAULT 1 CHECK (version > 0),
     FOREIGN KEY (tenant_id, accounting_unit_id)
         REFERENCES core_accounting_units (tenant_id, id),
-    UNIQUE (tenant_id, id),
-    UNIQUE (tenant_id, accounting_unit_id, id)
+    UNIQUE (tenant_id, id)
 );
 CREATE UNIQUE INDEX uq_pay_overtime_types_live_name
     ON pay_overtime_types (tenant_id, accounting_unit_id, lower(btrim(name))) WHERE is_deleted = false;
@@ -394,8 +382,8 @@ CREATE TABLE pay_overtime_rates (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),
     accounting_unit_id uuid NOT NULL,
-    overtime_type_id uuid NOT NULL,
-    employee_category_id uuid,
+    overtime_type_id uuid NOT NULL REFERENCES pay_overtime_types(id) ON DELETE CASCADE,
+    employee_category_id uuid REFERENCES pay_employee_categories(id) ON DELETE SET NULL,
     fixed_amount boolean NOT NULL DEFAULT false,
     amount numeric(18,4) NOT NULL DEFAULT 0 CHECK (amount >= 0),
     percentage_basic numeric(18,6) NOT NULL DEFAULT 0 CHECK (percentage_basic >= 0),
@@ -415,10 +403,6 @@ CREATE TABLE pay_overtime_rates (
     version integer NOT NULL DEFAULT 1 CHECK (version > 0),
     FOREIGN KEY (tenant_id, accounting_unit_id)
         REFERENCES core_accounting_units (tenant_id, id),
-    FOREIGN KEY (tenant_id, accounting_unit_id, overtime_type_id)
-        REFERENCES pay_overtime_types (tenant_id, accounting_unit_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (tenant_id, accounting_unit_id, employee_category_id)
-        REFERENCES pay_employee_categories (tenant_id, accounting_unit_id, id) ON DELETE SET NULL (employee_category_id),
     UNIQUE (tenant_id, id)
 );
 CREATE INDEX ix_pay_overtime_rates_type
@@ -447,8 +431,7 @@ CREATE TABLE pay_bik_types (
     version integer NOT NULL DEFAULT 1 CHECK (version > 0),
     FOREIGN KEY (tenant_id, accounting_unit_id)
         REFERENCES core_accounting_units (tenant_id, id),
-    UNIQUE (tenant_id, id),
-    UNIQUE (tenant_id, accounting_unit_id, id)
+    UNIQUE (tenant_id, id)
 );
 CREATE UNIQUE INDEX uq_pay_bik_types_live_name
     ON pay_bik_types (tenant_id, accounting_unit_id, lower(btrim(name))) WHERE is_deleted = false;
@@ -459,9 +442,9 @@ CREATE TABLE pay_bik_rates (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),
     accounting_unit_id uuid NOT NULL,
-    bik_type_id uuid NOT NULL,
-    employee_category_id uuid,
-    allowance_type_id uuid,
+    bik_type_id uuid NOT NULL REFERENCES pay_bik_types(id) ON DELETE CASCADE,
+    employee_category_id uuid REFERENCES pay_employee_categories(id) ON DELETE SET NULL,
+    allowance_type_id uuid REFERENCES pay_allowance_types(id) ON DELETE SET NULL,
     fixed_amount boolean NOT NULL DEFAULT false,
     amount numeric(18,4) NOT NULL DEFAULT 0 CHECK (amount >= 0),
     percentage_basic numeric(18,6) NOT NULL DEFAULT 0 CHECK (percentage_basic >= 0),
@@ -476,12 +459,6 @@ CREATE TABLE pay_bik_rates (
     version integer NOT NULL DEFAULT 1 CHECK (version > 0),
     FOREIGN KEY (tenant_id, accounting_unit_id)
         REFERENCES core_accounting_units (tenant_id, id),
-    FOREIGN KEY (tenant_id, accounting_unit_id, bik_type_id)
-        REFERENCES pay_bik_types (tenant_id, accounting_unit_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (tenant_id, accounting_unit_id, employee_category_id)
-        REFERENCES pay_employee_categories (tenant_id, accounting_unit_id, id) ON DELETE SET NULL (employee_category_id),
-    FOREIGN KEY (tenant_id, accounting_unit_id, allowance_type_id)
-        REFERENCES pay_allowance_types (tenant_id, accounting_unit_id, id) ON DELETE SET NULL (allowance_type_id),
     UNIQUE (tenant_id, id)
 );
 CREATE INDEX ix_pay_bik_rates_type
