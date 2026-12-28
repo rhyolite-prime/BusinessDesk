@@ -458,12 +458,6 @@ drogon::Task<Result> exec(std::shared_ptr<drogon::orm::Transaction> tx, const st
   return execOn(std::move(tx), sql, p);
 }
 
-drogon::Task<bool> exists(DbClientPtr db, const std::string &sql,
-                          std::vector<std::string> params) {
-  auto rows = co_await exec(std::move(db), sql, params);
-  co_return !rows.empty();
-}
-
 drogon::Task<bool> exists(std::shared_ptr<drogon::orm::Transaction> tx, const std::string &sql,
                           std::vector<std::string> params) {
   auto rows = co_await exec(std::move(tx), sql, params);
