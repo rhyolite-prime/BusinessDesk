@@ -4,6 +4,7 @@ import type { PayrollDemoRecord } from '../../features/payroll/demo-data'
 import { buildPayrollPageSeed, usePayrollDemoData } from '../../features/payroll/demo-data'
 import type { PayrollPageDefinition } from '../../features/payroll/catalog'
 import { sectionLabel } from '../../features/payroll/catalog'
+import { getPayrollSetupConfig } from '../../features/payroll/setup-config'
 
 interface PayrollColumn {
   key: string
@@ -14,6 +15,10 @@ interface PayrollColumn {
 }
 
 const props = defineProps<{ page: PayrollPageDefinition }>()
+
+// Setup screens are live CRUD screens backed by the payroll API; everything
+// else keeps the guided demo behaviour.
+const liveSetupConfig = getPayrollSetupConfig(props.page.id)
 
 const payroll = usePayrollDemoData()
 const toast = useToast()
@@ -520,7 +525,8 @@ function openFilePicker() {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <PayrollSetupPage v-if="liveSetupConfig" :config="liveSetupConfig" />
+  <div v-else class="space-y-6">
     <PageHeader :title="page.title" :subtitle="page.description" :icon="page.icon">
       <BaseButton to="/payroll" variant="secondary" size="sm"><ArrowRight :size="14" class="rotate-180" /> Dashboard</BaseButton>
       <BaseButton v-if="isEditable && !isInitialization && !isApprovalPage" size="sm" @click="openCreate"><Plus :size="15" /> Add {{ page.title.toLowerCase().includes('employee') ? 'employee' : 'record' }}</BaseButton>
