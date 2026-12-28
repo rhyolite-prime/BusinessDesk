@@ -919,9 +919,12 @@ drogon::Task<dto::BaseApiResponse> runCompoundList(const std::string &resource,
       if (!byType.count(typeId)) {
         byType[typeId] = Json::arrayValue;
       }
-      byType[typeId].append(rateRecord(row, "allowance_type_name",
-                                      "employee_category_name",
-                                      "allowance_type_name"));
+      Json::Value item = rateRecord(row, "allowance_type_name",
+                                    "employee_category_name",
+                                    "allowance_type_name");
+      item["prorate"] = row["prorate"].as<bool>();
+      item["applyBackpay"] = row["apply_backpay"].as<bool>();
+      byType[typeId].append(item);
     }
     Json::Value list = Json::arrayValue;
     for (const auto &row : types) {
@@ -955,9 +958,11 @@ drogon::Task<dto::BaseApiResponse> runCompoundList(const std::string &resource,
       const auto typeId = row["deduction_type_id"].as<std::string>();
       if (!byType.count(typeId))
         byType[typeId] = Json::arrayValue;
-      byType[typeId].append(rateRecord(row, "deduction_type_name",
-                                       "employee_category_name",
-                                       "deduction_type_name"));
+      Json::Value item = rateRecord(row, "deduction_type_name",
+                                    "employee_category_name",
+                                    "deduction_type_name");
+      item["prorate"] = row["prorate"].as<bool>();
+      byType[typeId].append(item);
     }
     Json::Value list = Json::arrayValue;
     for (const auto &row : types) {
