@@ -642,9 +642,9 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
                                       const Json::Value &b,
                                       const utils::AuditIdentity &who,
                                       const std::string &unit) {
-  // Every co_await operand below is built into a named local before the
-  // await. Temporaries (concatenated strings, braced vectors) that live across
-  // a suspension point are what GCC 11 fails on in coroutine lowering.
+  // Argument vectors are named locals, never braced temporaries inside a
+  // co_await expression: g++ rejects those ("array used as initializer") and
+  // gcc 11 hits an internal compiler error while lowering the coroutine.
   dto::BaseApiResponse r;
 
   if (action == "list") {
@@ -808,12 +808,13 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
 drogon::Task<Json::Value> accountOptions(DbClientPtr db,
                                          const std::string &tenant,
                                          const std::string &unit) {
+  const std::vector<std::string> args_811{tenant, unit};
   auto rows = co_await exec(
       db,
       "SELECT id,account_name,account_number FROM gl_accounts WHERE "
       "tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false ORDER BY "
       "account_number,id",
-      std::vector<std::string>{tenant, unit});
+      args_811);
   Json::Value list = Json::arrayValue;
   for (const auto &row : rows) {
     Json::Value item;
@@ -828,11 +829,12 @@ drogon::Task<Json::Value> accountOptions(DbClientPtr db,
 drogon::Task<Json::Value> employeeCategoryOptions(DbClientPtr db,
                                                   const std::string &tenant,
                                                   const std::string &unit) {
+  const std::vector<std::string> args_831{tenant, unit};
   auto rows = co_await exec(
       db,
       "SELECT id,name FROM pay_employee_categories WHERE tenant_id=$1 AND "
       "accounting_unit_id=$2 AND is_deleted=false ORDER BY lower(name),id",
-      std::vector<std::string>{tenant, unit});
+      args_831);
   Json::Value list = Json::arrayValue;
   for (const auto &row : rows) {
     Json::Value item;
@@ -846,11 +848,12 @@ drogon::Task<Json::Value> employeeCategoryOptions(DbClientPtr db,
 drogon::Task<Json::Value> allowanceTypeOptions(DbClientPtr db,
                                                const std::string &tenant,
                                                const std::string &unit) {
+  const std::vector<std::string> args_849{tenant, unit};
   auto rows = co_await exec(
       db,
       "SELECT id,name FROM pay_allowance_types WHERE tenant_id=$1 AND "
       "accounting_unit_id=$2 AND is_deleted=false ORDER BY lower(name),id",
-      std::vector<std::string>{tenant, unit});
+      args_849);
   Json::Value list = Json::arrayValue;
   for (const auto &row : rows) {
     Json::Value item;
@@ -904,11 +907,13 @@ drogon::Task<dto::BaseApiResponse> runCompoundList(const std::string &resource,
   auto db = drogon::app().getDbClient();
 
   if (resource == "allowance-types") {
+    const std::vector<std::string> args_907{who.tenantId, unit};
     auto types = co_await exec(
         db,
         "SELECT * FROM pay_allowance_types WHERE tenant_id=$1 AND "
         "accounting_unit_id=$2 AND is_deleted=false ORDER BY lower(name),id",
-        std::vector<std::string>{who.tenantId, unit});
+        args_907);
+    const std::vector<std::string> args_912{who.tenantId, unit};
     auto rates = co_await exec(
         db,
         "SELECT r.*, t.name AS allowance_type_name, c.name AS "
@@ -917,7 +922,7 @@ drogon::Task<dto::BaseApiResponse> runCompoundList(const std::string &resource,
         "t.is_deleted=false LEFT JOIN pay_employee_categories c ON "
         "c.id=r.employee_category_id AND c.is_deleted=false WHERE "
         "r.tenant_id=$1 AND r.accounting_unit_id=$2 AND r.is_deleted=false",
-        std::vector<std::string>{who.tenantId, unit});
+        args_912);
     Json::Value grouped = Json::arrayValue;
     std::map<std::string, Json::Value> byType;
     for (const auto &row : rates) {
@@ -945,11 +950,13 @@ drogon::Task<dto::BaseApiResponse> runCompoundList(const std::string &resource,
     r.result["employeeCategories"] =
         co_await employeeCategoryOptions(db, who.tenantId, unit);
   } else if (resource == "deduction-types") {
+    const std::vector<std::string> args_948{who.tenantId, unit};
     auto types = co_await exec(
         db,
         "SELECT * FROM pay_deduction_types WHERE tenant_id=$1 AND "
         "accounting_unit_id=$2 AND is_deleted=false ORDER BY lower(name),id",
-        std::vector<std::string>{who.tenantId, unit});
+        args_948);
+    const std::vector<std::string> args_953{who.tenantId, unit};
     auto rates = co_await exec(
         db,
         "SELECT r.*, t.name AS deduction_type_name, c.name AS "
@@ -958,7 +965,7 @@ drogon::Task<dto::BaseApiResponse> runCompoundList(const std::string &resource,
         "t.is_deleted=false LEFT JOIN pay_employee_categories c ON "
         "c.id=r.employee_category_id AND c.is_deleted=false WHERE "
         "r.tenant_id=$1 AND r.accounting_unit_id=$2 AND r.is_deleted=false",
-        std::vector<std::string>{who.tenantId, unit});
+        args_953);
     std::map<std::string, Json::Value> byType;
     for (const auto &row : rates) {
       const auto typeId = row["deduction_type_id"].as<std::string>();
@@ -982,11 +989,13 @@ drogon::Task<dto::BaseApiResponse> runCompoundList(const std::string &resource,
     r.result["employeeCategories"] =
         co_await employeeCategoryOptions(db, who.tenantId, unit);
   } else if (resource == "overtime-types") {
+    const std::vector<std::string> args_985{who.tenantId, unit};
     auto types = co_await exec(
         db,
         "SELECT * FROM pay_overtime_types WHERE tenant_id=$1 AND "
         "accounting_unit_id=$2 AND is_deleted=false ORDER BY lower(name),id",
-        std::vector<std::string>{who.tenantId, unit});
+        args_985);
+    const std::vector<std::string> args_990{who.tenantId, unit};
     auto rates = co_await exec(
         db,
         "SELECT r.*, t.name AS overtime_type_name, c.name AS "
@@ -995,7 +1004,7 @@ drogon::Task<dto::BaseApiResponse> runCompoundList(const std::string &resource,
         "t.is_deleted=false LEFT JOIN pay_employee_categories c ON "
         "c.id=r.employee_category_id AND c.is_deleted=false WHERE "
         "r.tenant_id=$1 AND r.accounting_unit_id=$2 AND r.is_deleted=false",
-        std::vector<std::string>{who.tenantId, unit});
+        args_990);
     std::map<std::string, Json::Value> byType;
     for (const auto &row : rates) {
       const auto typeId = row["overtime_type_id"].as<std::string>();
@@ -1023,11 +1032,13 @@ drogon::Task<dto::BaseApiResponse> runCompoundList(const std::string &resource,
     r.result["employeeCategories"] =
         co_await employeeCategoryOptions(db, who.tenantId, unit);
   } else if (resource == "bik-types") {
+    const std::vector<std::string> args_1026{who.tenantId, unit};
     auto types = co_await exec(
         db,
         "SELECT * FROM pay_bik_types WHERE tenant_id=$1 AND "
         "accounting_unit_id=$2 AND is_deleted=false ORDER BY lower(name),id",
-        std::vector<std::string>{who.tenantId, unit});
+        args_1026);
+    const std::vector<std::string> args_1031{who.tenantId, unit};
     auto rates = co_await exec(
         db,
         "SELECT r.*, t.name AS bik_type_name, c.name AS "
@@ -1038,7 +1049,7 @@ drogon::Task<dto::BaseApiResponse> runCompoundList(const std::string &resource,
         "pay_allowance_types a ON a.id=r.allowance_type_id AND "
         "a.is_deleted=false WHERE r.tenant_id=$1 AND "
         "r.accounting_unit_id=$2 AND r.is_deleted=false",
-        std::vector<std::string>{who.tenantId, unit});
+        args_1031);
     std::map<std::string, Json::Value> byType;
     for (const auto &row : rates) {
       const auto typeId = row["bik_type_id"].as<std::string>();
@@ -1078,12 +1089,14 @@ drogon::Task<dto::BaseApiResponse> runNestedList(const std::string &resource,
   auto db = drogon::app().getDbClient();
 
   if (resource == "salary-grades") {
+    const std::vector<std::string> args_1081{who.tenantId, unit};
     auto grades = co_await exec(
         db,
         "SELECT * FROM pay_salary_grades WHERE tenant_id=$1 AND "
         "accounting_unit_id=$2 AND is_deleted=false ORDER BY "
         "lower(name),id",
-        std::vector<std::string>{who.tenantId, unit});
+        args_1081);
+    const std::vector<std::string> args_1087{who.tenantId, unit};
     auto notches = co_await exec(
         db,
         "SELECT s.*, g.name AS salary_grade_name FROM pay_salary_notches s "
@@ -1091,7 +1104,7 @@ drogon::Task<dto::BaseApiResponse> runNestedList(const std::string &resource,
         "g.is_deleted=false WHERE s.tenant_id=$1 AND "
         "s.accounting_unit_id=$2 AND s.is_deleted=false ORDER BY "
         "s.created_at,s.id",
-        std::vector<std::string>{who.tenantId, unit});
+        args_1087);
     std::map<std::string, Json::Value> byGrade;
     for (const auto &row : notches) {
       const auto gradeId = row["salary_grade_id"].as<std::string>();
@@ -1116,18 +1129,20 @@ drogon::Task<dto::BaseApiResponse> runNestedList(const std::string &resource,
     }
     r.result = list;
   } else if (resource == "pay-calendars") {
+    const std::vector<std::string> args_1119{who.tenantId, unit};
     auto calendars = co_await exec(
         db,
         "SELECT * FROM pay_calendars WHERE tenant_id=$1 AND "
         "accounting_unit_id=$2 AND is_deleted=false ORDER BY year,id",
-        std::vector<std::string>{who.tenantId, unit});
+        args_1119);
+    const std::vector<std::string> args_1124{who.tenantId, unit};
     auto details = co_await exec(
         db,
         "SELECT d.* FROM pay_calendar_details d JOIN pay_calendars c ON "
         "c.id=d.pay_calendar_id AND c.is_deleted=false WHERE d.tenant_id=$1 "
         "AND d.accounting_unit_id=$2 AND d.is_deleted=false ORDER BY "
         "d.month,d.id",
-        std::vector<std::string>{who.tenantId, unit});
+        args_1124);
     std::map<std::string, Json::Value> byCalendar;
     for (const auto &row : details) {
       const auto calendarId = row["pay_calendar_id"].as<std::string>();
@@ -1172,11 +1187,12 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
 
   if (resource == "irs-signature") {
     auto tx = co_await db->newTransactionCoro();
+    const std::vector<std::string> args_1175{who.tenantId, unit};
     auto rows = co_await exec(
         tx,
         "SELECT * FROM pay_irs_signatures WHERE tenant_id=$1 AND "
         "accounting_unit_id=$2 AND is_deleted=false LIMIT 1 FOR UPDATE",
-        std::vector<std::string>{who.tenantId, unit});
+        args_1175);
     if (action == "get" || action == "list") {
       if (!rows.empty()) {
         Json::Value item;
@@ -1199,23 +1215,25 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
     if (name.size() > 200 || title.size() > 200)
       co_return fail("validation_error", "Name and title must be 200 characters or fewer.");
     if (!rows.empty()) {
+      const std::vector<std::string> args_1202{who.tenantId, rows[0]["id"].as<std::string>(),
+                                   name, title, who.userId, unit};
       auto updated = co_await exec(
           tx,
           "UPDATE pay_irs_signatures SET name=$3,title=$4,last_modified_at="
           "now(),last_modified_by_user_id=$5,version=version+1 WHERE "
           "tenant_id=$1 AND id=$2 AND accounting_unit_id=$6 RETURNING *",
-          std::vector<std::string>{who.tenantId, rows[0]["id"].as<std::string>(),
-                                   name, title, who.userId, unit});
+          args_1202);
       r.result["id"] = updated[0]["id"].as<std::string>();
       r.result["version"] = updated[0]["version"].as<int>();
       r.result["name"] = updated[0]["name"].as<std::string>();
       r.result["title"] = updated[0]["title"].as<std::string>();
     } else {
+      const std::vector<std::string> args_1214{who.tenantId, unit, name, title, who.userId};
       auto inserted = co_await exec(
           tx,
           "INSERT INTO pay_irs_signatures(tenant_id,accounting_unit_id,name,"
           "title,created_by_user_id) VALUES($1,$2,$3,$4,$5) RETURNING *",
-          std::vector<std::string>{who.tenantId, unit, name, title, who.userId});
+          args_1214);
       r.result["id"] = inserted[0]["id"].as<std::string>();
       r.result["version"] = inserted[0]["version"].as<int>();
       r.result["name"] = inserted[0]["name"].as<std::string>();
@@ -1229,11 +1247,12 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
 
   if (resource == "pay-month") {
     auto tx = co_await db->newTransactionCoro();
+    const std::vector<std::string> args_1232{who.tenantId, unit};
     auto rows = co_await exec(
         tx,
         "SELECT * FROM pay_months WHERE tenant_id=$1 AND accounting_unit_id=$2 "
         "AND is_deleted=false LIMIT 1 FOR UPDATE",
-        std::vector<std::string>{who.tenantId, unit});
+        args_1232);
     if (action == "get" || action == "list") {
       if (!rows.empty()) {
         Json::Value item;
@@ -1273,12 +1292,13 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
   if (resource == "tax-table-history") {
     auto tx = co_await db->newTransactionCoro();
     if (action == "list") {
+      const std::vector<std::string> args_1276{who.tenantId, unit};
       auto rows = co_await exec(
           tx,
           "SELECT * FROM pay_tax_table_history WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND is_deleted=false ORDER BY created_at "
           "DESC,id",
-          std::vector<std::string>{who.tenantId, unit});
+          args_1276);
       Json::Value list = Json::arrayValue;
       for (const auto &row : rows) {
         Json::Value item;
@@ -1305,12 +1325,13 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
         co_return fail("validation_error", "Title is required.");
       if (title.size() > 200)
         co_return fail("validation_error", "Title must be 200 characters or fewer.");
+      const std::vector<std::string> args_1308{who.tenantId, unit};
       auto current = co_await exec(
           tx,
           "SELECT rate,upper_limit_of_amount FROM pay_tax_tables WHERE "
           "tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false ORDER "
           "BY upper_limit_of_amount,id",
-          std::vector<std::string>{who.tenantId, unit});
+          args_1308);
       Json::Value snapshot = Json::arrayValue;
       for (const auto &row : current) {
         Json::Value item;
@@ -1318,13 +1339,13 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
         item["upperLimitOfAmount"] = row["upper_limit_of_amount"].as<double>();
         snapshot.append(item);
       }
+      const std::vector<std::string> args_1321{who.tenantId, unit, title, jsonText(snapshot), who.userId};
       auto inserted = co_await exec(
           tx,
           "INSERT INTO pay_tax_table_history(tenant_id,accounting_unit_id,"
           "title,tax_tables,created_by_user_id) VALUES($1,$2,$3,$4::jsonb,$5) "
           "RETURNING *",
-          std::vector<std::string>{who.tenantId, unit, title, jsonText(snapshot),
-                                   who.userId});
+          args_1321);
       r.result["id"] = inserted[0]["id"].as<std::string>();
       r.result["title"] = inserted[0]["title"].as<std::string>();
       r.result["taxTableList"] = snapshot;
@@ -1334,29 +1355,32 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
       co_return r;
     }
     if (action == "restore") {
+      const std::vector<std::string> args_1337{who.tenantId, unit, id};
       auto rows = co_await exec(
           tx,
           "SELECT * FROM pay_tax_table_history WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND id=$3 AND is_deleted=false FOR UPDATE",
-          std::vector<std::string>{who.tenantId, unit, id});
+          args_1337);
       if (rows.empty()) {
         tx->rollback();
         co_return fail("not_found", "Tax table history not found.");
       }
       const auto snapshot = parseJson(rows[0]["tax_tables"].as<std::string>());
+      const std::vector<std::string> args_1347{who.tenantId, unit};
       co_await exec(
           tx,
           "DELETE FROM pay_tax_tables WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND is_deleted=false",
-          std::vector<std::string>{who.tenantId, unit});
+          args_1347);
       for (const auto &item : snapshot) {
+        const std::vector<std::string> args_1353{
+                who.tenantId, unit, decimalText(item["rate"].asDouble()),
+                decimalText(item["upperLimitOfAmount"].asDouble()), who.userId};
         co_await exec(
             tx,
             "INSERT INTO pay_tax_tables(tenant_id,accounting_unit_id,rate,"
             "upper_limit_of_amount,created_by_user_id) VALUES($1,$2,$3,$4,$5)",
-            std::vector<std::string>{
-                who.tenantId, unit, decimalText(item["rate"].asDouble()),
-                decimalText(item["upperLimitOfAmount"].asDouble()), who.userId});
+            args_1353);
       }
       if (!(co_await utils::CommitTransaction{std::move(tx)}))
         co_return fail("database_error", "Unable to restore tax table history.");
@@ -1365,21 +1389,23 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
       co_return r;
     }
     if (action == "delete") {
+      const std::vector<std::string> args_1368{who.tenantId, unit, id};
       auto rows = co_await exec(
           tx,
           "SELECT id FROM pay_tax_table_history WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND id=$3 AND is_deleted=false FOR UPDATE",
-          std::vector<std::string>{who.tenantId, unit, id});
+          args_1368);
       if (rows.empty()) {
         tx->rollback();
         co_return fail("not_found", "Tax table history not found.");
       }
+      const std::vector<std::string> args_1377{who.tenantId, unit, id, who.userId};
       co_await exec(
           tx,
           "UPDATE pay_tax_table_history SET is_deleted=true,deleted_at=now(),"
           "deleted_by_user_id=$4,version=version+1 WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND id=$3",
-          std::vector<std::string>{who.tenantId, unit, id, who.userId});
+          args_1377);
       if (!(co_await utils::CommitTransaction{std::move(tx)}))
         co_return fail("database_error", "Unable to delete tax table history.");
       r.result["id"] = id;
@@ -1465,9 +1491,11 @@ PayrollService::execute(std::string resource, std::string action,
       co_return co_await runSpecial(resource, action, id, body, identity, unitId);
 
     auto tx = co_await db->newTransactionCoro();
-    co_await exec(tx, "SET LOCAL lock_timeout='5s'", std::vector<std::string>{});
+    const std::vector<std::string> args_1468{};
+    co_await exec(tx, "SET LOCAL lock_timeout='5s'", args_1468);
+    const std::vector<std::string> args_1469{};
     co_await exec(tx, "SET LOCAL statement_timeout='15s'",
-                 std::vector<std::string>{});
+                 args_1469);
     auto r = co_await run(tx, *res, action, id, body, identity, unitId);
     if (!r.success) {
       tx->rollback();
