@@ -69,6 +69,24 @@ The schema and all unrelated generated columns/relationships are preserved.
 Current production voucher/employee services continue to use their explicit,
 tenant-scoped SQL rather than these generated navigation helpers.
 
+## Payroll rate tables use single-column parent foreign keys
+
+Drogon emits one helper per local column of a composite foreign key, and every
+payroll setup FK starts with `(tenant_id, accounting_unit_id, ...)`. A rate row
+with two or more composite parents (`pay_allowance_rates`, `pay_deduction_rates`,
+`pay_overtime_rates`, `pay_bik_rates`) therefore generated several `getTenant`
+and `getAccountingUnit` helpers that return different parent types, which C++
+rejects. These four tables keep single-column foreign keys to their type and
+category parents. Each row still carries a composite `(tenant_id,
+accounting_unit_id)` foreign key to `core_accounting_units`.
+
+Cross-business references are rejected by the application instead:
+`PayrollService` checks every parent ID in a create or update against the
+selected business before writing. Do not restore composite parent keys on these
+tables without first confirming the regenerated helper names do not collide.
+`pay_calendar_details` and `pay_salary_notches` each have one composite parent
+and keep it.
+
 ## Withholding classification schema assessment
 
 Migration `055_voucher_withholding_tax_type.sql` adds the nullable

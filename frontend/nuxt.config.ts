@@ -42,6 +42,11 @@ export default defineNuxtConfig({
     experimental: { websocket: true },
   },
 
+  // Initialize Data now lives in Preferences ("Initialize tenant business data").
+  routeRules: {
+    '/payroll/setup/initialize': { redirect: { to: '/preferences', statusCode: 302 } },
+  },
+
   runtimeConfig: {
     reconciliationApiBaseUrl: process.env.RECONCILIATION_API_BASE_URL || '',
     ledgerApiBaseUrl: process.env.LEDGER_API_BASE_URL || '',
