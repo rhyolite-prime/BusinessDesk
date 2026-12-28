@@ -20,7 +20,7 @@ export interface SetupColumn {
   key: string
   label: string
   align?: 'left' | 'right' | 'center'
-  type?: 'text' | 'number' | 'boolean'
+  type?: 'text' | 'number' | 'integer' | 'boolean'
 }
 
 export interface SetupChildConfig {
@@ -473,7 +473,7 @@ export const payrollSetupConfigs: Record<string, SetupConfig> = {
     fields: [
       { key: 'year', label: 'Year', type: 'number', required: true, min: 1900, max: 2999, step: '1' },
     ],
-    columns: [{ key: 'year', label: 'Year', align: 'right', type: 'number' }],
+    columns: [{ key: 'year', label: 'Year', align: 'right', type: 'integer' }],
     child: {
       resource: 'pay-calendar-details',
       parentKey: 'payCalendarId',
@@ -519,29 +519,6 @@ export const payrollSetupConfigs: Record<string, SetupConfig> = {
     ],
     columns: [],
     messages: { created: 'Pay month Initialized.', updated: 'Pay month Initialized.', deleted: '' },
-  },
-  'setup-historical-tax-table': {
-    id: 'setup-historical-tax-table',
-    title: 'Historical Tax Table',
-    description:
-      'Pick a saved tax table snapshot to inspect, restore it as the live table, or delete it.',
-    mode: 'history',
-    resource: 'tax-table-history',
-    fields: [],
-    columns: [
-      { key: 'rate', label: 'Rate (%)', align: 'right', type: 'number' },
-      {
-        key: 'upperLimitOfAmount',
-        label: 'Upper limit of amount',
-        align: 'right',
-        type: 'number',
-      },
-    ],
-    messages: {
-      created: '',
-      updated: '',
-      deleted: 'Tax table history deleted.',
-    },
   },
 }
 
