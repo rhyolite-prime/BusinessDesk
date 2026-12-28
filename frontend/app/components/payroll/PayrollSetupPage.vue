@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown, ChevronRight, Pencil, Trash2 } from '@lucide/vue'
-import type { SetupConfig, SetupField } from '../../features/payroll/setup-config'
+import type { SetupColumn, SetupConfig, SetupField } from '../../features/payroll/setup-config'
 
 const props = defineProps<{ config: SetupConfig }>()
 const request = useRequestFetch()
@@ -112,6 +112,12 @@ const accountName = (id?: string | null) =>
 const formatCell = (value: unknown, type?: string) => {
   if (value === null || value === undefined || value === '') return '—'
   if (type === 'boolean') return value ? 'Yes' : 'No'
+  if (type === 'integer') {
+    const n = Number(value)
+    return Number.isFinite(n)
+      ? n.toLocaleString('en-GH', { maximumFractionDigits: 0, useGrouping: false })
+      : '—'
+  }
   if (type === 'number') {
     const n = Number(value)
     return Number.isFinite(n)
@@ -121,11 +127,13 @@ const formatCell = (value: unknown, type?: string) => {
   return String(value)
 }
 
-const cellText = (row: Record<string, any>, key: string) => {
+// Display text for a table cell. Parent rows use config.columns; child rows
+// pass config.child.columns so derived columns (account, month) resolve there too.
+const cellText = (row: Record<string, any>, key: string, columns: SetupColumn[] = config.columns) => {
   if (key === 'expenseAccountName') return accountName(row.expenseAccountId)
   if (key === 'accountName') return accountName(row.accountId)
   if (key === 'monthName') return monthName(row.month)
-  const column = config.columns.find((c) => c.key === key)
+  const column = columns.find((c) => c.key === key)
   return formatCell(row[key], column?.type)
 }
 
@@ -724,7 +732,7 @@ watch(businessId, () => {
                             class="px-3 py-3"
                             :class="column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : ''"
                           >
-                            {{ formatCell(child[column.key], column.type) }}
+                            {{ cellText(child, column.key, config.child.columns) }}
                           </td>
                           <td class="px-3 py-3 text-right">
                             <BaseButton variant="ghost" size="sm" :disabled="busy" @click="openChildEdit(row.id, child)">
