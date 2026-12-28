@@ -627,8 +627,10 @@ drogon::Task<std::string> referenceErrors(std::shared_ptr<drogon::orm::Transacti
     const char *table = referenceTable(f.key);
     if (table == nullptr)
       continue;
-    if (!(co_await referenceExists(db, table, who.tenantId, unit,
-                                   b[f.key].asString())))
+    // Named locals, not temporaries, for every co_await operand.
+    const std::string targetId = b[f.key].asString();
+    const bool found = co_await referenceExists(db, table, who.tenantId, unit, targetId);
+    if (!found)
       co_return std::string(f.key) +
           " must reference a record in the selected business.";
   }
@@ -640,6 +642,9 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
                                       const Json::Value &b,
                                       const utils::AuditIdentity &who,
                                       const std::string &unit) {
+  // Every co_await operand below is built into a named local before the
+  // await. Temporaries (concatenated strings, braced vectors) that live across
+  // a suspension point are what GCC 11 fails on in coroutine lowering.
   dto::BaseApiResponse r;
 
   if (action == "list") {
@@ -663,12 +668,12 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
   }
 
   if (action == "get") {
-    auto rows = co_await exec(
-        db,
+    const std::string sql =
         "SELECT * FROM " + std::string(res.table) +
-            " WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND "
-            "is_deleted=false",
-        std::vector<std::string>{who.tenantId, unit, id});
+        " WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND "
+        "is_deleted=false";
+    const std::vector<std::string> params{who.tenantId, unit, id};
+    auto rows = co_await exec(db, sql, params);
     if (rows.empty())
       co_return fail("not_found", "Payroll setup record not found.");
     r.result = record(res, rows[0]);
@@ -682,10 +687,11 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
       co_return fail("validation_error", refError.c_str());
     if (res.name == std::string("employee-statuses") &&
         b.isMember("isDefault") && b["isDefault"].asBool()) {
-      co_await exec(db,
-                    "UPDATE pay_employee_statuses SET is_default=false WHERE "
-                    "tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false",
-                    std::vector<std::string>{who.tenantId, unit});
+      const std::string clearSql =
+          "UPDATE pay_employee_statuses SET is_default=false WHERE "
+          "tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false";
+      const std::vector<std::string> clearParams{who.tenantId, unit};
+      co_await exec(db, clearSql, clearParams);
     }
     std::string columns = "tenant_id,accounting_unit_id";
     std::string values = "$1,$2";
@@ -706,23 +712,22 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
     columns += ",created_by_user_id";
     values += ",$" + std::to_string(n++);
     params.push_back(who.userId);
-    auto inserted = co_await exec(
-        db,
-        "INSERT INTO " + std::string(res.table) + " (" + columns +
-            ") VALUES (" + values + ") RETURNING *",
-        params);
+    const std::string insertSql = "INSERT INTO " + std::string(res.table) +
+                                  " (" + columns + ") VALUES (" + values +
+                                  ") RETURNING *";
+    auto inserted = co_await exec(db, insertSql, params);
     r.result = record(res, inserted[0]);
     r.success = true;
     co_return r;
   }
 
   // update / delete: lock the target row inside the business
-  auto rows = co_await exec(
-      db,
+  const std::string lockSql =
       "SELECT * FROM " + std::string(res.table) +
-          " WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND "
-          "is_deleted=false FOR UPDATE",
-      std::vector<std::string>{who.tenantId, unit, id});
+      " WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND "
+      "is_deleted=false FOR UPDATE";
+  const std::vector<std::string> lockParams{who.tenantId, unit, id};
+  auto rows = co_await exec(db, lockSql, lockParams);
   if (rows.empty())
     co_return fail("not_found", "Payroll setup record not found.");
   if (b.isMember("version") && b["version"].isInt() &&
@@ -730,17 +735,18 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
     co_return fail("conflict", "Record changed. Reload before retrying.");
 
   if (action == "delete") {
-    const auto refs = co_await referenceCheck(db, res.name, who.tenantId, unit, id);
+    const std::string resourceName = res.name;
+    const auto refs = co_await referenceCheck(db, resourceName, who.tenantId, unit, id);
     if (!refs.empty())
       co_return fail("conflict", refs.c_str());
-    co_await exec(
-        db,
+    const std::string deleteSql =
         "UPDATE " + std::string(res.table) +
-            " SET is_deleted=true,deleted_at=now(),deleted_by_user_id=$4,"
-            "last_modified_at=now(),last_modified_by_user_id=$4,"
-            "version=version+1 WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
-            "id=$3 AND is_deleted=false",
-        std::vector<std::string>{who.tenantId, unit, id, who.userId});
+        " SET is_deleted=true,deleted_at=now(),deleted_by_user_id=$4,"
+        "last_modified_at=now(),last_modified_by_user_id=$4,"
+        "version=version+1 WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
+        "id=$3 AND is_deleted=false";
+    const std::vector<std::string> deleteParams{who.tenantId, unit, id, who.userId};
+    co_await exec(db, deleteSql, deleteParams);
     r.result["id"] = id;
     r.result["isDeleted"] = true;
     r.success = true;
@@ -753,11 +759,12 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
     co_return fail("validation_error", refError.c_str());
   if (res.name == std::string("employee-statuses") &&
       b.isMember("isDefault") && b["isDefault"].asBool()) {
-    co_await exec(db,
-                  "UPDATE pay_employee_statuses SET is_default=false WHERE "
-                  "tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false "
-                  "AND id<>$3",
-                  std::vector<std::string>{who.tenantId, unit, id});
+    const std::string clearSql =
+        "UPDATE pay_employee_statuses SET is_default=false WHERE "
+        "tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false "
+        "AND id<>$3";
+    const std::vector<std::string> clearParams{who.tenantId, unit, id};
+    co_await exec(db, clearSql, clearParams);
   }
 
   std::string sets;
@@ -784,12 +791,11 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
     params.push_back(who.userId);
   }
   sets += ",version=version+1";
-  auto updated = co_await exec(
-      db,
+  const std::string updateSql =
       "UPDATE " + std::string(res.table) + " SET " + sets +
-          " WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND "
-          "is_deleted=false RETURNING *",
-      params);
+      " WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND "
+      "is_deleted=false RETURNING *";
+  auto updated = co_await exec(db, updateSql, params);
   r.result = record(res, updated[0]);
   r.success = true;
   co_return r;
