@@ -398,8 +398,8 @@ Json::Value record(const Resource &res, const Row &row) {
 // Drogon's coroutine SQL API binds arguments individually. This helper keeps
 // the dynamic setup queries readable while staying on the supported API.
 template <typename Db>
-drogon::Task<Result> exec(Db db, const std::string &sql,
-                          const std::vector<std::string> &p) {
+drogon::Task<Result> execOn(Db db, const std::string &sql,
+                            const std::vector<std::string> &p) {
   if (p.size() == 0)
     co_return co_await db->execSqlCoro(sql);
   if (p.size() == 1)
@@ -445,10 +445,28 @@ drogon::Task<Result> exec(Db db, const std::string &sql,
                                      p[13], p[14]);
 }
 
-template <typename Db>
-drogon::Task<bool> exists(Db db, const std::string &sql,
+// Plain overloads, not templates: the callers below then see concrete Result
+// and bool types, so member access such as rows[0]["x"].as<T>() needs no
+// `template` disambiguator.
+drogon::Task<Result> exec(DbClientPtr db, const std::string &sql,
+                          const std::vector<std::string> &p) {
+  return execOn(std::move(db), sql, p);
+}
+
+drogon::Task<Result> exec(std::shared_ptr<drogon::orm::Transaction> tx, const std::string &sql,
+                          const std::vector<std::string> &p) {
+  return execOn(std::move(tx), sql, p);
+}
+
+drogon::Task<bool> exists(DbClientPtr db, const std::string &sql,
                           std::vector<std::string> params) {
-  auto rows = co_await exec(db, sql, params);
+  auto rows = co_await exec(std::move(db), sql, params);
+  co_return !rows.empty();
+}
+
+drogon::Task<bool> exists(std::shared_ptr<drogon::orm::Transaction> tx, const std::string &sql,
+                          std::vector<std::string> params) {
+  auto rows = co_await exec(std::move(tx), sql, params);
   co_return !rows.empty();
 }
 
@@ -460,8 +478,7 @@ std::string textField(const Json::Value &b, const char *key) {
 // records" behaviour for setups that other payroll or HR data points at. Both
 // payroll rows and HR biodata (052 added accounting_unit_id) are checked inside
 // the selected business.
-template <typename Db>
-drogon::Task<std::string> referenceCheck(Db db,
+drogon::Task<std::string> referenceCheck(std::shared_ptr<drogon::orm::Transaction> db,
                                          const std::string &resource,
                                          const std::string &tenant,
                                          const std::string &unit,
@@ -544,13 +561,13 @@ const char *referenceTable(const std::string &key) {
   return found == tables.end() ? nullptr : found->second;
 }
 
-template <typename Db>
-drogon::Task<bool> referenceExists(Db db, const char *table,
+// Plain function (not a coroutine) that hands back the awaited query task.
+drogon::Task<bool> referenceExists(std::shared_ptr<drogon::orm::Transaction> db, const char *table,
                                    const std::string &tenant,
                                    const std::string &unit,
                                    const std::string &id) {
-  co_return co_await exists(
-      db,
+  return exists(
+      std::move(db),
       "SELECT id FROM " + std::string(table) +
           " WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND "
           "is_deleted=false",
@@ -559,8 +576,7 @@ drogon::Task<bool> referenceExists(Db db, const char *table,
 
 // Empty string when every reference in the payload resolves; otherwise the
 // first field that does not belong to this business.
-template <typename Db>
-drogon::Task<std::string> referenceErrors(Db db, const Resource &res,
+drogon::Task<std::string> referenceErrors(std::shared_ptr<drogon::orm::Transaction> db, const Resource &res,
                                           const Json::Value &b,
                                           const utils::AuditIdentity &who,
                                           const std::string &unit) {
@@ -579,8 +595,7 @@ drogon::Task<std::string> referenceErrors(Db db, const Resource &res,
   co_return std::string();
 }
 
-template <typename Db>
-drogon::Task<dto::BaseApiResponse> run(Db db, const Resource &res,
+drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction> db, const Resource &res,
                                       std::string action, std::string id,
                                       const Json::Value &b,
                                       const utils::AuditIdentity &who,
@@ -1391,9 +1406,6 @@ PayrollService::execute(std::string resource, std::string action,
       co_return co_await runNestedList(resource, identity, unitId);
     if (special)
       co_return co_await runSpecial(resource, action, id, body, identity, unitId);
-
-    if (action == "list" || action == "get")
-      co_return co_await run(db, *res, action, id, body, identity, unitId);
 
     auto tx = co_await db->newTransactionCoro();
     co_await exec(tx, "SET LOCAL lock_timeout='5s'", std::vector<std::string>{});
