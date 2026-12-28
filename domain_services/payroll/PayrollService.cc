@@ -42,6 +42,49 @@ std::string trim(std::string text) {
                                     : text.substr(first, last - first + 1);
 }
 
+// Strict UTF-8 check (rejects overlong forms, surrogates and values above
+// U+10FFFF). Request bytes go straight into text parameters, and PostgreSQL
+// rejects anything else with "invalid byte sequence", so bad input is turned
+// into a validation error before it reaches the database.
+bool validUtf8(const std::string &s) {
+  const auto n = s.size();
+  std::size_t i = 0;
+  while (i < n) {
+    const auto c = static_cast<unsigned char>(s[i]);
+    if (c < 0x80) {
+      ++i;
+      continue;
+    }
+    std::size_t len = 0;
+    unsigned cp = 0;
+    if (c >= 0xC2 && c <= 0xDF) {
+      len = 2;
+      cp = c & 0x1F;
+    } else if (c >= 0xE0 && c <= 0xEF) {
+      len = 3;
+      cp = c & 0x0F;
+    } else if (c >= 0xF0 && c <= 0xF4) {
+      len = 4;
+      cp = c & 0x07;
+    } else {
+      return false;
+    }
+    if (i + len > n)
+      return false;
+    for (std::size_t k = 1; k < len; ++k) {
+      const auto cc = static_cast<unsigned char>(s[i + k]);
+      if ((cc & 0xC0) != 0x80)
+        return false;
+      cp = (cp << 6) | (cc & 0x3F);
+    }
+    if ((len == 3 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))) ||
+        (len == 4 && (cp < 0x10000 || cp > 0x10FFFF)))
+      return false;
+    i += len;
+  }
+  return true;
+}
+
 std::string decimalText(double value) {
   std::ostringstream out;
   out << std::fixed << std::setprecision(6) << value;
@@ -193,16 +236,12 @@ const std::vector<Resource> &resources() {
         {"maximumAmount", "maximum_amount", Kind::Dec, false, false, 0,
          1000000000000, 0}},
        "bikTypeId", "bik_type_id", "pay_bik_types"},
-      {"salary-grades", "pay_salary_grades", "numerical_order,lower(name),id",
-       {{"name", "name", Kind::Str, true, false, 0, 0, 160},
-        {"numericalOrder", "numerical_order", Kind::Int, false, false, 0,
-         2147483647, 0}}},
-      {"salary-notches", "pay_salary_notches", "numerical_order,id",
+      {"salary-grades", "pay_salary_grades", "lower(name),id",
+       {{"name", "name", Kind::Str, true, false, 0, 0, 160}}},
+      {"salary-notches", "pay_salary_notches", "created_at,id",
        {{"salaryGradeId", "salary_grade_id", Kind::Uuid, true, false, 0, 0, 0},
         {"notch", "notch", Kind::Str, true, false, 0, 0, 80},
-        {"salary", "salary", Kind::Dec, false, false, 0, 1000000000000, 0},
-        {"numericalOrder", "numerical_order", Kind::Int, false, false, 0,
-         2147483647, 0}},
+        {"salary", "salary", Kind::Dec, false, false, 0, 1000000000000, 0}},
        "salaryGradeId", "salary_grade_id", "pay_salary_grades"},
       {"pay-calendars", "pay_calendars", "year,id",
        {{"year", "year", Kind::Int, true, false, 1900, 2999, 0}}},
@@ -254,6 +293,11 @@ bool validate(const Resource &res, Json::Value &b, bool create,
     case Kind::Str: {
       if (!v.isString()) {
         err = std::string(f.key) + " must be text.";
+        return false;
+      }
+      if (!validUtf8(v.asString())) {
+        err = std::string(f.key) +
+              " contains text that cannot be saved. Retype it and try again.";
         return false;
       }
       auto text = trim(v.asString());
@@ -1025,7 +1069,7 @@ drogon::Task<dto::BaseApiResponse> runNestedList(const std::string &resource,
         db,
         "SELECT * FROM pay_salary_grades WHERE tenant_id=$1 AND "
         "accounting_unit_id=$2 AND is_deleted=false ORDER BY "
-        "numerical_order,lower(name),id",
+        "lower(name),id",
         std::vector<std::string>{who.tenantId, unit});
     auto notches = co_await exec(
         db,
@@ -1033,7 +1077,7 @@ drogon::Task<dto::BaseApiResponse> runNestedList(const std::string &resource,
         "JOIN pay_salary_grades g ON g.id=s.salary_grade_id AND "
         "g.is_deleted=false WHERE s.tenant_id=$1 AND "
         "s.accounting_unit_id=$2 AND s.is_deleted=false ORDER BY "
-        "s.numerical_order,s.id",
+        "s.created_at,s.id",
         std::vector<std::string>{who.tenantId, unit});
     std::map<std::string, Json::Value> byGrade;
     for (const auto &row : notches) {
@@ -1047,7 +1091,6 @@ drogon::Task<dto::BaseApiResponse> runNestedList(const std::string &resource,
       item["salaryGradeName"] = row["salary_grade_name"].as<std::string>();
       item["notch"] = row["notch"].as<std::string>();
       item["salary"] = row["salary"].as<double>();
-      item["numericalOrder"] = row["numerical_order"].as<int>();
       byGrade[gradeId].append(item);
     }
     Json::Value list = Json::arrayValue;
@@ -1135,6 +1178,9 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
     }
     std::string name = textField(b, "name");
     std::string title = textField(b, "title");
+    if (!validUtf8(name) || !validUtf8(title))
+      co_return fail("validation_error",
+                     "Name and title must be valid text. Retype them and try again.");
     name = trim(name);
     title = trim(title);
     if (name.size() > 200 || title.size() > 200)
@@ -1237,7 +1283,11 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
       co_return r;
     }
     if (action == "save" || action == "create") {
-      const auto title = trim(textField(b, "title"));
+      const auto rawTitle = textField(b, "title");
+      if (!validUtf8(rawTitle))
+        co_return fail("validation_error",
+                       "Title must be valid text. Retype it and try again.");
+      const auto title = trim(rawTitle);
       if (title.empty())
         co_return fail("validation_error", "Title is required.");
       if (title.size() > 200)

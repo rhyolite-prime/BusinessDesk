@@ -441,11 +441,9 @@ export const payrollSetupConfigs: Record<string, SetupConfig> = {
     resource: 'salary-grades',
     fields: [
       { ...nameField, label: 'Salary grade' },
-      { key: 'numericalOrder', label: 'Numerical order', type: 'number', min: 0, step: '1' },
     ],
     columns: [
       { key: 'name', label: 'Salary grade' },
-      { key: 'numericalOrder', label: 'Numerical order', align: 'right', type: 'number' },
     ],
     child: {
       resource: 'salary-notches',
@@ -454,12 +452,10 @@ export const payrollSetupConfigs: Record<string, SetupConfig> = {
       fields: [
         { key: 'notch', label: 'Notch', type: 'text', required: true, placeholder: 'N1' },
         { key: 'salary', label: 'Salary', type: 'number', min: 0, step: '0.01' },
-        { key: 'numericalOrder', label: 'Numerical order', type: 'number', min: 0, step: '1' },
       ],
       columns: [
         { key: 'notch', label: 'Notch' },
         { key: 'salary', label: 'Salary', align: 'right', type: 'number' },
-        { key: 'numericalOrder', label: 'Numerical order', align: 'right', type: 'number' },
       ],
     },
     messages: {
