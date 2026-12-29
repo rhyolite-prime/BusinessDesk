@@ -234,12 +234,19 @@ async function save() {
     formError.value = 'Select an employee.'
     return
   }
+  // One live salary-info record per employee: block assigning the record
+  // to an employee who already has a different record (the employee is
+  // editable in edit mode, so this also covers reassignment).
   if (
-    !editing.value &&
-    rows.value.some((r) => String(r.employeeId) === String(form.employeeId))
+    rows.value.some(
+      (r) =>
+        String(r.employeeId) === String(form.employeeId) &&
+        String(r.id) !== String(editing.value?.id ?? ''),
+    )
   ) {
-    formError.value =
-      'This employee already has salary info. Edit the existing record from the list instead.'
+    formError.value = editing.value
+      ? 'That employee already has salary info. Choose an employee without a record, or edit that record from the list.'
+      : 'This employee already has salary info. Edit the existing record from the list instead.'
     return
   }
   if (!Number(form.monthlySalary)) {
@@ -256,11 +263,21 @@ async function save() {
   }
   busy.value = true
   try {
-    // Classification follows the employee biodata, as in the legacy form;
-    // on edit it falls back to the values already on the record.
-    let categoryId: unknown = editing.value?.employeeCategoryId ?? null
-    let gradeId: unknown = editing.value?.employeeSalaryGradeId ?? null
-    let notchId: unknown = editing.value?.employeeSalaryNotchId ?? null
+    // Classification follows the employee biodata, as in the legacy form.
+    // When the employee is unchanged on edit it falls back to the values
+    // already on the record; for a newly assigned employee start empty.
+    const sameEmployee =
+      Boolean(editing.value) &&
+      String(editing.value?.employeeId) === String(form.employeeId)
+    let categoryId: unknown = sameEmployee
+      ? editing.value?.employeeCategoryId ?? null
+      : null
+    let gradeId: unknown = sameEmployee
+      ? editing.value?.employeeSalaryGradeId ?? null
+      : null
+    let notchId: unknown = sameEmployee
+      ? editing.value?.employeeSalaryNotchId ?? null
+      : null
     try {
       const employee = (await request(`/api/shared/employees/${form.employeeId}`, {
         query: { accountingUnitId: businessId.value },
@@ -508,7 +525,6 @@ onMounted(async () => {
             kind="employees"
             :model-value="form.employeeId"
             :options="employeePickerOptions"
-            :disabled="Boolean(editing)"
             @update:model-value="form.employeeId = $event"
           />
           <p v-if="employeesError" role="alert" class="mt-1 text-xs text-rose-600">
