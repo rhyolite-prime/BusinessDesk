@@ -303,7 +303,6 @@ export function usePayrollDemoData() {
       'process-run-payroll': results,
       'process-post-payroll': results,
       'process-email-payslips': results,
-      'enquiries-payroll-transactions': results,
       'reports-monthly-pay-register': results,
     }
     return results

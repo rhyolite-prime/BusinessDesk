@@ -52,6 +52,8 @@ class GlImprestCategories;
 class GlJournalBatches;
 
 
+class HrEmployeeBiodata;
+
 class GlImprests
 {
   public:
@@ -544,6 +546,11 @@ class GlImprests
     void getGlImprestCategories(const drogon::orm::DbClientPtr &clientPtr,
                                 const std::function<void(GlImprestCategories)> &rcb,
                                 const drogon::orm::ExceptionCallback &ecb) const;
+
+    HrEmployeeBiodata getEmployee(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getEmployee(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(HrEmployeeBiodata)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
 
   private:
     friend drogon::orm::Mapper<GlImprests>;

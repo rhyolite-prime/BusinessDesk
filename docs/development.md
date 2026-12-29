@@ -49,8 +49,9 @@ retain demo helpers; do not assume this is a global live/demo switch.
    are not currently read. Keep local credentials out of source control and
    public runtime configuration.
 4. If regenerating models, configure `models/model.json` locally and run
-   `drogon_ctl create model models` after applying the schema. Review tenant-scoped
-   composite foreign-key relationships using
+   `drogon_ctl create model models` after applying the schema, then run
+   `python3 scripts/fix_generated_composite_relationships.py` before building.
+   Review tenant-scoped composite foreign-key relationships using
    [Generated model relationships](generated-model-relationships.md). Keep
    generated CRUD controllers disabled; use the authenticated feature controllers.
 5. Build and test:

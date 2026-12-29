@@ -40,11 +40,21 @@ namespace drogon_model
 namespace BusinessDesk
 {
 
-
 class Tenants;
 
 class Users;
 
+class CoreDepartments;
+
+class PayEmployeeCategories;
+
+class PaySalaryGrades;
+
+class PaySalaryNotches;
+
+class PayEmployeeRanks;
+
+class PayEmployeeStatuses;
 
 class HrEmployeeBiodata
 {
@@ -74,7 +84,6 @@ class HrEmployeeBiodata
         static const std::string _salary_notch_name;
         static const std::string _rank_id;
         static const std::string _rank_name;
-        static const std::string _tax_identification_no;
         static const std::string _date_of_birth;
         static const std::string _personal_email;
         static const std::string _marital_status;
@@ -84,13 +93,6 @@ class HrEmployeeBiodata
         static const std::string _primary_phone_number;
         static const std::string _secondary_phone_number;
         static const std::string _company_email;
-        static const std::string _national_identification_no;
-        static const std::string _national_health_insurance_no;
-        static const std::string _driver_license_no;
-        static const std::string _driver_license_issue_date;
-        static const std::string _driver_license_expiry_date;
-        static const std::string _identity_type;
-        static const std::string _identity_no;
         static const std::string _height;
         static const std::string _weight;
         static const std::string _languages;
@@ -119,8 +121,6 @@ class HrEmployeeBiodata
 
     using PrimaryKeyType = std::string;
     const PrimaryKeyType &getPrimaryKey() const;
-
-
 
     /**
      * @brief constructor
@@ -247,11 +247,13 @@ class HrEmployeeBiodata
 
     /**  For column status  */
     ///Get the value of the column status, returns the default value if the column is null
-    const int32_t &getValueOfStatus() const noexcept;
+    const std::string &getValueOfStatus() const noexcept;
     ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<int32_t> &getStatus() const noexcept;
+    const std::shared_ptr<std::string> &getStatus() const noexcept;
     ///Set the value of the column status
-    void setStatus(const int32_t &pStatus) noexcept;
+    void setStatus(const std::string &pStatus) noexcept;
+    void setStatus(std::string &&pStatus) noexcept;
+    void setStatusToNull() noexcept;
 
     /**  For column city_or_location  */
     ///Get the value of the column city_or_location, returns the default value if the column is null
@@ -374,15 +376,6 @@ class HrEmployeeBiodata
     void setRankName(const std::string &pRankName) noexcept;
     void setRankName(std::string &&pRankName) noexcept;
 
-    /**  For column tax_identification_no  */
-    ///Get the value of the column tax_identification_no, returns the default value if the column is null
-    const std::string &getValueOfTaxIdentificationNo() const noexcept;
-    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<std::string> &getTaxIdentificationNo() const noexcept;
-    ///Set the value of the column tax_identification_no
-    void setTaxIdentificationNo(const std::string &pTaxIdentificationNo) noexcept;
-    void setTaxIdentificationNo(std::string &&pTaxIdentificationNo) noexcept;
-
     /**  For column date_of_birth  */
     ///Get the value of the column date_of_birth, returns the default value if the column is null
     const ::trantor::Date &getValueOfDateOfBirth() const noexcept;
@@ -462,69 +455,6 @@ class HrEmployeeBiodata
     ///Set the value of the column company_email
     void setCompanyEmail(const std::string &pCompanyEmail) noexcept;
     void setCompanyEmail(std::string &&pCompanyEmail) noexcept;
-
-    /**  For column national_identification_no  */
-    ///Get the value of the column national_identification_no, returns the default value if the column is null
-    const std::string &getValueOfNationalIdentificationNo() const noexcept;
-    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<std::string> &getNationalIdentificationNo() const noexcept;
-    ///Set the value of the column national_identification_no
-    void setNationalIdentificationNo(const std::string &pNationalIdentificationNo) noexcept;
-    void setNationalIdentificationNo(std::string &&pNationalIdentificationNo) noexcept;
-
-    /**  For column national_health_insurance_no  */
-    ///Get the value of the column national_health_insurance_no, returns the default value if the column is null
-    const std::string &getValueOfNationalHealthInsuranceNo() const noexcept;
-    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<std::string> &getNationalHealthInsuranceNo() const noexcept;
-    ///Set the value of the column national_health_insurance_no
-    void setNationalHealthInsuranceNo(const std::string &pNationalHealthInsuranceNo) noexcept;
-    void setNationalHealthInsuranceNo(std::string &&pNationalHealthInsuranceNo) noexcept;
-
-    /**  For column driver_license_no  */
-    ///Get the value of the column driver_license_no, returns the default value if the column is null
-    const std::string &getValueOfDriverLicenseNo() const noexcept;
-    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<std::string> &getDriverLicenseNo() const noexcept;
-    ///Set the value of the column driver_license_no
-    void setDriverLicenseNo(const std::string &pDriverLicenseNo) noexcept;
-    void setDriverLicenseNo(std::string &&pDriverLicenseNo) noexcept;
-
-    /**  For column driver_license_issue_date  */
-    ///Get the value of the column driver_license_issue_date, returns the default value if the column is null
-    const ::trantor::Date &getValueOfDriverLicenseIssueDate() const noexcept;
-    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<::trantor::Date> &getDriverLicenseIssueDate() const noexcept;
-    ///Set the value of the column driver_license_issue_date
-    void setDriverLicenseIssueDate(const ::trantor::Date &pDriverLicenseIssueDate) noexcept;
-    void setDriverLicenseIssueDateToNull() noexcept;
-
-    /**  For column driver_license_expiry_date  */
-    ///Get the value of the column driver_license_expiry_date, returns the default value if the column is null
-    const ::trantor::Date &getValueOfDriverLicenseExpiryDate() const noexcept;
-    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<::trantor::Date> &getDriverLicenseExpiryDate() const noexcept;
-    ///Set the value of the column driver_license_expiry_date
-    void setDriverLicenseExpiryDate(const ::trantor::Date &pDriverLicenseExpiryDate) noexcept;
-    void setDriverLicenseExpiryDateToNull() noexcept;
-
-    /**  For column identity_type  */
-    ///Get the value of the column identity_type, returns the default value if the column is null
-    const std::string &getValueOfIdentityType() const noexcept;
-    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<std::string> &getIdentityType() const noexcept;
-    ///Set the value of the column identity_type
-    void setIdentityType(const std::string &pIdentityType) noexcept;
-    void setIdentityType(std::string &&pIdentityType) noexcept;
-
-    /**  For column identity_no  */
-    ///Get the value of the column identity_no, returns the default value if the column is null
-    const std::string &getValueOfIdentityNo() const noexcept;
-    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<std::string> &getIdentityNo() const noexcept;
-    ///Set the value of the column identity_no
-    void setIdentityNo(const std::string &pIdentityNo) noexcept;
-    void setIdentityNo(std::string &&pIdentityNo) noexcept;
 
     /**  For column height  */
     ///Get the value of the column height, returns the default value if the column is null
@@ -679,9 +609,7 @@ class HrEmployeeBiodata
     void setAccountingUnitId(const std::string &pAccountingUnitId) noexcept;
     void setAccountingUnitId(std::string &&pAccountingUnitId) noexcept;
 
-
-
-    static size_t getColumnNumber() noexcept {  return 57;  }
+    static size_t getColumnNumber() noexcept {  return 49;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -709,6 +637,36 @@ class HrEmployeeBiodata
                           const std::function<void(Users)> &rcb,
                           const drogon::orm::ExceptionCallback &ecb) const;
 
+    CoreDepartments getDepartment(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getDepartment(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(CoreDepartments)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    PayEmployeeCategories getCategory(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getCategory(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(PayEmployeeCategories)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    PaySalaryGrades getSalaryGrade(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getSalaryGrade(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(PaySalaryGrades)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    PaySalaryNotches getSalaryNotch(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getSalaryNotch(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(PaySalaryNotches)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    PayEmployeeRanks getRank(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getRank(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(PayEmployeeRanks)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    PayEmployeeStatuses getStatus(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getStatus(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(PayEmployeeStatuses)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
   private:
     friend drogon::orm::Mapper<HrEmployeeBiodata>;
     friend drogon::orm::BaseBuilder<HrEmployeeBiodata, true, true>;
@@ -733,7 +691,7 @@ class HrEmployeeBiodata
     std::shared_ptr<std::string> employeePhoto_;
     std::shared_ptr<std::string> title_;
     std::shared_ptr<std::string> gender_;
-    std::shared_ptr<int32_t> status_;
+    std::shared_ptr<std::string> status_;
     std::shared_ptr<std::string> cityOrLocation_;
     std::shared_ptr<std::string> residenceAddress_;
     std::shared_ptr<std::string> departmentId_;
@@ -747,7 +705,6 @@ class HrEmployeeBiodata
     std::shared_ptr<std::string> salaryNotchName_;
     std::shared_ptr<std::string> rankId_;
     std::shared_ptr<std::string> rankName_;
-    std::shared_ptr<std::string> taxIdentificationNo_;
     std::shared_ptr<::trantor::Date> dateOfBirth_;
     std::shared_ptr<std::string> personalEmail_;
     std::shared_ptr<std::string> maritalStatus_;
@@ -757,13 +714,6 @@ class HrEmployeeBiodata
     std::shared_ptr<std::string> primaryPhoneNumber_;
     std::shared_ptr<std::string> secondaryPhoneNumber_;
     std::shared_ptr<std::string> companyEmail_;
-    std::shared_ptr<std::string> nationalIdentificationNo_;
-    std::shared_ptr<std::string> nationalHealthInsuranceNo_;
-    std::shared_ptr<std::string> driverLicenseNo_;
-    std::shared_ptr<::trantor::Date> driverLicenseIssueDate_;
-    std::shared_ptr<::trantor::Date> driverLicenseExpiryDate_;
-    std::shared_ptr<std::string> identityType_;
-    std::shared_ptr<std::string> identityNo_;
     std::shared_ptr<std::string> height_;
     std::shared_ptr<std::string> weight_;
     std::shared_ptr<std::string> languages_;
@@ -793,13 +743,12 @@ class HrEmployeeBiodata
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[57]={ false };
+    bool dirtyFlag_[49]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
 
         static const std::string sql="select * from " + tableName + " where id = $1";
-
 
         return sql;
     }
@@ -808,7 +757,6 @@ class HrEmployeeBiodata
     {
 
         static const std::string sql="delete from " + tableName + " where id = $1";
-
 
         return sql;
     }
@@ -968,15 +916,8 @@ class HrEmployeeBiodata
         {
             needSelection=true;
         }
-        sql += "tax_identification_no,";
-        ++parametersCount;
 
-        if(!dirtyFlag_[23])
-        {
-            needSelection=true;
-        }
-
-        if(dirtyFlag_[24])
+        if(dirtyFlag_[23])
         {
             sql += "date_of_birth,";
             ++parametersCount;
@@ -984,157 +925,112 @@ class HrEmployeeBiodata
         sql += "personal_email,";
         ++parametersCount;
 
-        if(!dirtyFlag_[25])
+        if(!dirtyFlag_[24])
         {
             needSelection=true;
         }
         sql += "marital_status,";
         ++parametersCount;
 
-        if(!dirtyFlag_[26])
+        if(!dirtyFlag_[25])
         {
             needSelection=true;
         }
         sql += "religion,";
         ++parametersCount;
 
-        if(!dirtyFlag_[27])
+        if(!dirtyFlag_[26])
         {
             needSelection=true;
         }
         sql += "nationality,";
         ++parametersCount;
 
-        if(!dirtyFlag_[28])
+        if(!dirtyFlag_[27])
         {
             needSelection=true;
         }
         sql += "hometown,";
         ++parametersCount;
 
-        if(!dirtyFlag_[29])
+        if(!dirtyFlag_[28])
         {
             needSelection=true;
         }
         sql += "primary_phone_number,";
         ++parametersCount;
 
-        if(!dirtyFlag_[30])
+        if(!dirtyFlag_[29])
         {
             needSelection=true;
         }
         sql += "secondary_phone_number,";
         ++parametersCount;
 
-        if(!dirtyFlag_[31])
+        if(!dirtyFlag_[30])
         {
             needSelection=true;
         }
         sql += "company_email,";
         ++parametersCount;
 
-        if(!dirtyFlag_[32])
-        {
-            needSelection=true;
-        }
-        sql += "national_identification_no,";
-        ++parametersCount;
-
-        if(!dirtyFlag_[33])
-        {
-            needSelection=true;
-        }
-        sql += "national_health_insurance_no,";
-        ++parametersCount;
-
-        if(!dirtyFlag_[34])
-        {
-            needSelection=true;
-        }
-        sql += "driver_license_no,";
-        ++parametersCount;
-
-        if(!dirtyFlag_[35])
+        if(!dirtyFlag_[31])
         {
             needSelection=true;
         }
 
-        if(dirtyFlag_[36])
-        {
-            sql += "driver_license_issue_date,";
-            ++parametersCount;
-        }
 
-        if(dirtyFlag_[37])
-        {
-            sql += "driver_license_expiry_date,";
-            ++parametersCount;
-        }
-        sql += "identity_type,";
-        ++parametersCount;
-
-        if(!dirtyFlag_[38])
-        {
-            needSelection=true;
-        }
-        sql += "identity_no,";
-        ++parametersCount;
-
-        if(!dirtyFlag_[39])
-        {
-            needSelection=true;
-        }
         sql += "height,";
         ++parametersCount;
 
-        if(!dirtyFlag_[40])
+        if(!dirtyFlag_[32])
         {
             needSelection=true;
         }
         sql += "weight,";
         ++parametersCount;
 
-        if(!dirtyFlag_[41])
+        if(!dirtyFlag_[33])
         {
             needSelection=true;
         }
         sql += "languages,";
         ++parametersCount;
 
-        if(!dirtyFlag_[42])
+        if(!dirtyFlag_[34])
         {
             needSelection=true;
         }
         sql += "interests,";
         ++parametersCount;
 
-        if(!dirtyFlag_[43])
+        if(!dirtyFlag_[35])
         {
             needSelection=true;
         }
         sql += "health_issues,";
         ++parametersCount;
 
-        if(!dirtyFlag_[44])
+        if(!dirtyFlag_[36])
         {
             needSelection=true;
         }
         sql += "leave_days_entitled,";
         ++parametersCount;
 
-        if(!dirtyFlag_[45])
+        if(!dirtyFlag_[37])
         {
             needSelection=true;
         }
         sql += "medical_expenses_limit,";
         ++parametersCount;
 
-        if(!dirtyFlag_[46])
+        if(!dirtyFlag_[38])
         {
             needSelection=true;
         }
 
-        if(dirtyFlag_[47])
+        if(dirtyFlag_[39])
         {
             sql += "user_id,";
             ++parametersCount;
@@ -1142,24 +1038,24 @@ class HrEmployeeBiodata
         sql += "created_at,";
         ++parametersCount;
 
-        if(!dirtyFlag_[48])
+        if(!dirtyFlag_[40])
         {
             needSelection=true;
         }
 
-        if(dirtyFlag_[49])
+        if(dirtyFlag_[41])
         {
             sql += "created_by_user_id,";
             ++parametersCount;
         }
 
-        if(dirtyFlag_[50])
+        if(dirtyFlag_[42])
         {
             sql += "last_modified_at,";
             ++parametersCount;
         }
 
-        if(dirtyFlag_[51])
+        if(dirtyFlag_[43])
         {
             sql += "last_modified_by_user_id,";
             ++parametersCount;
@@ -1167,18 +1063,18 @@ class HrEmployeeBiodata
         sql += "is_deleted,";
         ++parametersCount;
 
-        if(!dirtyFlag_[52])
+        if(!dirtyFlag_[44])
         {
             needSelection=true;
         }
 
-        if(dirtyFlag_[53])
+        if(dirtyFlag_[45])
         {
             sql += "deleted_at,";
             ++parametersCount;
         }
 
-        if(dirtyFlag_[54])
+        if(dirtyFlag_[46])
         {
             sql += "deleted_by_user_id,";
             ++parametersCount;
@@ -1186,12 +1082,12 @@ class HrEmployeeBiodata
         sql += "version,";
         ++parametersCount;
 
-        if(!dirtyFlag_[55])
+        if(!dirtyFlag_[47])
         {
             needSelection=true;
         }
 
-        if(dirtyFlag_[56])
+        if(dirtyFlag_[48])
         {
             sql += "accounting_unit_id,";
             ++parametersCount;
@@ -1204,7 +1100,6 @@ class HrEmployeeBiodata
         }
         else
             sql += ") values (";
-
 
         int placeholder=1;
         char placeholderStr[64];
@@ -1467,17 +1362,17 @@ class HrEmployeeBiodata
 
         }
 
-        else
-        {
-            sql +="default,";
-        }
-
         if(dirtyFlag_[24])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
             sql.append(placeholderStr, n);
 
+        }
+
+        else
+        {
+            sql +="default,";
         }
 
         if(dirtyFlag_[25])
@@ -1571,6 +1466,20 @@ class HrEmployeeBiodata
             sql +="default,";
         }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         if(dirtyFlag_[32])
         {
 
@@ -1631,12 +1540,22 @@ class HrEmployeeBiodata
 
         }
 
+        else
+        {
+            sql +="default,";
+        }
+
         if(dirtyFlag_[37])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
             sql.append(placeholderStr, n);
 
+        }
+
+        else
+        {
+            sql +="default,";
         }
 
         if(dirtyFlag_[38])
@@ -1660,11 +1579,6 @@ class HrEmployeeBiodata
 
         }
 
-        else
-        {
-            sql +="default,";
-        }
-
         if(dirtyFlag_[40])
         {
 
@@ -1686,11 +1600,6 @@ class HrEmployeeBiodata
 
         }
 
-        else
-        {
-            sql +="default,";
-        }
-
         if(dirtyFlag_[42])
         {
 
@@ -1699,22 +1608,12 @@ class HrEmployeeBiodata
 
         }
 
-        else
-        {
-            sql +="default,";
-        }
-
         if(dirtyFlag_[43])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
             sql.append(placeholderStr, n);
 
-        }
-
-        else
-        {
-            sql +="default,";
         }
 
         if(dirtyFlag_[44])
@@ -1738,22 +1637,12 @@ class HrEmployeeBiodata
 
         }
 
-        else
-        {
-            sql +="default,";
-        }
-
         if(dirtyFlag_[46])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
             sql.append(placeholderStr, n);
 
-        }
-
-        else
-        {
-            sql +="default,";
         }
 
         if(dirtyFlag_[47])
@@ -1764,86 +1653,12 @@ class HrEmployeeBiodata
 
         }
 
+        else
+        {
+            sql +="default,";
+        }
+
         if(dirtyFlag_[48])
-        {
-
-            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
-            sql.append(placeholderStr, n);
-
-        }
-
-        else
-        {
-            sql +="default,";
-        }
-
-        if(dirtyFlag_[49])
-        {
-
-            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
-            sql.append(placeholderStr, n);
-
-        }
-
-        if(dirtyFlag_[50])
-        {
-
-            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
-            sql.append(placeholderStr, n);
-
-        }
-
-        if(dirtyFlag_[51])
-        {
-
-            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
-            sql.append(placeholderStr, n);
-
-        }
-
-        if(dirtyFlag_[52])
-        {
-
-            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
-            sql.append(placeholderStr, n);
-
-        }
-
-        else
-        {
-            sql +="default,";
-        }
-
-        if(dirtyFlag_[53])
-        {
-
-            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
-            sql.append(placeholderStr, n);
-
-        }
-
-        if(dirtyFlag_[54])
-        {
-
-            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
-            sql.append(placeholderStr, n);
-
-        }
-
-        if(dirtyFlag_[55])
-        {
-
-            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
-            sql.append(placeholderStr, n);
-
-        }
-
-        else
-        {
-            sql +="default,";
-        }
-
-        if(dirtyFlag_[56])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
