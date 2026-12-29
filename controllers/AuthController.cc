@@ -87,8 +87,9 @@ Task<HttpResponsePtr> AuthController::tenantVerifyTotp(HttpRequestPtr req) {
     auto result = co_await service.verifyTenantSecondFactor((*body)["challengeId"].asString(), (*body)["code"].asString());
     auto response = HttpResponse::newHttpJsonResponse(result.toJson());
     response->addHeader("Cache-Control", "no-store");
-    if (!result.success) response->setStatusCode(result.error["code"].asInt() == business_desk::constants::ERR_INTERNAL
-        ? k503ServiceUnavailable : k401Unauthorized);
+    const auto code = result.error["code"].asInt();
+    if (!result.success) response->setStatusCode(code == business_desk::constants::ERR_INTERNAL ||
+        code == business_desk::constants::ERR_DB_QUERY ? k503ServiceUnavailable : k401Unauthorized);
     co_return response;
 }
 
