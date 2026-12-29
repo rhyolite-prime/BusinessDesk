@@ -7,11 +7,14 @@
 #include "utils/TransactionUtil.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iomanip>
 #include <map>
 #include <regex>
 #include <set>
 #include <sstream>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace business_desk::domain_services {
@@ -112,7 +115,49 @@ Json::Value parseJson(const std::string &text) {
   return value;
 }
 
-enum class Kind { Str, Bool, Int, Dec, Uuid };
+enum class Kind { Str, Bool, Int, Dec, Uuid, Date };
+
+// Employee-record dates travel as ISO YYYY-MM-DD text (the legacy grids used
+// the same shape). Reject impossible calendar dates before they reach SQL.
+bool validDate(const std::string &s) {
+  static const std::regex p("^(\\d{4})-(\\d{2})-(\\d{2})$");
+  std::smatch m;
+  if (!std::regex_match(s, m, p))
+    return false;
+  const int year = std::stoi(m[1].str());
+  const int month = std::stoi(m[2].str());
+  const int day = std::stoi(m[3].str());
+  if (year < 1900 || year > 2999 || month < 1 || month > 12 || day < 1)
+    return false;
+  static const int daysInMonth[] = {31, 28, 31, 30, 31, 30,
+                                    31, 31, 30, 31, 30, 31};
+  int limit = daysInMonth[month - 1];
+  if (month == 2 && ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0))
+    limit = 29;
+  return day <= limit;
+}
+
+std::string addMonths(const std::string &isoDate, int months) {
+  int year = std::stoi(isoDate.substr(0, 4)) + (months / 12);
+  int month = std::stoi(isoDate.substr(5, 2)) + (months % 12);
+  while (month > 12) {
+    month -= 12;
+    ++year;
+  }
+  while (month < 1) {
+    month += 12;
+    --year;
+  }
+  static const int daysInMonth[] = {31, 28, 31, 30, 31, 30,
+                                    31, 31, 30, 31, 30, 31};
+  int limit = daysInMonth[month - 1];
+  if (month == 2 && ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0))
+    limit = 29;
+  const int day = std::min(std::stoi(isoDate.substr(8, 2)), limit);
+  char buffer[16];
+  std::snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d", year, month, day);
+  return buffer;
+}
 
 struct Field {
   const char *key;
@@ -251,6 +296,166 @@ const std::vector<Resource> &resources() {
         {"month", "month", Kind::Int, true, false, 1, 12, 0},
         {"days", "days", Kind::Int, false, false, 0, 2147483647, 0}},
        "payCalendarId", "pay_calendar_id", "pay_calendars"},
+      // Employee records (065). Employee and setup-type names are not stored;
+      // the people list joins derive them at read time.
+      {"employee-salary-info", "pay_employee_salary_info",
+       "lower(e.last_name),lower(e.first_name),r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"employeeCategoryId", "employee_category_id", Kind::Uuid, false, true, 0, 0, 0},
+        {"employeeSalaryGradeId", "employee_salary_grade_id", Kind::Uuid, false, true, 0, 0, 0},
+        {"employeeSalaryNotchId", "employee_salary_notch_id", Kind::Uuid, false, true, 0, 0, 0},
+        {"bankId", "bank_id", Kind::Uuid, false, true, 0, 0, 0},
+        {"bankBranchId", "bank_branch_id", Kind::Uuid, false, true, 0, 0, 0},
+        {"currencyId", "currency_id", Kind::Uuid, false, true, 0, 0, 0},
+        {"salaryType", "salary_type", Kind::Str, false, false, 0, 0, 50},
+        {"payType", "pay_type", Kind::Str, false, false, 0, 0, 50},
+        {"dailyHours", "daily_hours", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"previousSalary", "previous_salary", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"monthlySalary", "monthly_salary", Kind::Dec, true, false, 0, 1000000000000, 0},
+        {"currentHourlyRate", "current_hourly_rate", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"accountNumber", "account_number", Kind::Str, true, false, 0, 0, 150},
+        {"paysGraduatedTax", "pays_graduated_tax", Kind::Bool},
+        {"paysWithHoldingTax", "pays_withholding_tax", Kind::Bool},
+        {"withHoldingTaxRate", "withholding_tax_rate", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"vacationDaysPaid", "vacation_days_paid", Kind::Dec, false, false, 0, 1000000000000, 0}}},
+      {"employee-days-worked", "pay_employee_days_worked",
+       "lower(e.last_name),lower(e.first_name),r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"days", "days", Kind::Int, false, false, 0, 600, 0},
+        {"hours", "hours", Kind::Dec, false, false, 0, 600, 0},
+        {"minutes", "minutes", Kind::Dec, false, false, 0, 60, 0},
+        {"month", "month", Kind::Int, true, false, 1, 12, 0},
+        {"year", "year", Kind::Int, true, false, 1900, 2999, 0}}},
+      {"employee-allowances", "pay_employee_allowances",
+       "lower(e.last_name),lower(e.first_name),r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"allowanceTypeId", "allowance_type_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"amount", "amount", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"taxable", "taxable", Kind::Bool},
+        {"isMonthly", "is_monthly", Kind::Bool},
+        {"ssf", "ssf", Kind::Bool},
+        {"providentFund", "provident_fund", Kind::Bool},
+        {"allowanceDays", "allowance_days", Kind::Int, false, false, 0, 2147483647, 0}}},
+      {"employee-deductions", "pay_employee_deductions",
+       "lower(e.last_name),lower(e.first_name),r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"deductionTypeId", "deduction_type_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"amount", "amount", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"employerAmount", "employer_amount", Kind::Dec, false, false, 0, 1000000000000, 0}}},
+      {"employee-benefits-in-kind", "pay_employee_benefits_in_kind",
+       "lower(e.last_name),lower(e.first_name),r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"benefitInKindTypeId", "benefit_in_kind_type_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"amount", "amount", Kind::Dec, false, false, 0, 1000000000000, 0}}},
+      {"employee-ssnit", "pay_employee_ssnit",
+       "lower(e.last_name),lower(e.first_name),r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"socialSecurityNo", "social_security_no", Kind::Str, false, false, 0, 0, 100},
+        {"socialSecurityFundEmployerContribution", "social_security_fund_employer_contribution", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"socialSecurityFundEmployeeContribution", "social_security_fund_employee_contribution", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"superAnnuationEmployerContribution", "super_annuation_employer_contribution", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"superAnnuationEmployeeContribution", "super_annuation_employee_contribution", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"providentFundEmployeeContribution", "provident_fund_employee_contribution", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"providentFundEmployerContribution", "provident_fund_employer_contribution", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"secondProvidentFundEmployeeContribution", "second_provident_fund_employee_contribution", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"secondProvidentFundEmployerContribution", "second_provident_fund_employer_contribution", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"paySocialSecurityFund", "pay_social_security_fund", Kind::Bool},
+        {"payProvidentFund", "pay_provident_fund", Kind::Bool},
+        {"paySecondProvidentFund", "pay_second_provident_fund", Kind::Bool},
+        {"paySuperAnnuation", "pay_super_annuation", Kind::Bool}}},
+      {"employee-overtime", "pay_overtime_timesheets",
+       "lower(e.last_name),lower(e.first_name),r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"month", "month", Kind::Int, true, false, 1, 12, 0},
+        {"year", "year", Kind::Int, true, false, 1900, 2999, 0},
+        {"jobDescription", "job_description", Kind::Str, false, false, 0, 0, 350},
+        {"overtimeTypeId", "overtime_type_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"overtimeHours", "overtime_hours", Kind::Dec, false, false, 0, 10000, 0},
+        {"overtimeMinutes", "overtime_minutes", Kind::Dec, false, false, 0, 60, 0},
+        {"taxable", "taxable", Kind::Bool}}},
+      {"employee-reliefs", "pay_employee_reliefs",
+       "lower(e.last_name),lower(e.first_name),r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"reliefTypeId", "relief_type_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"amount", "amount", Kind::Dec, false, false, 0, 1000000000000, 0}}},
+      {"employee-loans", "pay_employee_loans", "r.loan_date DESC,r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"loanDate", "loan_date", Kind::Date, true, false, 0, 0, 0},
+        {"deductionStarts", "deduction_starts", Kind::Date, true, false, 0, 0, 0},
+        {"loanTypeId", "loan_type_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"nextDeduction", "next_deduction", Kind::Int, false, false, 0, 2147483647, 0},
+        {"amount", "amount", Kind::Dec, true, false, 0, 1000000000000, 0},
+        {"duration", "duration", Kind::Int, true, false, 1, 2147483647, 0},
+        {"monthlyDeduction", "monthly_deduction", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"chargeInterest", "charge_interest", Kind::Bool},
+        {"currentBalance", "current_balance", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"annualInterestRate", "annual_interest_rate", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"interestType", "interest_type", Kind::Str, false, false, 0, 0, 50},
+        {"interestCharges", "interest_charges", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"isApproved", "is_approved", Kind::Bool},
+        {"status", "status", Kind::Str, false, false, 0, 0, 20}}},
+      {"employee-salary-advances", "pay_employee_salary_advances",
+       "r.loan_date DESC,r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"loanDate", "loan_date", Kind::Date, true, false, 0, 0, 0},
+        {"loanTypeId", "loan_type_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"amount", "amount", Kind::Dec, true, false, 0, 1000000000000, 0},
+        {"isApproved", "is_approved", Kind::Bool},
+        {"status", "status", Kind::Str, false, false, 0, 0, 20},
+        {"isPaid", "is_paid", Kind::Bool}}},
+      {"loan-repayment-schedules", "pay_loan_repayment_schedules",
+       "r.schedule_date,r.period,r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"employeeLoanId", "employee_loan_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"scheduleDate", "schedule_date", Kind::Date, true, false, 0, 0, 0},
+        {"period", "period", Kind::Int, false, false, 0, 2147483647, 0},
+        {"monthlyPayment", "monthly_payment", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"principalPayment", "principal_payment", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"interestPayment", "interest_payment", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"principalBalance", "principal_balance", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"interestPlusPrincipalBalance", "interest_plus_principal_balance", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"isPaid", "is_paid", Kind::Bool}}},
+      {"loan-amortization-history", "pay_loan_amortization_history",
+       "r.created_at DESC,r.id",
+       {{"amountPaid", "amount_paid", Kind::Dec, true, false, 0, 1000000000000, 0},
+        {"employeeLoanId", "employee_loan_id", Kind::Uuid, false, true, 0, 0, 0},
+        {"bankGlAccountId", "bank_gl_account_id", Kind::Uuid, false, true, 0, 0, 0},
+        {"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"loanDate", "loan_date", Kind::Date, true, false, 0, 0, 0},
+        {"deductionStarts", "deduction_starts", Kind::Date, true, false, 0, 0, 0},
+        {"loanTypeId", "loan_type_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"loanAmount", "loan_amount", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"duration", "duration", Kind::Int, false, false, 0, 2147483647, 0},
+        {"monthlyDeduction", "monthly_deduction", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"chargeInterest", "charge_interest", Kind::Bool},
+        {"currentBalance", "current_balance", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"annualInterestRate", "annual_interest_rate", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"interestType", "interest_type", Kind::Str, false, false, 0, 0, 50},
+        {"interestCharges", "interest_charges", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"isApproved", "is_approved", Kind::Bool},
+        {"status", "status", Kind::Str, false, false, 0, 0, 20}}},
+      {"bonus-onetime-allowances", "pay_bonus_onetime_allowances",
+       "lower(e.last_name),lower(e.first_name),r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"allowanceTypeId", "allowance_type_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"isFixedAmount", "is_fixed_amount", Kind::Bool},
+        {"amount", "amount", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"percentage", "percentage", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"isTaxable", "is_taxable", Kind::Bool},
+        {"isSSF", "is_ssf", Kind::Bool},
+        {"isPF", "is_pf", Kind::Bool},
+        {"allowanceDays", "allowance_days", Kind::Int, false, false, 0, 2147483647, 0},
+        {"month", "month", Kind::Int, true, false, 1, 12, 0},
+        {"year", "year", Kind::Int, true, false, 1900, 2999, 0}}},
+      {"onetime-deductions", "pay_employee_onetime_deductions",
+       "lower(e.last_name),lower(e.first_name),r.id",
+       {{"employeeId", "employee_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"deductionTypeId", "deduction_type_id", Kind::Uuid, true, false, 0, 0, 0},
+        {"isFixedAmount", "is_fixed_amount", Kind::Bool},
+        {"percentage", "percentage", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"amount", "amount", Kind::Dec, false, false, 0, 1000000000000, 0},
+        {"month", "month", Kind::Int, true, false, 1, 12, 0},
+        {"year", "year", Kind::Int, true, false, 1900, 2999, 0}}},
   };
   return list;
 }
@@ -360,6 +565,14 @@ bool validate(const Resource &res, Json::Value &b, bool create,
       }
       break;
     }
+    case Kind::Date: {
+      if (!v.isString() || !validDate(trim(v.asString()))) {
+        err = std::string(f.key) + " must be a valid date (YYYY-MM-DD).";
+        return false;
+      }
+      b[f.key] = trim(v.asString());
+      break;
+    }
     }
   }
 
@@ -388,6 +601,56 @@ bool validate(const Resource &res, Json::Value &b, bool create,
       }
     }
   }
+  // Employee-record rules: the legacy loan form requires deductions to start
+  // on or after the loan date, and the status/interest vocabularies are fixed.
+  auto textIs = [&b](const char *key) {
+    return b.isMember(key) && b[key].isString() ? b[key].asString()
+                                                : std::string();
+  };
+  if (resName == "employee-loans" || resName == "loan-amortization-history") {
+    const auto loanDate = textIs("loanDate");
+    const auto starts = textIs("deductionStarts");
+    if (!loanDate.empty() && !starts.empty() && starts < loanDate) {
+      err = "Deduction start date must be on or after the loan date.";
+      return false;
+    }
+    const auto interestType = textIs("interestType");
+    if (!interestType.empty() &&
+        interestType != "No Interest" && interestType != "Simple Interest" &&
+        interestType != "Compound Interest") {
+      err = "interestType must be No Interest, Simple Interest or Compound Interest.";
+      return false;
+    }
+  }
+  if (resName == "employee-loans") {
+    const auto status = textIs("status");
+    if (!status.empty() && status != "Pending" && status != "Approved" &&
+        status != "Rejected" && status != "Completed") {
+      err = "status must be Pending, Approved, Rejected or Completed.";
+      return false;
+    }
+  }
+  if (resName == "employee-salary-advances") {
+    const auto status = textIs("status");
+    if (!status.empty() && status != "Pending" && status != "Approved" &&
+        status != "Rejected") {
+      err = "status must be Pending, Approved or Rejected.";
+      return false;
+    }
+  }
+  // Bonus / one-time grids lock the percentage at zero for fixed amounts and
+  // lock the amount at zero for percentage-of-basic rows.
+  if ((resName == "bonus-onetime-allowances" ||
+       resName == "onetime-deductions") &&
+      b.isMember("isFixedAmount") && b["isFixedAmount"].isBool()) {
+    const char *locked = b["isFixedAmount"].asBool() ? "percentage" : "amount";
+    if (present(locked) && b[locked].asDouble() != 0) {
+      err = b["isFixedAmount"].asBool()
+                ? "A fixed amount cannot also use a percentage."
+                : "A percentage row cannot also carry a fixed amount.";
+      return false;
+    }
+  }
   return true;
 }
 
@@ -401,8 +664,9 @@ std::string sqlValue(const Field &f, const Json::Value &v) {
     return std::to_string(v.asInt());
   case Kind::Dec:
     return decimalText(v.asDouble());
-  case Kind::Uuid:
-    return v.asString();
+    case Kind::Uuid:
+    case Kind::Date:
+      return v.asString();
   }
   return std::string();
 }
@@ -415,6 +679,7 @@ Json::Value record(const Resource &res, const Row &row) {
     const auto &cell = row[f.column];
     switch (f.kind) {
     case Kind::Str:
+    case Kind::Date:
       r[f.key] = cell.as<std::string>();
       break;
     case Kind::Bool:
@@ -441,52 +706,58 @@ Json::Value record(const Resource &res, const Row &row) {
 
 // Drogon's coroutine SQL API binds arguments individually. This helper keeps
 // the dynamic setup queries readable while staying on the supported API.
+template <typename Db, std::size_t... I>
+drogon::Task<Result> execPack(Db db, const std::string &sql,
+                             const std::vector<std::string> &p,
+                             std::index_sequence<I...>) {
+  co_return co_await db->execSqlCoro(sql, p[I]...);
+}
+
+// Drogon's coroutine SQL API binds arguments individually, so the
+// parameter vector is unpacked into a variadic call of exactly
+// p.size() arguments. (The previous hand-written ladder fell through
+// to 15 arguments for anything larger, silently truncating inserts
+// such as employee salary info.)
 template <typename Db>
 drogon::Task<Result> execOn(Db db, const std::string &sql,
                             const std::vector<std::string> &p) {
-  if (p.size() == 0)
-    co_return co_await db->execSqlCoro(sql);
-  if (p.size() == 1)
-    co_return co_await db->execSqlCoro(sql, p[0]);
-  if (p.size() == 2)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1]);
-  if (p.size() == 3)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2]);
-  if (p.size() == 4)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3]);
-  if (p.size() == 5)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4]);
-  if (p.size() == 6)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5]);
-  if (p.size() == 7)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6]);
-  if (p.size() == 8)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7]);
-  if (p.size() == 9)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8]);
-  if (p.size() == 10)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8], p[9]);
-  if (p.size() == 11)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8], p[9], p[10]);
-  if (p.size() == 12)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8], p[9], p[10], p[11]);
-  if (p.size() == 13)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8], p[9], p[10], p[11],
-                                       p[12]);
-  if (p.size() == 14)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8], p[9], p[10], p[11],
-                                       p[12], p[13]);
-  co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                     p[6], p[7], p[8], p[9], p[10], p[11], p[12],
-                                     p[13], p[14]);
+  switch (p.size()) {
+  case 0: co_return co_await execPack(db, sql, p, std::make_index_sequence<0>{});
+  case 1: co_return co_await execPack(db, sql, p, std::make_index_sequence<1>{});
+  case 2: co_return co_await execPack(db, sql, p, std::make_index_sequence<2>{});
+  case 3: co_return co_await execPack(db, sql, p, std::make_index_sequence<3>{});
+  case 4: co_return co_await execPack(db, sql, p, std::make_index_sequence<4>{});
+  case 5: co_return co_await execPack(db, sql, p, std::make_index_sequence<5>{});
+  case 6: co_return co_await execPack(db, sql, p, std::make_index_sequence<6>{});
+  case 7: co_return co_await execPack(db, sql, p, std::make_index_sequence<7>{});
+  case 8: co_return co_await execPack(db, sql, p, std::make_index_sequence<8>{});
+  case 9: co_return co_await execPack(db, sql, p, std::make_index_sequence<9>{});
+  case 10: co_return co_await execPack(db, sql, p, std::make_index_sequence<10>{});
+  case 11: co_return co_await execPack(db, sql, p, std::make_index_sequence<11>{});
+  case 12: co_return co_await execPack(db, sql, p, std::make_index_sequence<12>{});
+  case 13: co_return co_await execPack(db, sql, p, std::make_index_sequence<13>{});
+  case 14: co_return co_await execPack(db, sql, p, std::make_index_sequence<14>{});
+  case 15: co_return co_await execPack(db, sql, p, std::make_index_sequence<15>{});
+  case 16: co_return co_await execPack(db, sql, p, std::make_index_sequence<16>{});
+  case 17: co_return co_await execPack(db, sql, p, std::make_index_sequence<17>{});
+  case 18: co_return co_await execPack(db, sql, p, std::make_index_sequence<18>{});
+  case 19: co_return co_await execPack(db, sql, p, std::make_index_sequence<19>{});
+  case 20: co_return co_await execPack(db, sql, p, std::make_index_sequence<20>{});
+  case 21: co_return co_await execPack(db, sql, p, std::make_index_sequence<21>{});
+  case 22: co_return co_await execPack(db, sql, p, std::make_index_sequence<22>{});
+  case 23: co_return co_await execPack(db, sql, p, std::make_index_sequence<23>{});
+  case 24: co_return co_await execPack(db, sql, p, std::make_index_sequence<24>{});
+  case 25: co_return co_await execPack(db, sql, p, std::make_index_sequence<25>{});
+  case 26: co_return co_await execPack(db, sql, p, std::make_index_sequence<26>{});
+  case 27: co_return co_await execPack(db, sql, p, std::make_index_sequence<27>{});
+  case 28: co_return co_await execPack(db, sql, p, std::make_index_sequence<28>{});
+  case 29: co_return co_await execPack(db, sql, p, std::make_index_sequence<29>{});
+  case 30: co_return co_await execPack(db, sql, p, std::make_index_sequence<30>{});
+  case 31: co_return co_await execPack(db, sql, p, std::make_index_sequence<31>{});
+  case 32: co_return co_await execPack(db, sql, p, std::make_index_sequence<32>{});
+  default:
+    throw std::runtime_error("Too many SQL parameters in payroll query.");
+  }
 }
 
 // Plain overloads, not templates: the callers below then see concrete Result
@@ -539,6 +810,9 @@ drogon::Task<std::string> referenceCheck(std::shared_ptr<drogon::orm::Transactio
     if (co_await exists(db, inBusiness("hr_employee_biodata", "category_id"),
                         businessScope))
       co_return "Employee category is referenced by employee biodata.";
+    if (co_await exists(db, inBusiness("pay_employee_salary_info", "employee_category_id"),
+                        businessScope))
+      co_return "Employee category is referenced by employee salary info.";
   } else if (resource == "employee-ranks") {
     if (co_await exists(db, inBusiness("hr_employee_biodata", "rank_id"),
                         businessScope))
@@ -561,18 +835,50 @@ drogon::Task<std::string> referenceCheck(std::shared_ptr<drogon::orm::Transactio
     if (co_await exists(db, inBusiness("pay_bik_rates", "allowance_type_id"),
                         businessScope))
       co_return "Allowance type is referenced by a benefit in kind rate.";
+    if (co_await exists(db, inBusiness("pay_employee_allowances", "allowance_type_id"),
+                        businessScope))
+      co_return "Allowance type is referenced by employee allowances.";
+    if (co_await exists(db, inBusiness("pay_bonus_onetime_allowances", "allowance_type_id"),
+                        businessScope))
+      co_return "Allowance type is referenced by bonus and one-time allowances.";
   } else if (resource == "deduction-types") {
     if (co_await exists(db, inBusiness("pay_deduction_rates", "deduction_type_id"),
                         businessScope))
       co_return "Deduction type has rates.";
+    if (co_await exists(db, inBusiness("pay_employee_deductions", "deduction_type_id"),
+                        businessScope))
+      co_return "Deduction type is referenced by employee deductions.";
+    if (co_await exists(db, inBusiness("pay_employee_onetime_deductions", "deduction_type_id"),
+                        businessScope))
+      co_return "Deduction type is referenced by one-time deductions.";
   } else if (resource == "overtime-types") {
     if (co_await exists(db, inBusiness("pay_overtime_rates", "overtime_type_id"),
                         businessScope))
       co_return "Overtime type has rates.";
+    if (co_await exists(db, inBusiness("pay_overtime_timesheets", "overtime_type_id"),
+                        businessScope))
+      co_return "Overtime type is referenced by employee overtime.";
   } else if (resource == "bik-types") {
     if (co_await exists(db, inBusiness("pay_bik_rates", "bik_type_id"),
                         businessScope))
       co_return "Benefit in kind type has rates.";
+    if (co_await exists(db, inBusiness("pay_employee_benefits_in_kind", "benefit_in_kind_type_id"),
+                        businessScope))
+      co_return "Benefit in kind type is referenced by employee benefits.";
+  } else if (resource == "loan-types") {
+    if (co_await exists(db, inBusiness("pay_employee_loans", "loan_type_id"),
+                        businessScope))
+      co_return "Loan type is referenced by employee loans.";
+    if (co_await exists(db, inBusiness("pay_employee_salary_advances", "loan_type_id"),
+                        businessScope))
+      co_return "Loan type is referenced by salary advances.";
+    if (co_await exists(db, inBusiness("pay_loan_amortization_history", "loan_type_id"),
+                        businessScope))
+      co_return "Loan type is referenced by amortization history.";
+  } else if (resource == "tax-reliefs") {
+    if (co_await exists(db, inBusiness("pay_employee_reliefs", "relief_type_id"),
+                        businessScope))
+      co_return "Tax relief is referenced by employee reliefs.";
   } else if (resource == "pay-calendars") {
     if (co_await exists(db, inBusiness("pay_calendar_details", "pay_calendar_id"),
                         businessScope))
@@ -594,6 +900,17 @@ const char *referenceTable(const std::string &key) {
       {"bikTypeId", "pay_bik_types"},
       {"salaryGradeId", "pay_salary_grades"},
       {"payCalendarId", "pay_calendars"},
+      // Employee-record references (065). bankId/bankBranchId/currencyId are
+      // tenant/global catalogues without accounting_unit_id and are checked
+      // separately in referenceErrors below.
+      {"employeeId", "hr_employee_biodata"},
+      {"benefitInKindTypeId", "pay_bik_types"},
+      {"reliefTypeId", "pay_tax_reliefs"},
+      {"loanTypeId", "pay_loan_types"},
+      {"employeeLoanId", "pay_employee_loans"},
+      {"employeeCategoryId", "pay_employee_categories"},
+      {"employeeSalaryGradeId", "pay_salary_grades"},
+      {"employeeSalaryNotchId", "pay_salary_notches"},
   };
   const auto found = tables.find(key);
   return found == tables.end() ? nullptr : found->second;
@@ -624,11 +941,40 @@ drogon::Task<std::string> referenceErrors(std::shared_ptr<drogon::orm::Transacti
     if (f.kind != Kind::Uuid || !b.isMember(f.key) || !b[f.key].isString() ||
         b[f.key].asString().empty())
       continue;
+    const std::string key = f.key;
+    const std::string targetId = b[f.key].asString();
+    // Banks and branches are tenant catalogues (no accounting unit) and
+    // currencies are a global catalogue; the salary-info form references
+    // those instead of business-scoped setup rows.
+    if (key == "bankId" || key == "bankBranchId" || key == "currencyId") {
+      std::string sql;
+      std::vector<std::string> params;
+      if (key == "bankId") {
+        sql = "SELECT id FROM core_banks WHERE tenant_id=$1 AND id=$2 AND "
+              "is_deleted=false";
+        params = {who.tenantId, targetId};
+      } else if (key == "currencyId") {
+        sql = "SELECT id FROM core_currencies WHERE id=$1 AND is_deleted=false";
+        params = {targetId};
+      } else {
+        sql = "SELECT id FROM core_bank_branches WHERE tenant_id=$1 AND id=$2 "
+              "AND is_deleted=false";
+        params = {who.tenantId, targetId};
+        if (b.isMember("bankId") && b["bankId"].isString() &&
+            !b["bankId"].asString().empty()) {
+          sql += " AND bank_id=$3";
+          params.push_back(b["bankId"].asString());
+        }
+      }
+      const bool found = co_await exists(db, sql, params);
+      if (!found)
+        co_return key + " must reference a record available to this business.";
+      continue;
+    }
     const char *table = referenceTable(f.key);
     if (table == nullptr)
       continue;
-    // Named locals, not temporaries, for every co_await operand.
-    const std::string targetId = b[f.key].asString();
+    // targetId is a named local, not a temporary, for the co_await below.
     const bool found = co_await referenceExists(db, table, who.tenantId, unit, targetId);
     if (!found)
       co_return std::string(f.key) +
@@ -636,6 +982,11 @@ drogon::Task<std::string> referenceErrors(std::shared_ptr<drogon::orm::Transacti
   }
   co_return std::string();
 }
+
+// Defined below run(): builds the repayment schedule when a loan is approved.
+drogon::Task<void> generateRepaymentSchedule(
+    std::shared_ptr<drogon::orm::Transaction> db,
+    const utils::AuditIdentity &who, const std::string &unit, const Row &loan);
 
 drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction> db, const Resource &res,
                                       std::string action, std::string id,
@@ -716,6 +1067,9 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
                                   " (" + columns + ") VALUES (" + values +
                                   ") RETURNING *";
     auto inserted = co_await exec(db, insertSql, params);
+    if (res.name == std::string("employee-loans") &&
+        textField(b, "status") == "Approved")
+      co_await generateRepaymentSchedule(db, who, unit, inserted[0]);
     r.result = record(res, inserted[0]);
     r.success = true;
     co_return r;
@@ -796,7 +1150,394 @@ drogon::Task<dto::BaseApiResponse> run(std::shared_ptr<drogon::orm::Transaction>
       " WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3 AND "
       "is_deleted=false RETURNING *";
   auto updated = co_await exec(db, updateSql, params);
+  // Approving a loan (transition into Approved) lays out its schedule. rows[0]
+  // is the locked pre-update row, so re-saving an approved loan's terms does
+  // not rebuild a schedule that payments may already have started against.
+  if (res.name == std::string("employee-loans") &&
+      textField(b, "status") == "Approved" &&
+      rows[0]["status"].as<std::string>() != "Approved")
+    co_await generateRepaymentSchedule(db, who, unit, updated[0]);
   r.result = record(res, updated[0]);
+  r.success = true;
+  co_return r;
+}
+
+// ---------------------------------------------------------------------------
+// Employee records (065): joined lists, loan approval schedules, amortization
+// ---------------------------------------------------------------------------
+
+bool isPeopleResource(const std::string &name) {
+  static const std::set<std::string> names = {
+      "employee-salary-info",   "employee-days-worked", "employee-allowances",
+      "employee-deductions",    "employee-benefits-in-kind", "employee-ssnit",
+      "employee-overtime",      "employee-reliefs",     "employee-loans",
+      "employee-salary-advances", "loan-repayment-schedules",
+      "loan-amortization-history", "bonus-onetime-allowances",
+      "onetime-deductions"};
+  return names.count(name) != 0;
+}
+
+std::string bodyText(const Json::Value &b, const char *key) {
+  return b.isMember(key) && b[key].isString() ? b[key].asString()
+                                              : std::string();
+}
+
+int bodyInt(const Json::Value &b, const char *key, int fallback) {
+  if (!b.isMember(key))
+    return fallback;
+  if (b[key].isInt())
+    return b[key].asInt();
+  if (b[key].isString()) {
+    try {
+      size_t end = 0;
+      const int value = std::stoi(b[key].asString(), &end);
+      if (end == b[key].asString().size())
+        return value;
+    } catch (...) {
+    }
+  }
+  return fallback;
+}
+
+double round2(double value) { return std::round(value * 100.0) / 100.0; }
+
+// Approving a loan lays out its repayment schedule from the loan terms the
+// legacy form calculated (monthly deduction, total interest charges). Simple
+// interest is spread evenly; compound interest declines with the principal
+// balance. Approval re-runs replace any unpaid rows so the schedule always
+// matches the current terms.
+drogon::Task<void> generateRepaymentSchedule(
+    std::shared_ptr<drogon::orm::Transaction> db,
+    const utils::AuditIdentity &who, const std::string &unit, const Row &loan) {
+  const std::string loanId = loan["id"].as<std::string>();
+  const std::string employeeId = loan["employee_id"].as<std::string>();
+  const double principal = loan["amount"].as<double>();
+  const int duration = loan["duration"].as<int>();
+  if (loanId.empty() || employeeId.empty() || duration <= 0)
+    co_return;
+  double monthlyPayment = loan["monthly_deduction"].as<double>();
+  const double interestCharges = loan["interest_charges"].as<double>();
+  double totalOwed = loan["current_balance"].as<double>();
+  if (totalOwed <= 0)
+    totalOwed = principal + interestCharges;
+  if (monthlyPayment <= 0)
+    monthlyPayment = totalOwed / duration;
+  const double interestTotal = std::max(0.0, totalOwed - principal);
+  const bool chargeInterest = loan["charge_interest"].as<bool>();
+  const std::string interestType = loan["interest_type"].as<std::string>();
+  const double monthlyRate =
+      chargeInterest ? loan["annual_interest_rate"].as<double>() / 100.0 / 12.0
+                     : 0.0;
+  const bool compound = chargeInterest &&
+                        interestType == "Compound Interest" && monthlyRate > 0;
+  const std::string deductionStarts =
+      loan["deduction_starts"].as<std::string>();
+
+  const std::vector<std::string> clearParams{who.tenantId, unit, loanId,
+                                             who.userId};
+  co_await exec(db,
+                "UPDATE pay_loan_repayment_schedules SET is_deleted=true,"
+                "deleted_at=now(),deleted_by_user_id=$4,last_modified_at=now(),"
+                "last_modified_by_user_id=$4,version=version+1 WHERE "
+                "tenant_id=$1 AND accounting_unit_id=$2 AND "
+                "employee_loan_id=$3 AND is_deleted=false AND is_paid=false",
+                clearParams);
+
+  double remainingPrincipal = principal;
+  double remainingTotal = totalOwed;
+  for (int period = 1; period <= duration; ++period) {
+    double interest = 0;
+    if (compound)
+      interest = remainingPrincipal * monthlyRate;
+    else if (period == duration)
+      interest = std::max(0.0, remainingTotal - remainingPrincipal);
+    else
+      interest = interestTotal / duration;
+    double principalPart = 0;
+    double payment = 0;
+    if (period == duration) {
+      principalPart = remainingPrincipal;
+      payment = principalPart + interest;
+    } else {
+      payment = monthlyPayment;
+      principalPart = payment - interest;
+      if (principalPart < 0)
+        principalPart = 0;
+      if (principalPart > remainingPrincipal)
+        principalPart = remainingPrincipal;
+      payment = principalPart + interest;
+    }
+    remainingPrincipal = std::max(0.0, remainingPrincipal - principalPart);
+    remainingTotal = std::max(0.0, remainingTotal - payment);
+    const std::string scheduleDate = addMonths(deductionStarts, period - 1);
+    const std::vector<std::string> params{
+        who.tenantId, unit, employeeId, loanId, scheduleDate,
+        std::to_string(period), decimalText(round2(payment)),
+        decimalText(round2(principalPart)), decimalText(round2(interest)),
+        decimalText(round2(remainingPrincipal)),
+        decimalText(round2(remainingTotal)), who.userId};
+    co_await exec(db,
+                  "INSERT INTO pay_loan_repayment_schedules(tenant_id,"
+                  "accounting_unit_id,employee_id,employee_loan_id,"
+                  "schedule_date,period,monthly_payment,principal_payment,"
+                  "interest_payment,principal_balance,"
+                  "interest_plus_principal_balance,created_by_user_id) VALUES"
+                  "($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                  params);
+  }
+}
+
+// Employee-record lists derive employee and setup-type names by join (the
+// legacy grids denormalised them onto each row). Supported filters, mirroring
+// the legacy screens: employeeId, employeeLoanId, status, month, year.
+drogon::Task<dto::BaseApiResponse> runPeopleList(const std::string &resource,
+                                                 const Json::Value &b,
+                                                 const utils::AuditIdentity &who,
+                                                 const std::string &unit,
+                                                 const std::string &onlyId) {
+  dto::BaseApiResponse r;
+  const Resource *res = findResource(resource);
+  if (res == nullptr)
+    co_return fail("validation_error", "Unknown payroll resource.");
+
+  std::string typeJoin;
+  std::string typeNameKey;
+  std::string extraSelect;
+  auto typeJoinFor = [&](const char *table, const char *column,
+                         const char *alias, const char *key) {
+    typeJoin = " LEFT JOIN " + std::string(table) + " " + alias +
+               " ON " + alias + ".id=r." + column +
+               " AND " + alias + ".is_deleted=false";
+    extraSelect = ", " + std::string(alias) + ".name AS derived_type_name";
+    typeNameKey = key;
+  };
+  if (resource == "employee-allowances" || resource == "bonus-onetime-allowances")
+    typeJoinFor("pay_allowance_types", "allowance_type_id", "t",
+                "allowanceTypeName");
+  else if (resource == "employee-deductions" || resource == "onetime-deductions")
+    typeJoinFor("pay_deduction_types", "deduction_type_id", "t",
+                "deductionTypeName");
+  else if (resource == "employee-benefits-in-kind")
+    typeJoinFor("pay_bik_types", "benefit_in_kind_type_id", "t",
+                "benefitInKindTypeName");
+  else if (resource == "employee-reliefs")
+    typeJoinFor("pay_tax_reliefs", "relief_type_id", "t", "reliefTypeName");
+  else if (resource == "employee-overtime")
+    typeJoinFor("pay_overtime_types", "overtime_type_id", "t",
+                "overtimeTypeName");
+  else if (resource == "employee-loans" || resource == "employee-salary-advances" ||
+           resource == "loan-amortization-history")
+    typeJoinFor("pay_loan_types", "loan_type_id", "t", "loanTypeName");
+  else if (resource == "employee-salary-info") {
+    typeJoin =
+        " LEFT JOIN core_banks bk ON bk.id=r.bank_id AND bk.is_deleted=false"
+        " LEFT JOIN core_bank_branches bb ON bb.id=r.bank_branch_id AND "
+        "bb.is_deleted=false"
+        " LEFT JOIN core_currencies cu ON cu.id=r.currency_id AND "
+        "cu.is_deleted=false";
+    extraSelect =
+        ", bk.name AS bank_name, bb.name AS bank_branch_name, cu.name AS "
+        "currency_name, cu.code AS currency_code";
+  }
+
+  std::string sql =
+      "SELECT r.*, e.employee_identifier AS emp_identifier, e.first_name AS "
+      "emp_first_name, e.other_name AS emp_other_name, e.last_name AS "
+      "emp_last_name, e.department_name AS employee_department_name, "
+      "e.category_name AS employee_category_name, e.salary_grade_name AS "
+      "emp_salary_grade_name, e.salary_notch_name AS emp_salary_notch_name" +
+      extraSelect + " FROM " + std::string(res->table) +
+      " r JOIN hr_employee_biodata e ON e.id=r.employee_id AND "
+      "e.tenant_id=r.tenant_id AND e.accounting_unit_id=r.accounting_unit_id "
+      "AND e.is_deleted=false" +
+      typeJoin +
+      " WHERE r.tenant_id=$1 AND r.accounting_unit_id=$2 AND "
+      "r.is_deleted=false";
+  std::vector<std::string> params{who.tenantId, unit};
+  auto addFilter = [&](const char *column, const std::string &value) {
+    sql += " AND r." + std::string(column) + "=$" +
+           std::to_string(params.size() + 1);
+    params.push_back(value);
+  };
+  if (!onlyId.empty())
+    addFilter("id", onlyId);
+  const auto employeeId = bodyText(b, "employeeId");
+  if (uuid(employeeId))
+    addFilter("employee_id", employeeId);
+  const auto employeeLoanId = bodyText(b, "employeeLoanId");
+  if (uuid(employeeLoanId) &&
+      (resource == "loan-repayment-schedules" ||
+       resource == "loan-amortization-history"))
+    addFilter("employee_loan_id", employeeLoanId);
+  const auto status = bodyText(b, "status");
+  if (!status.empty() &&
+      (resource == "employee-loans" || resource == "employee-salary-advances" ||
+       resource == "loan-amortization-history"))
+    addFilter("status", status);
+  const int month = bodyInt(b, "month", 0);
+  if (month >= 1 && month <= 12 &&
+      (resource == "employee-days-worked" || resource == "employee-overtime" ||
+       resource == "bonus-onetime-allowances" || resource == "onetime-deductions"))
+    addFilter("month", std::to_string(month));
+  const int year = bodyInt(b, "year", 0);
+  if (year >= 1900 && year <= 2999 &&
+      (resource == "employee-days-worked" || resource == "employee-overtime" ||
+       resource == "bonus-onetime-allowances" || resource == "onetime-deductions"))
+    addFilter("year", std::to_string(year));
+  sql += std::string(" ORDER BY ") + res->orderBy;
+
+  auto db = drogon::app().getDbClient();
+  auto rows = co_await exec(db, sql, params);
+  Json::Value list = Json::arrayValue;
+  for (const auto &row : rows) {
+    Json::Value item = record(*res, row);
+    item["employeeIdentifier"] = row["emp_identifier"].as<std::string>();
+    std::string name;
+    const std::string firstName = row["emp_first_name"].as<std::string>();
+    const std::string otherName = row["emp_other_name"].as<std::string>();
+    const std::string lastName = row["emp_last_name"].as<std::string>();
+    for (const std::string &part : {firstName, otherName, lastName}) {
+      if (part.empty())
+        continue;
+      if (!name.empty())
+        name += " ";
+      name += part;
+    }
+    item["employeeName"] = name;
+    item["employeeDepartmentName"] =
+        row["employee_department_name"].as<std::string>();
+    item["employeeCategoryName"] =
+        row["employee_category_name"].as<std::string>();
+    item["salaryGradeName"] =
+        row["emp_salary_grade_name"].as<std::string>();
+    item["salaryNotchName"] = row["emp_salary_notch_name"].as<std::string>();
+    item["createdAt"] = row["created_at"].as<std::string>();
+    if (!typeNameKey.empty())
+      item[typeNameKey] = row["derived_type_name"].as<std::string>();
+    if (resource == "employee-salary-info") {
+      item["bankName"] = row["bank_name"].as<std::string>();
+      item["bankBranchName"] = row["bank_branch_name"].as<std::string>();
+      item["currencyName"] = row["currency_name"].as<std::string>();
+      item["currencyCode"] = row["currency_code"].as<std::string>();
+    }
+    list.append(item);
+  }
+  r.result["data"] = list;
+  r.result["totalCount"] = Json::UInt64(rows.size());
+  r.success = true;
+  co_return r;
+}
+
+// Atomic amortization: records the payment in the history snapshot, reduces
+// the loan balance (completing the loan when it clears) and marks covered
+// schedule instalments paid, all in the caller's transaction.
+drogon::Task<dto::BaseApiResponse> runAmortize(
+    std::shared_ptr<drogon::orm::Transaction> db, const Json::Value &b,
+    const utils::AuditIdentity &who, const std::string &unit) {
+  dto::BaseApiResponse r;
+  const std::string loanId = bodyText(b, "employeeLoanId");
+  if (!uuid(loanId))
+    co_return fail("validation_error", "Select a loan to amortize.");
+  if (!b.isMember("amountPaid") || !b["amountPaid"].isNumeric() ||
+      b["amountPaid"].asDouble() <= 0)
+    co_return fail("validation_error", "Amount paid must be greater than zero.");
+  const double amountPaid = round2(b["amountPaid"].asDouble());
+  const std::string bankGlAccountId = bodyText(b, "bankGlAccountId");
+  if (!bankGlAccountId.empty()) {
+    if (!uuid(bankGlAccountId))
+      co_return fail("validation_error", "bankGlAccountId must be a valid reference.");
+    const bool found = co_await referenceExists(db, "gl_accounts", who.tenantId,
+                                                unit, bankGlAccountId);
+    if (!found)
+      co_return fail("validation_error",
+                     "bankGlAccountId must reference a GL account in the selected business.");
+  }
+
+  const std::vector<std::string> lockParams{who.tenantId, unit, loanId};
+  auto rows = co_await exec(
+      db,
+      "SELECT * FROM pay_employee_loans WHERE tenant_id=$1 AND "
+      "accounting_unit_id=$2 AND id=$3 AND is_deleted=false FOR UPDATE",
+      lockParams);
+  if (rows.empty())
+    co_return fail("not_found", "Loan not found.");
+  const Row loan = rows[0];
+  if (loan["status"].as<std::string>() != "Approved")
+    co_return fail("validation_error", "Only approved loans can be amortized.");
+  const double balance = loan["current_balance"].as<double>();
+  if (balance <= 0)
+    co_return fail("validation_error",
+                   "This loan has no outstanding balance. It cannot be amortized.");
+  if (amountPaid > balance + 0.005)
+    co_return fail("validation_error",
+                   "Amount paid cannot exceed the outstanding balance.");
+  const double newBalance = std::max(0.0, round2(balance - amountPaid));
+  const std::string newStatus = newBalance <= 0.005 ? "Completed" : "Approved";
+  const std::string employeeId = loan["employee_id"].as<std::string>();
+
+  const std::vector<std::string> loanParams{who.tenantId, unit, loanId,
+                                            decimalText(newBalance), newStatus,
+                                            who.userId};
+  co_await exec(db,
+                "UPDATE pay_employee_loans SET current_balance=$4,status=$5,"
+                "last_modified_at=now(),last_modified_by_user_id=$6,"
+                "version=version+1 WHERE tenant_id=$1 AND "
+                "accounting_unit_id=$2 AND id=$3 AND is_deleted=false",
+                loanParams);
+
+  // Mark fully covered instalments paid, oldest first.
+  const std::vector<std::string> scheduleParams{who.tenantId, unit, loanId};
+  auto schedules = co_await exec(
+      db,
+      "SELECT id,monthly_payment FROM pay_loan_repayment_schedules WHERE "
+      "tenant_id=$1 AND accounting_unit_id=$2 AND employee_loan_id=$3 AND "
+      "is_deleted=false AND is_paid=false ORDER BY period,schedule_date,id",
+      scheduleParams);
+  double remaining = amountPaid;
+  for (const auto &schedule : schedules) {
+    const double instalment = schedule["monthly_payment"].as<double>();
+    if (instalment <= 0 || remaining + 0.005 < instalment)
+      break;
+    const std::string scheduleId = schedule["id"].as<std::string>();
+    const std::vector<std::string> markParams{who.tenantId, unit, scheduleId,
+                                              who.userId};
+    co_await exec(db,
+                  "UPDATE pay_loan_repayment_schedules SET is_paid=true,"
+                  "last_modified_at=now(),last_modified_by_user_id=$4,"
+                  "version=version+1 WHERE tenant_id=$1 AND "
+                  "accounting_unit_id=$2 AND id=$3 AND is_deleted=false",
+                  markParams);
+    remaining = round2(remaining - instalment);
+  }
+
+  const std::vector<std::string> insertParams{
+      who.tenantId, unit, decimalText(amountPaid), loanId,
+      bankGlAccountId.empty() ? std::string() : bankGlAccountId, employeeId,
+      loan["loan_date"].as<std::string>(),
+      loan["deduction_starts"].as<std::string>(),
+      loan["loan_type_id"].as<std::string>(),
+      decimalText(loan["amount"].as<double>()),
+      std::to_string(loan["duration"].as<int>()),
+      decimalText(loan["monthly_deduction"].as<double>()),
+      loan["charge_interest"].as<bool>() ? "true" : "false",
+      decimalText(newBalance),
+      decimalText(loan["annual_interest_rate"].as<double>()),
+      loan["interest_type"].as<std::string>(),
+      decimalText(loan["interest_charges"].as<double>()),
+      loan["is_approved"].as<bool>() ? "true" : "false", newStatus,
+      who.userId};
+  auto inserted = co_await exec(
+      db,
+      "INSERT INTO pay_loan_amortization_history(tenant_id,accounting_unit_id,"
+      "amount_paid,employee_loan_id,bank_gl_account_id,employee_id,loan_date,"
+      "deduction_starts,loan_type_id,loan_amount,duration,monthly_deduction,"
+      "charge_interest,current_balance,annual_interest_rate,interest_type,"
+      "interest_charges,is_approved,status,created_by_user_id) VALUES($1,$2,"
+      "$3,$4,NULLIF($5,'')::uuid,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,"
+      "$18,$19,$20) RETURNING *",
+      insertParams);
+  r.result = record(*findResource("loan-amortization-history"), inserted[0]);
+  r.result["loanStatus"] = newStatus;
   r.success = true;
   co_return r;
 }
@@ -1466,6 +2207,15 @@ PayrollService::execute(std::string resource, std::string action,
       if (!body[key].isString())
         co_return fail("validation_error", "Name and title must be text.");
     }
+  } else if (!special && resource != "loan-amortization-history") {
+    std::string err;
+    if (!validate(*res, body, action == "create", err))
+      co_return fail("validation_error", err.c_str());
+  } else if (resource == "loan-amortization-history" && action == "create") {
+    // Amortization validates its small payload explicitly in runAmortize; the
+    // history snapshot itself is server-built from the loan row.
+    if (!body["amountPaid"].isNumeric())
+      co_return fail("validation_error", "Amount paid must be greater than zero.");
   } else if (!special) {
     std::string err;
     if (!validate(*res, body, action == "create", err))
@@ -1490,13 +2240,31 @@ PayrollService::execute(std::string resource, std::string action,
     if (special)
       co_return co_await runSpecial(resource, action, id, body, identity, unitId);
 
+    // Employee-record reads derive employee/setup names by join; a single
+    // record read unwraps the one-row list.
+    if (isPeopleResource(resource) && action == "list")
+      co_return co_await runPeopleList(resource, body, identity, unitId, "");
+    if (isPeopleResource(resource) && action == "get") {
+      auto page = co_await runPeopleList(resource, body, identity, unitId, id);
+      if (!page.success)
+        co_return page;
+      if (!page.result["data"].isArray() || page.result["data"].empty())
+        co_return fail("not_found", "Payroll record not found.");
+      page.result = page.result["data"][0];
+      co_return page;
+    }
+
     auto tx = co_await db->newTransactionCoro();
     const std::vector<std::string> args_1468{};
     co_await exec(tx, "SET LOCAL lock_timeout='5s'", args_1468);
     const std::vector<std::string> args_1469{};
     co_await exec(tx, "SET LOCAL statement_timeout='15s'",
                  args_1469);
-    auto r = co_await run(tx, *res, action, id, body, identity, unitId);
+    dto::BaseApiResponse r;
+    if (resource == "loan-amortization-history" && action == "create")
+      r = co_await runAmortize(tx, body, identity, unitId);
+    else
+      r = co_await run(tx, *res, action, id, body, identity, unitId);
     if (!r.success) {
       tx->rollback();
       co_return r;
@@ -1506,10 +2274,12 @@ PayrollService::execute(std::string resource, std::string action,
     co_return r;
   } catch (const drogon::orm::UniqueViolation &) {
     co_return fail("conflict", "A setup with these values already exists.");
-  } catch (const std::exception &) {
+  } catch (const std::exception &e) {
+    LOG_ERROR << "PayrollService::execute failed for resource=" << resource
+              << " action=" << action << " unit=" << unitId << ": " << e.what();
     co_return fail(
         "database_error",
-        "Payroll setup service unavailable. Apply migrations 059 and 060 and retry.");
+        "Payroll setup service unavailable. Apply migrations 059, 060 and 065 and retry.");
   }
 }
 

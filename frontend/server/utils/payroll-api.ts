@@ -31,6 +31,21 @@ export const payrollResources = new Set([
   'pay-calendar-details',
   'irs-signature',
   'pay-month',
+  // Employee records (migration 065), served by the same payroll service.
+  'employee-salary-info',
+  'employee-days-worked',
+  'employee-allowances',
+  'employee-deductions',
+  'employee-benefits-in-kind',
+  'employee-ssnit',
+  'employee-overtime',
+  'employee-reliefs',
+  'employee-loans',
+  'employee-salary-advances',
+  'loan-repayment-schedules',
+  'loan-amortization-history',
+  'bonus-onetime-allowances',
+  'onetime-deductions',
 ])
 
 const uuidPattern = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -123,20 +138,31 @@ export async function payrollRequest(
       data?: { error?: { message?: string } }
     }
     const status = e.response?.status || e.statusCode || 503
+    // Server-side only: makes an unreachable/misconfigured payroll API
+    // diagnosable from the Nuxt console instead of a bare 503.
+    console.error(
+      `[payroll] ${method} ${resource} upstream request failed (status ${status}):`,
+      e.data?.error?.message || (error as Error)?.message || error,
+    )
     failure(status, 'Payroll service unavailable. Please retry.')
   }
 
   if (!response || !response.success) {
     const code = response?.error?.code || ''
     const status = statusForCode[code] || 503
-    if (status === 400 || status === 409) {
+    // database_error messages are curated server-side (e.g. naming the
+    // migrations to apply), so pass them through instead of masking them
+    // behind the generic unavailable text.
+    if (status === 400 || status === 409 || code === 'database_error') {
       throw createError({
         statusCode: status,
         statusMessage:
           response?.error?.message ||
           (status === 409
             ? 'The setup conflicts with an existing record.'
-            : 'Check the payroll setup fields.'),
+            : code === 'database_error'
+              ? 'Payroll setup service unavailable. Apply migrations 059, 060 and 065 and retry.'
+              : 'Check the payroll setup fields.'),
       })
     }
     failure(status, 'Payroll service unavailable. Please retry.')

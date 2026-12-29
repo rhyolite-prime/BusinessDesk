@@ -663,7 +663,7 @@ function close() {
                   field.key === 'employeeIdentifier'
                     ? editing
                       ? 'Employee ID is read-only. Use System numbers to manage its format.'
-                      : 'Preview from System numbers → Employee ID. It is allocated only when the employee is saved.'
+                      : ''
                     : field.kind === 'array'
                       ? 'One item per line; up to 50 items, 200 characters each.'
                       : field.kind === 'decimal'
@@ -724,12 +724,6 @@ function close() {
           class="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
         >
           {{ optionError }} You can configure the required setup records and retry.
-        </p>
-        <p v-if="editing" class="mt-5 text-[11px] text-ink-faint">
-          Version {{ editing.version }} · Created {{ editing.createdAt }}<span
-            v-if="editing.lastModifiedAt"
-            > · Updated {{ editing.lastModifiedAt }}</span
-          >
         </p>
         <p
           v-if="formError"
