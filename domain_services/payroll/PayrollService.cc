@@ -677,6 +677,7 @@ Json::Value record(const Resource &res, const Row &row) {
     const auto &cell = row[f.column];
     switch (f.kind) {
     case Kind::Str:
+    case Kind::Date:
       r[f.key] = cell.as<std::string>();
       break;
     case Kind::Bool:
@@ -1296,10 +1297,10 @@ drogon::Task<dto::BaseApiResponse> runPeopleList(const std::string &resource,
   std::string extraSelect;
   auto typeJoinFor = [&](const char *table, const char *column,
                          const char *alias, const char *key) {
-    typeJoin = " LEFT JOIN " + std::string(table) +
-               " t ON t.id=r." + column +
-               " AND t.is_deleted=false";
-    extraSelect = ", t.name AS derived_type_name";
+    typeJoin = " LEFT JOIN " + std::string(table) + " " + alias +
+               " ON " + alias + ".id=r." + column +
+               " AND " + alias + ".is_deleted=false";
+    extraSelect = ", " + std::string(alias) + ".name AS derived_type_name";
     typeNameKey = key;
   };
   if (resource == "employee-allowances" || resource == "bonus-onetime-allowances")
