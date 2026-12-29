@@ -663,7 +663,7 @@ function close() {
                   field.key === 'employeeIdentifier'
                     ? editing
                       ? 'Employee ID is read-only. Use System numbers to manage its format.'
-                      : 'Preview from System numbers → Employee ID. It is allocated only when the employee is saved.'
+                      : ''
                     : field.kind === 'array'
                       ? 'One item per line; up to 50 items, 200 characters each.'
                       : field.kind === 'decimal'
