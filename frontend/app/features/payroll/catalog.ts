@@ -64,10 +64,6 @@ export const payrollPages: PayrollPageDefinition[] = [
   {"id": "people-loan-amortization", "title": "Loan Amortization", "section": "people", "kind": "entry", "path": "/payroll/people/loan-amortization", "icon": "identification", "description": "Create, update and review loan amortization records for the selected payroll period.", "source": "cs-template/PayrollDataEntry/LoanAmortization.cshtml"},
   {"id": "people-bonus-onetime-allowance", "title": "Bonus & One-time Allowance", "section": "people", "kind": "entry", "path": "/payroll/people/bonus-one-time-allowance", "icon": "identification", "description": "Create, update and review bonus & onetime allowance records for the selected payroll period.", "source": "cs-template/PayrollDataEntry/BonusOnetimeAllowance.cshtml"},
   {"id": "people-onetime-deduction", "title": "One-time Deduction", "section": "people", "kind": "entry", "path": "/payroll/people/onetime-deduction", "icon": "identification", "description": "Create, update and review onetime deduction records for the selected payroll period.", "source": "cs-template/PayrollDataEntry/OnetimeDeduction.cshtml"},
-  {"id": "people-update-employee-status", "title": "Update Employee Status", "section": "people", "kind": "entry", "path": "/payroll/people/update-employee-status", "icon": "identification", "description": "Create, update and review update employee status records for the selected payroll period.", "source": "cs-template/PayrollDataEntry/UpdateEmployeeStatus.cshtml"},
-  {"id": "people-update-employee-loans", "title": "Update Employee Loans", "section": "people", "kind": "entry", "path": "/payroll/people/update-employee-loans", "icon": "identification", "description": "Create, update and review update employee loans records for the selected payroll period.", "source": "cs-template/PayrollDataEntry/UpdateEmployeeLoans.cshtml"},
-  {"id": "people-edit-salary-advance", "title": "Edit Salary Advance", "section": "people", "kind": "entry", "path": "/payroll/people/edit-salary-advance", "icon": "identification", "description": "Create, update and review edit salary advance records for the selected payroll period.", "source": "cs-template/PayrollDataEntry/EditSalaryAdvance.cshtml"},
-  {"id": "people-edit-unpaid-loan", "title": "Edit Unpaid Loan", "section": "people", "kind": "entry", "path": "/payroll/people/edit-unpaid-loan", "icon": "identification", "description": "Create, update and review edit unpaid loan records for the selected payroll period.", "source": "cs-template/PayrollDataEntry/EditUnpaidLoan.cshtml"},
   {"id": "process-run-payroll", "title": "Process Pay", "section": "process", "kind": "process", "path": "/payroll/process/run-payroll", "icon": "check-circle", "description": "Coordinate process pay in the payroll cycle with preview, checks and audit history.", "source": "cs-template/ProcessPay/Index.cshtml"},
   {"id": "process-special-earnings", "title": "Special Earnings", "section": "process", "kind": "process", "path": "/payroll/process/special-earnings", "icon": "check-circle", "description": "Coordinate process pay in the payroll cycle with preview, checks and audit history.", "source": "cs-template/ProcessPay/SpecialEarnings.cshtml"},
   {"id": "process-post-payroll", "title": "Post Payroll", "section": "process", "kind": "process", "path": "/payroll/process/post-payroll", "icon": "check-circle", "description": "Coordinate post payroll in the payroll cycle with preview, checks and audit history.", "source": "cs-template/ProcessPay/PostPayroll.cshtml"},
@@ -167,7 +163,7 @@ export const payrollNavigationGroups: PayrollNavigationGroup[] = [
     title: 'People administration',
     icon: 'users',
     links: [
-      menuGroup('Employee data entry', 'identification', 'people'),
+      menuGroup('Employee Records & Payroll Adjustments', 'identification', 'people'),
       menuGroup('Import data', 'arrow-path', 'import'),
     ],
   },
@@ -202,7 +198,7 @@ export function sectionLabel(section: PayrollPageSection) {
   const labels: Record<PayrollPageSection, string> = {
     resources: 'Shared resources',
     setup: 'Payroll setup',
-    people: 'Employee data entry',
+    people: 'Employee Records & Payroll Adjustments',
     process: 'Payroll operations',
     'salary-increase': 'Salary changes',
     import: 'Import data',
