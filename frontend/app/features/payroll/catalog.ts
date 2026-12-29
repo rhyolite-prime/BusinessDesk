@@ -163,7 +163,7 @@ export const payrollNavigationGroups: PayrollNavigationGroup[] = [
     title: 'People administration',
     icon: 'users',
     links: [
-      menuGroup('Employee Records & Payroll Adjustments', 'identification', 'people'),
+      menuGroup('Employee Records', 'identification', 'people'),
       menuGroup('Import data', 'arrow-path', 'import'),
     ],
   },

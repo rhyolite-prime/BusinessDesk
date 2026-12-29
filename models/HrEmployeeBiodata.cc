@@ -8,6 +8,18 @@
 
 #include "HrEmployeeBiodata.h"
 
+#include "CoreDepartments.h"
+
+#include "PayEmployeeCategories.h"
+
+#include "PayEmployeeRanks.h"
+
+#include "PayEmployeeStatuses.h"
+
+#include "PaySalaryGrades.h"
+
+#include "PaySalaryNotches.h"
+
 #include "Tenants.h"
 
 #include "Users.h"
@@ -16,9 +28,12 @@
 
 #include <string>
 
+
 using namespace drogon;
 using namespace drogon::orm;
 using namespace drogon_model::BusinessDesk;
+
+
 
 const std::string HrEmployeeBiodata::Cols::_id = "\"id\"";
 
@@ -118,7 +133,9 @@ const std::string HrEmployeeBiodata::Cols::_version = "\"version\"";
 
 const std::string HrEmployeeBiodata::Cols::_accounting_unit_id = "\"accounting_unit_id\"";
 
+
 const std::string HrEmployeeBiodata::primaryKeyName = "id";
+
 
 const bool HrEmployeeBiodata::hasPrimaryKey = true;
 
@@ -4229,6 +4246,7 @@ void HrEmployeeBiodata::setAccountingUnitId(std::string &&pAccountingUnitId) noe
 void HrEmployeeBiodata::updateId(const uint64_t id)
 {
 }
+
 
 const std::vector<std::string> &HrEmployeeBiodata::insertColumns() noexcept
 {
@@ -10165,6 +10183,534 @@ void HrEmployeeBiodata::getDeletedByUser(const DbClientPtr &clientPtr,
                     else
                     {
                         rcb(Users(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+CoreDepartments HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from core_departments where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return CoreDepartments(r[0]);
+}
+
+void HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr,
+                                  const std::function<void(CoreDepartments)> &rcb,
+                                  const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from core_departments where id = $1";
+    *clientPtr << sql
+               << *tenantId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(CoreDepartments(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+CoreDepartments HrEmployeeBiodata::getDepartment(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from core_departments where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *departmentId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return CoreDepartments(r[0]);
+}
+
+void HrEmployeeBiodata::getDepartment(const DbClientPtr &clientPtr,
+                                      const std::function<void(CoreDepartments)> &rcb,
+                                      const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from core_departments where id = $1";
+    *clientPtr << sql
+               << *departmentId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(CoreDepartments(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PayEmployeeCategories HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_employee_categories where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PayEmployeeCategories(r[0]);
+}
+
+void HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr,
+                                  const std::function<void(PayEmployeeCategories)> &rcb,
+                                  const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_employee_categories where id = $1";
+    *clientPtr << sql
+               << *tenantId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PayEmployeeCategories(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PayEmployeeCategories HrEmployeeBiodata::getCategory(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_employee_categories where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *categoryId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PayEmployeeCategories(r[0]);
+}
+
+void HrEmployeeBiodata::getCategory(const DbClientPtr &clientPtr,
+                                    const std::function<void(PayEmployeeCategories)> &rcb,
+                                    const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_employee_categories where id = $1";
+    *clientPtr << sql
+               << *categoryId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PayEmployeeCategories(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PayEmployeeRanks HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_employee_ranks where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PayEmployeeRanks(r[0]);
+}
+
+void HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr,
+                                  const std::function<void(PayEmployeeRanks)> &rcb,
+                                  const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_employee_ranks where id = $1";
+    *clientPtr << sql
+               << *tenantId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PayEmployeeRanks(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PayEmployeeRanks HrEmployeeBiodata::getRank(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_employee_ranks where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *rankId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PayEmployeeRanks(r[0]);
+}
+
+void HrEmployeeBiodata::getRank(const DbClientPtr &clientPtr,
+                                const std::function<void(PayEmployeeRanks)> &rcb,
+                                const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_employee_ranks where id = $1";
+    *clientPtr << sql
+               << *rankId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PayEmployeeRanks(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PayEmployeeStatuses HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_employee_statuses where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PayEmployeeStatuses(r[0]);
+}
+
+void HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr,
+                                  const std::function<void(PayEmployeeStatuses)> &rcb,
+                                  const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_employee_statuses where id = $1";
+    *clientPtr << sql
+               << *tenantId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PayEmployeeStatuses(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PayEmployeeStatuses HrEmployeeBiodata::getStatus(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_employee_statuses where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *status_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PayEmployeeStatuses(r[0]);
+}
+
+void HrEmployeeBiodata::getStatus(const DbClientPtr &clientPtr,
+                                  const std::function<void(PayEmployeeStatuses)> &rcb,
+                                  const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_employee_statuses where id = $1";
+    *clientPtr << sql
+               << *status_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PayEmployeeStatuses(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PaySalaryGrades HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_salary_grades where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PaySalaryGrades(r[0]);
+}
+
+void HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr,
+                                  const std::function<void(PaySalaryGrades)> &rcb,
+                                  const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_salary_grades where id = $1";
+    *clientPtr << sql
+               << *tenantId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PaySalaryGrades(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PaySalaryGrades HrEmployeeBiodata::getSalaryGrade(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_salary_grades where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *salaryGradeId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PaySalaryGrades(r[0]);
+}
+
+void HrEmployeeBiodata::getSalaryGrade(const DbClientPtr &clientPtr,
+                                       const std::function<void(PaySalaryGrades)> &rcb,
+                                       const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_salary_grades where id = $1";
+    *clientPtr << sql
+               << *salaryGradeId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PaySalaryGrades(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PaySalaryNotches HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_salary_notches where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PaySalaryNotches(r[0]);
+}
+
+void HrEmployeeBiodata::getTenant(const DbClientPtr &clientPtr,
+                                  const std::function<void(PaySalaryNotches)> &rcb,
+                                  const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_salary_notches where id = $1";
+    *clientPtr << sql
+               << *tenantId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PaySalaryNotches(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PaySalaryNotches HrEmployeeBiodata::getSalaryNotch(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_salary_notches where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *salaryNotchId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PaySalaryNotches(r[0]);
+}
+
+void HrEmployeeBiodata::getSalaryNotch(const DbClientPtr &clientPtr,
+                                       const std::function<void(PaySalaryNotches)> &rcb,
+                                       const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_salary_notches where id = $1";
+    *clientPtr << sql
+               << *salaryNotchId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PaySalaryNotches(r[0]));
                     }
                }
                >> ecb;
