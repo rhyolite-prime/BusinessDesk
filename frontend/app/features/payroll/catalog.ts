@@ -5,11 +5,10 @@ export type PayrollPageSection =
   | 'process'
   | 'salary-increase'
   | 'import'
-  | 'enquiries'
   | 'reports/monthly'
   | 'reports/historical'
 
-export type PayrollPageKind = 'resource' | 'setup' | 'entry' | 'process' | 'salary-increase' | 'import' | 'enquiry' | 'report'
+export type PayrollPageKind = 'resource' | 'setup' | 'entry' | 'process' | 'salary-increase' | 'import' | 'report'
 
 export interface PayrollPageDefinition {
   id: string
@@ -37,21 +36,6 @@ export interface PayrollNavigationGroup {
 }
 
 export const payrollPages: PayrollPageDefinition[] = [
-  {"id": "enquiries-employees-directory", "title": "Employee Directory", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/employees-directory", "icon": "magnifying-glass", "description": "Filter and review employee directory without changing source records.", "source": "cs-template/PayrollEnquiries/EmployeesDirectory.cshtml"},
-  {"id": "enquiries-employee-salary-info", "title": "Employee Salary Info", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/employee-salary-info", "icon": "magnifying-glass", "description": "Filter and review employee salary info without changing source records.", "source": "cs-template/PayrollEnquiries/EmployeeSalaryInfo.cshtml"},
-  {"id": "enquiries-payroll-transactions", "title": "Payroll Transactions", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/payroll-transactions", "icon": "magnifying-glass", "description": "Filter and review payroll transactions without changing source records.", "source": "cs-template/PayrollEnquiries/PayrollTransactions.cshtml"},
-  {"id": "enquiries-salary-increment-history", "title": "Salary Increment History", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/salary-increment-history", "icon": "magnifying-glass", "description": "Filter and review salary increment history without changing source records.", "source": "cs-template/PayrollEnquiries/SalaryIncrementHistory.cshtml"},
-  {"id": "enquiries-employee-allowances", "title": "Employee Allowances", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/employee-allowances", "icon": "magnifying-glass", "description": "Filter and review employee allowances without changing source records.", "source": "cs-template/PayrollEnquiries/EmployeeAllowances.cshtml"},
-  {"id": "enquiries-employee-deductions", "title": "Employee Deductions", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/employee-deductions", "icon": "magnifying-glass", "description": "Filter and review employee deductions without changing source records.", "source": "cs-template/PayrollEnquiries/EmployeeDeductions.cshtml"},
-  {"id": "enquiries-employee-onetime-deductions", "title": "Employee One-time Deductions", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/employee-onetime-deductions", "icon": "magnifying-glass", "description": "Filter and review employee onetime deductions without changing source records.", "source": "cs-template/PayrollEnquiries/EmployeeOnetimeDeductions.cshtml"},
-  {"id": "enquiries-employee-benefits-in-kind", "title": "Employee Benefits In Kind", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/employee-benefits-in-kind", "icon": "magnifying-glass", "description": "Filter and review employee benefits in kind without changing source records.", "source": "cs-template/PayrollEnquiries/EmployeeBenefitsInKind.cshtml"},
-  {"id": "enquiries-employee-tax-reliefs", "title": "Employee Tax Reliefs", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/employee-tax-reliefs", "icon": "magnifying-glass", "description": "Filter and review employee tax reliefs without changing source records.", "source": "cs-template/PayrollEnquiries/EmployeeTaxReliefs.cshtml"},
-  {"id": "enquiries-outstanding-loans", "title": "Outstanding Loans", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/outstanding-loans", "icon": "magnifying-glass", "description": "Filter and review outstanding loans without changing source records.", "source": "cs-template/PayrollEnquiries/OutstandingLoans.cshtml"},
-  {"id": "enquiries-past-loans", "title": "Past Loans", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/past-loans", "icon": "magnifying-glass", "description": "Filter and review past loans without changing source records.", "source": "cs-template/PayrollEnquiries/PastLoans.cshtml"},
-  {"id": "enquiries-employee-salary-advance", "title": "Salary Advance", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/employee-salary-advance", "icon": "magnifying-glass", "description": "Filter and review salary advance without changing source records.", "source": "cs-template/PayrollEnquiries/EmployeeSalaryAdvance.cshtml"},
-  {"id": "enquiries-employee-provident-fund", "title": "Employee Provident Fund", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/employee-provident-fund", "icon": "magnifying-glass", "description": "Filter and review employee provident fund without changing source records.", "source": "cs-template/PayrollEnquiries/EmployeeProvidentFund.cshtml"},
-  {"id": "enquiries-ssf-contributions", "title": "SSF Contributions", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/ssf-contributions", "icon": "magnifying-glass", "description": "Filter and review ssf contributions without changing source records.", "source": "cs-template/PayrollEnquiries/SsfContributions.cshtml"},
-  {"id": "enquiries-past-ssf-contributions", "title": "Past SSF Contributions", "section": "enquiries", "kind": "enquiry", "path": "/payroll/enquiries/past-ssf-contributions", "icon": "magnifying-glass", "description": "Filter and review past ssf contributions without changing source records.", "source": "cs-template/PayrollEnquiries/PastSsfContributions.cshtml"},
   {"id": "import-employees", "title": "Employees", "section": "import", "kind": "import", "path": "/payroll/import/employees", "icon": "arrow-path", "description": "Import employees using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/Employees.cshtml"},
   {"id": "import-employee-categories", "title": "Employee Categories", "section": "import", "kind": "import", "path": "/payroll/import/employee-categories", "icon": "arrow-path", "description": "Import employee categories using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/EmployeeCategories.cshtml"},
   {"id": "import-salary-info", "title": "Salary Info", "section": "import", "kind": "import", "path": "/payroll/import/salary-info", "icon": "arrow-path", "description": "Import salary info using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/SalaryInfo.cshtml"},
@@ -185,7 +169,6 @@ export const payrollNavigationGroups: PayrollNavigationGroup[] = [
     links: [
       menuGroup('Employee data entry', 'identification', 'people'),
       menuGroup('Import data', 'arrow-path', 'import'),
-      menuGroup('Enquiries', 'magnifying-glass', 'enquiries'),
     ],
   },
   {
@@ -223,7 +206,6 @@ export function sectionLabel(section: PayrollPageSection) {
     process: 'Payroll operations',
     'salary-increase': 'Salary changes',
     import: 'Import data',
-    enquiries: 'Enquiries',
     'reports/monthly': 'Monthly reports',
     'reports/historical': 'Historical reports',
   }
