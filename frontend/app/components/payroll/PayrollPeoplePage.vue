@@ -211,7 +211,7 @@ async function loadAllEmployees(unit: string): Promise<Array<{ id: string; name:
   // rights, which is exactly what these pickers need.
   for (;;) {
     const data = (await request('/api/shared/employees/options', {
-      query: { pageNo: page, pageSize: 200, query: '', accountingUnitId: unit },
+      query: { pageNo: page, pageSize: 100, query: '', accountingUnitId: unit },
     })) as { data?: Row[]; totalCount?: number }
     const batch = data?.data || []
     for (const row of batch)
