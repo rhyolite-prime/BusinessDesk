@@ -12,6 +12,18 @@
 
 #include "Users.h"
 
+#include "CoreDepartments.h"
+
+#include "PayEmployeeCategories.h"
+
+#include "PaySalaryGrades.h"
+
+#include "PaySalaryNotches.h"
+
+#include "PayEmployeeRanks.h"
+
+#include "PayEmployeeStatuses.h"
+
 #include <drogon/utils/Utilities.h>
 
 #include <string>
@@ -10165,6 +10177,324 @@ void HrEmployeeBiodata::getDeletedByUser(const DbClientPtr &clientPtr,
                     else
                     {
                         rcb(Users(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+CoreDepartments HrEmployeeBiodata::getDepartment(const DbClientPtr &clientPtr) const {
+    if (!tenantId_ || !departmentId_)
+        throw UnexpectedRows("Relationship is not set");
+
+    static const std::string sql = "select * from core_departments where tenant_id = $1 and id = $2 and is_deleted = false";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << *departmentId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return CoreDepartments(r[0]);
+}
+
+void HrEmployeeBiodata::getDepartment(const DbClientPtr &clientPtr,
+                                    const std::function<void(CoreDepartments)> &rcb,
+                                    const ExceptionCallback &ecb) const
+{
+    if (!tenantId_ || !departmentId_)
+    {
+        ecb(UnexpectedRows("Relationship is not set"));
+        return;
+    }
+
+    static const std::string sql = "select * from core_departments where tenant_id = $1 and id = $2 and is_deleted = false";
+    *clientPtr << sql
+               << *tenantId_ << *departmentId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(CoreDepartments(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PayEmployeeCategories HrEmployeeBiodata::getCategory(const DbClientPtr &clientPtr) const {
+    if (!tenantId_ || !categoryId_)
+        throw UnexpectedRows("Relationship is not set");
+
+    static const std::string sql = "select * from pay_employee_categories where tenant_id = $1 and id = $2 and is_deleted = false";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << *categoryId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PayEmployeeCategories(r[0]);
+}
+
+void HrEmployeeBiodata::getCategory(const DbClientPtr &clientPtr,
+                                    const std::function<void(PayEmployeeCategories)> &rcb,
+                                    const ExceptionCallback &ecb) const
+{
+    if (!tenantId_ || !categoryId_)
+    {
+        ecb(UnexpectedRows("Relationship is not set"));
+        return;
+    }
+
+    static const std::string sql = "select * from pay_employee_categories where tenant_id = $1 and id = $2 and is_deleted = false";
+    *clientPtr << sql
+               << *tenantId_ << *categoryId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PayEmployeeCategories(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PaySalaryGrades HrEmployeeBiodata::getSalaryGrade(const DbClientPtr &clientPtr) const {
+    if (!tenantId_ || !salaryGradeId_)
+        throw UnexpectedRows("Relationship is not set");
+
+    static const std::string sql = "select * from pay_salary_grades where tenant_id = $1 and id = $2 and is_deleted = false";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << *salaryGradeId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PaySalaryGrades(r[0]);
+}
+
+void HrEmployeeBiodata::getSalaryGrade(const DbClientPtr &clientPtr,
+                                    const std::function<void(PaySalaryGrades)> &rcb,
+                                    const ExceptionCallback &ecb) const
+{
+    if (!tenantId_ || !salaryGradeId_)
+    {
+        ecb(UnexpectedRows("Relationship is not set"));
+        return;
+    }
+
+    static const std::string sql = "select * from pay_salary_grades where tenant_id = $1 and id = $2 and is_deleted = false";
+    *clientPtr << sql
+               << *tenantId_ << *salaryGradeId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PaySalaryGrades(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PaySalaryNotches HrEmployeeBiodata::getSalaryNotch(const DbClientPtr &clientPtr) const {
+    if (!tenantId_ || !salaryNotchId_)
+        throw UnexpectedRows("Relationship is not set");
+
+    static const std::string sql = "select * from pay_salary_notches where tenant_id = $1 and id = $2 and is_deleted = false";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << *salaryNotchId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PaySalaryNotches(r[0]);
+}
+
+void HrEmployeeBiodata::getSalaryNotch(const DbClientPtr &clientPtr,
+                                    const std::function<void(PaySalaryNotches)> &rcb,
+                                    const ExceptionCallback &ecb) const
+{
+    if (!tenantId_ || !salaryNotchId_)
+    {
+        ecb(UnexpectedRows("Relationship is not set"));
+        return;
+    }
+
+    static const std::string sql = "select * from pay_salary_notches where tenant_id = $1 and id = $2 and is_deleted = false";
+    *clientPtr << sql
+               << *tenantId_ << *salaryNotchId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PaySalaryNotches(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PayEmployeeRanks HrEmployeeBiodata::getRank(const DbClientPtr &clientPtr) const {
+    if (!tenantId_ || !rankId_)
+        throw UnexpectedRows("Relationship is not set");
+
+    static const std::string sql = "select * from pay_employee_ranks where tenant_id = $1 and id = $2 and is_deleted = false";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << *rankId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PayEmployeeRanks(r[0]);
+}
+
+void HrEmployeeBiodata::getRank(const DbClientPtr &clientPtr,
+                                    const std::function<void(PayEmployeeRanks)> &rcb,
+                                    const ExceptionCallback &ecb) const
+{
+    if (!tenantId_ || !rankId_)
+    {
+        ecb(UnexpectedRows("Relationship is not set"));
+        return;
+    }
+
+    static const std::string sql = "select * from pay_employee_ranks where tenant_id = $1 and id = $2 and is_deleted = false";
+    *clientPtr << sql
+               << *tenantId_ << *rankId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PayEmployeeRanks(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PayEmployeeStatuses HrEmployeeBiodata::getStatus(const DbClientPtr &clientPtr) const {
+    if (!tenantId_ || !status_)
+        throw UnexpectedRows("Relationship is not set");
+
+    static const std::string sql = "select * from pay_employee_statuses where tenant_id = $1 and id = $2 and is_deleted = false";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *tenantId_ << *status_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PayEmployeeStatuses(r[0]);
+}
+
+void HrEmployeeBiodata::getStatus(const DbClientPtr &clientPtr,
+                                    const std::function<void(PayEmployeeStatuses)> &rcb,
+                                    const ExceptionCallback &ecb) const
+{
+    if (!tenantId_ || !status_)
+    {
+        ecb(UnexpectedRows("Relationship is not set"));
+        return;
+    }
+
+    static const std::string sql = "select * from pay_employee_statuses where tenant_id = $1 and id = $2 and is_deleted = false";
+    *clientPtr << sql
+               << *tenantId_ << *status_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PayEmployeeStatuses(r[0]));
                     }
                }
                >> ecb;
