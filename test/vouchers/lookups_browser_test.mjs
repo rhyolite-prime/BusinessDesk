@@ -56,7 +56,7 @@ const upstream=http.createServer(async(req,res)=>{
  }
  if(p==='/api/v1/shared/employees/options'){
   if(failEmployees)return send(503,null)
-  return send(200,{data:url.searchParams.get('pageNo')==='2'?[{id:id(62),name:'Database Employee Two',employeeIdentifier:'DB-EMP-002',status:0}]:[{id:id(61),name:'Database Employee One',employeeIdentifier:'DB-EMP-001',status:0}],totalCount:2})
+  return send(200,{data:url.searchParams.get('pageNo')==='2'?[{id:id(62),name:'Database Employee Two',employeeIdentifier:'DB-EMP-002',status:id(102)}]:[{id:id(61),name:'Database Employee One',employeeIdentifier:'DB-EMP-001',status:id(101)}],totalCount:2})
  }
  if(p==='/api/v1/shared/cost-centers')return send(200,{data:[{id:id(50),name:'Head office',parentId:null},{id:center,name:'API Operations',parentId:id(50)}]})
  if(p==='/api/v1/shared/suppliers')return paged(url.searchParams.get('pageNo')==='2'?[{id:supplier,name:'API Supplier',accountNumber:'API-S001',accountingUnitId:unit,creditAccountId:debit,statusId:'active',currencyCode:'EUR'}]:[{id:id(40),name:'Other Unit Supplier',accountNumber:'OTHER',accountingUnitId:id(41),statusId:'active'}],2)
