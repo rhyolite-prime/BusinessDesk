@@ -133,11 +133,14 @@ python3 -m unittest discover -s test/models -v
 
 The repair is idempotent and covers the three known voucher/imprest supplier /
 employee relationships plus the six employee setup relationships from migration
-063. It validates the known generated query/bind shapes and fails before writing
-files if they change unexpectedly. It preserves a genuine
-`Tenants getTenant(...)` if a future generator emits one. It is not a general
-replacement for composite-FK support in Drogon or a repair of every historical
-navigation helper in the repository. Review regeneration diffs.
+063. It validates any named helper pairs it finds and fails before writing files
+if their generated query/bind shapes change unexpectedly. Hand-synchronized
+models may omit named helpers; orphaned `getTenant` definitions are still removed
+by target type even when the header was already repaired or the SQL formatting
+changed. It preserves a genuine `Tenants getTenant(...)` if a future generator
+emits one. It is not a general replacement for composite-FK support in Drogon or
+a repair of every historical navigation helper in the repository. Review
+regeneration diffs.
 
 `models/model.json` already has `relationships.enabled=false`. That setting
 controls configured relationships; it did not prevent the automatic FK
@@ -151,9 +154,9 @@ that is a separate toolchain mismatch, not this overload problem.
 ## Tests
 
 - `python3 -m unittest discover -s test/models -v`: simulated regeneration,
-  removal of bogus helpers, preservation of real tenant helpers, binding/null
-  guard checks, idempotence, unknown-output failure without partial writes,
-  and schema key checks.
+  removal of bogus helpers (including orphaned definitions with an already-clean
+  header), preservation of real tenant helpers, binding/null guard checks,
+  idempotence, unknown-output failure without partial writes, and schema key checks.
 - Native `-fsyntax-only` compilation against matching Drogon/Trantor/JsonCpp
   headers verifies the actual generated voucher, imprest, employee and voucher
   line translation units, not replacement model classes. The unmodified pulled

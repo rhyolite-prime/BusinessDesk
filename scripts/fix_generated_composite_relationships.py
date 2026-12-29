@@ -53,6 +53,12 @@ def repair(model_dir: Path) -> int:
         # not).  Remove both blocking and callback forms of the bogus helpers.
         def remove_definition(match):
             block = match[0]
+            # Match the generated target type as well as the table name.  A
+            # partially repaired header may already be clean while the source
+            # still contains these definitions; SQL capitalization/formatting
+            # must not determine whether an orphaned definition is removed.
+            if any(re.search(r'\b' + target + r'\b', block) for target in targets):
+                return ''
             if any(f'from {table} where' in block for table in tables):
                 return ''
             return block
@@ -64,6 +70,12 @@ def repair(model_dir: Path) -> int:
                 continue
             pattern = r'^(?:' + target + r'|void) ' + model + r'::' + method + r'\(.*?^}\n'
             matches = list(re.finditer(pattern, source, flags=re.M | re.S))
+            # Hand-synchronized models may intentionally omit navigation
+            # helpers.  Orphaned getTenant definitions have already been
+            # removed above; do not make repair fail merely because the named
+            # helpers are absent.  A partial pair is still unsafe and must fail.
+            if not matches:
+                continue
             if len(matches) != 2:
                 raise ValueError(f'{model}::{method}: expected sync + async helpers, found {len(matches)}')
 
