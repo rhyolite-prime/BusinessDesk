@@ -725,12 +725,6 @@ function close() {
         >
           {{ optionError }} You can configure the required setup records and retry.
         </p>
-        <p v-if="editing" class="mt-5 text-[11px] text-ink-faint">
-          Version {{ editing.version }} · Created {{ editing.createdAt }}<span
-            v-if="editing.lastModifiedAt"
-            > · Updated {{ editing.lastModifiedAt }}</span
-          >
-        </p>
         <p
           v-if="formError"
           role="alert"
