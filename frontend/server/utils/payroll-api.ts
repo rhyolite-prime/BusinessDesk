@@ -31,6 +31,21 @@ export const payrollResources = new Set([
   'pay-calendar-details',
   'irs-signature',
   'pay-month',
+  // Employee records (migration 065), served by the same payroll service.
+  'employee-salary-info',
+  'employee-days-worked',
+  'employee-allowances',
+  'employee-deductions',
+  'employee-benefits-in-kind',
+  'employee-ssnit',
+  'employee-overtime',
+  'employee-reliefs',
+  'employee-loans',
+  'employee-salary-advances',
+  'loan-repayment-schedules',
+  'loan-amortization-history',
+  'bonus-onetime-allowances',
+  'onetime-deductions',
 ])
 
 const uuidPattern = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i

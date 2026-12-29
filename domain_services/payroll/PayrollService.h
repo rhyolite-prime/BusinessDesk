@@ -18,7 +18,11 @@ namespace business_desk::domain_services {
 // employee categories/ranks/statuses, loan types, gratuity, IRS signature,
 // tax reliefs, tax tables and their history, allowance/deduction/overtime/
 // benefit-in-kind types and rates, salary grades and notches, pay calendars
-// and the pay month singleton.
+// and the pay month singleton. It also owns the employee-record resources
+// (salary info, days worked, allowances/deductions, benefits in kind, SSNIT,
+// overtime, reliefs, loans and approvals, salary advances, repayment
+// schedules and amortization, bonus/one-time and one-time deductions), whose
+// lists join employee and setup-type names at read time.
 class PayrollService {
 public:
   // resource: URL segment, e.g. "employee-categories", "allowance-types".
