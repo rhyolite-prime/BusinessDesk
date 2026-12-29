@@ -44,6 +44,18 @@ class Tenants;
 
 class Users;
 
+class CoreDepartments;
+
+class PayEmployeeCategories;
+
+class PaySalaryGrades;
+
+class PaySalaryNotches;
+
+class PayEmployeeRanks;
+
+class PayEmployeeStatuses;
+
 class HrEmployeeBiodata
 {
   public:
@@ -624,6 +636,36 @@ class HrEmployeeBiodata
     void getDeletedByUser(const drogon::orm::DbClientPtr &clientPtr,
                           const std::function<void(Users)> &rcb,
                           const drogon::orm::ExceptionCallback &ecb) const;
+
+    CoreDepartments getDepartment(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getDepartment(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(CoreDepartments)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    PayEmployeeCategories getCategory(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getCategory(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(PayEmployeeCategories)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    PaySalaryGrades getSalaryGrade(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getSalaryGrade(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(PaySalaryGrades)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    PaySalaryNotches getSalaryNotch(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getSalaryNotch(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(PaySalaryNotches)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    PayEmployeeRanks getRank(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getRank(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(PayEmployeeRanks)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    PayEmployeeStatuses getStatus(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getStatus(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(PayEmployeeStatuses)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
 
   private:
     friend drogon::orm::Mapper<HrEmployeeBiodata>;

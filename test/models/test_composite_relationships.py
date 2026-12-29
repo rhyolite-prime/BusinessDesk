@@ -46,7 +46,10 @@ class CompositeRelationshipTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             fixture(folder)
-            self.assertEqual(repair.repair(folder), 4)
+            self.assertEqual(
+                repair.repair(folder),
+                2 * len({r[0] for r in repair.RELATIONS}),
+            )
             for model, method, target, table, field in repair.RELATIONS:
                 h, cc = (folder / f'{model}.h').read_text(), (folder / f'{model}.cc').read_text()
                 self.assertNotIn(f'{target} getTenant(', h)
@@ -88,6 +91,26 @@ class CompositeRelationshipTests(unittest.TestCase):
                 self.assertEqual(cc.count(f'if (!tenantId_ || !{field})'), 2)
                 self.assertEqual(cc.count(f'<< *tenantId_ << *{field}'), 2)
 
+    def test_employee_status_column_getter_and_relationship_overload_coexist(self):
+        header = (ROOT / 'models/HrEmployeeBiodata.h').read_text()
+        source = (ROOT / 'models/HrEmployeeBiodata.cc').read_text()
+        self.assertIn(
+            'const std::shared_ptr<std::string> &getStatus() const noexcept;',
+            header,
+        )
+        self.assertIn(
+            'PayEmployeeStatuses getStatus(const drogon::orm::DbClientPtr &clientPtr) const;',
+            header,
+        )
+        self.assertIn(
+            'const std::shared_ptr<std::string> &HrEmployeeBiodata::getStatus() const noexcept',
+            source,
+        )
+        self.assertIn(
+            'PayEmployeeStatuses HrEmployeeBiodata::getStatus(const DbClientPtr &clientPtr) const',
+            source,
+        )
+
     def test_schema_preserves_single_primary_key_and_composite_foreign_keys(self):
         initial = (ROOT / 'database/migrations/001_create_ledger_schema.sql').read_text()
         table = initial.split('CREATE TABLE gl_payment_vouchers (', 1)[1].split('\n);', 1)[0]
@@ -96,6 +119,20 @@ class CompositeRelationshipTests(unittest.TestCase):
         employee = (ROOT / 'database/migrations/019_employee_biodata.sql').read_text()
         self.assertIn('FOREIGN KEY(tenant_id,supplier_id) REFERENCES core_suppliers(tenant_id,id)', supplier)
         self.assertIn('FOREIGN KEY(tenant_id,employee_id) REFERENCES hr_employee_biodata(tenant_id,id)', employee)
+        setup = (ROOT / 'database/migrations/063_employee_biodata_payroll_setup.sql').read_text()
+        for column, table in (
+            ('department_id', 'core_departments'),
+            ('category_id', 'pay_employee_categories'),
+            ('salary_grade_id', 'pay_salary_grades'),
+            ('salary_notch_id', 'pay_salary_notches'),
+            ('rank_id', 'pay_employee_ranks'),
+            ('status', 'pay_employee_statuses'),
+        ):
+            self.assertRegex(
+                setup,
+                rf'FOREIGN KEY \(tenant_id, {column}\)\s+'
+                rf'REFERENCES {table} \(tenant_id, id\)',
+            )
 
 
 if __name__ == '__main__':

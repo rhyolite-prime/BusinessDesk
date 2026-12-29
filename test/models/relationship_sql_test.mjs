@@ -11,7 +11,12 @@ const live='20000000-0000-4000-8000-000000000001',foreign='20000000-0000-4000-80
 let checks=0
 try {
  // Temporary tables only: application tables/data are never altered.
- for(const table of ['core_suppliers','hr_employee_biodata']) {
+ const tables=[
+  'core_suppliers','hr_employee_biodata','core_departments',
+  'pay_employee_categories','pay_salary_grades','pay_salary_notches',
+  'pay_employee_ranks','pay_employee_statuses',
+ ]
+ for(const table of tables) {
   await db.query(`CREATE TEMP TABLE ${table}(id uuid PRIMARY KEY,tenant_id uuid NOT NULL,is_deleted boolean NOT NULL DEFAULT false)`)
   await db.query(`INSERT INTO ${table}(id,tenant_id,is_deleted) VALUES($1,$2,false),($3,$4,false),($5,$2,true)`,[live,tenant,foreign,other,deleted])
  }
@@ -19,14 +24,24 @@ try {
   ['GlPaymentVouchers','getSupplier','core_suppliers','supplierId_'],
   ['GlPaymentVouchers','getEmployee','hr_employee_biodata','employeeId_'],
   ['GlImprests','getEmployee','hr_employee_biodata','employeeId_'],
+  ['HrEmployeeBiodata','getDepartment','core_departments','departmentId_'],
+  ['HrEmployeeBiodata','getCategory','pay_employee_categories','categoryId_'],
+  ['HrEmployeeBiodata','getSalaryGrade','pay_salary_grades','salaryGradeId_'],
+  ['HrEmployeeBiodata','getSalaryNotch','pay_salary_notches','salaryNotchId_'],
+  ['HrEmployeeBiodata','getRank','pay_employee_ranks','rankId_'],
+  ['HrEmployeeBiodata','getStatus','pay_employee_statuses','status_'],
  ]) {
   const text=readFileSync(new URL(`../../models/${model}.cc`,import.meta.url),'utf8')
-  const blocks=[...text.matchAll(new RegExp(`^(?:\\w+) ${model}::${method}\\([\\s\\S]*?^}\\n`,'gm'))]
+  // Require the client argument so getStatus() remains the UUID column getter,
+  // not a relationship block. Both generated relationship forms are required.
+  const blocks=[...text.matchAll(new RegExp(
+   String.raw`^(?:\w+) ${model}::${method}\(const DbClientPtr &clientPtr[\s\S]*?^}\n`,'gm'
+  ))]
   assert.equal(blocks.length,2)
   for(const [body] of blocks) {
    const sql=body.match(/static const std::string sql = "([^"]+)"/)[1]
    assert.equal(sql,`select * from ${table} where tenant_id = $1 and id = $2 and is_deleted = false`)
-   assert.match(body,new RegExp(`<< \\*tenantId_ << \\*${field}`))
+   assert.ok(body.includes(`<< *tenantId_ << *${field}`))
    assert.equal((await db.query(sql,[tenant,live])).rows[0].id,live);checks++
    assert.equal((await db.query(sql,[tenant,foreign])).rowCount,0);checks++
    assert.equal((await db.query(sql,[tenant,deleted])).rowCount,0);checks++
