@@ -2266,7 +2266,9 @@ PayrollService::execute(std::string resource, std::string action,
     co_return r;
   } catch (const drogon::orm::UniqueViolation &) {
     co_return fail("conflict", "A setup with these values already exists.");
-  } catch (const std::exception &) {
+  } catch (const std::exception &e) {
+    LOG_ERROR << "PayrollService::execute failed for resource=" << resource
+              << " action=" << action << " unit=" << unitId << ": " << e.what();
     co_return fail(
         "database_error",
         "Payroll setup service unavailable. Apply migrations 059, 060 and 065 and retry.");
