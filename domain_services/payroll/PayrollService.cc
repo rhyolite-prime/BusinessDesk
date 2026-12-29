@@ -13,6 +13,8 @@
 #include <regex>
 #include <set>
 #include <sstream>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace business_desk::domain_services {
@@ -704,52 +706,58 @@ Json::Value record(const Resource &res, const Row &row) {
 
 // Drogon's coroutine SQL API binds arguments individually. This helper keeps
 // the dynamic setup queries readable while staying on the supported API.
+template <typename Db, std::size_t... I>
+drogon::Task<Result> execPack(Db db, const std::string &sql,
+                             const std::vector<std::string> &p,
+                             std::index_sequence<I...>) {
+  co_return co_await db->execSqlCoro(sql, p[I]...);
+}
+
+// Drogon's coroutine SQL API binds arguments individually, so the
+// parameter vector is unpacked into a variadic call of exactly
+// p.size() arguments. (The previous hand-written ladder fell through
+// to 15 arguments for anything larger, silently truncating inserts
+// such as employee salary info.)
 template <typename Db>
 drogon::Task<Result> execOn(Db db, const std::string &sql,
                             const std::vector<std::string> &p) {
-  if (p.size() == 0)
-    co_return co_await db->execSqlCoro(sql);
-  if (p.size() == 1)
-    co_return co_await db->execSqlCoro(sql, p[0]);
-  if (p.size() == 2)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1]);
-  if (p.size() == 3)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2]);
-  if (p.size() == 4)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3]);
-  if (p.size() == 5)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4]);
-  if (p.size() == 6)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5]);
-  if (p.size() == 7)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6]);
-  if (p.size() == 8)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7]);
-  if (p.size() == 9)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8]);
-  if (p.size() == 10)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8], p[9]);
-  if (p.size() == 11)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8], p[9], p[10]);
-  if (p.size() == 12)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8], p[9], p[10], p[11]);
-  if (p.size() == 13)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8], p[9], p[10], p[11],
-                                       p[12]);
-  if (p.size() == 14)
-    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                       p[6], p[7], p[8], p[9], p[10], p[11],
-                                       p[12], p[13]);
-  co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                     p[6], p[7], p[8], p[9], p[10], p[11], p[12],
-                                     p[13], p[14]);
+  switch (p.size()) {
+  case 0: co_return co_await execPack(db, sql, p, std::make_index_sequence<0>{});
+  case 1: co_return co_await execPack(db, sql, p, std::make_index_sequence<1>{});
+  case 2: co_return co_await execPack(db, sql, p, std::make_index_sequence<2>{});
+  case 3: co_return co_await execPack(db, sql, p, std::make_index_sequence<3>{});
+  case 4: co_return co_await execPack(db, sql, p, std::make_index_sequence<4>{});
+  case 5: co_return co_await execPack(db, sql, p, std::make_index_sequence<5>{});
+  case 6: co_return co_await execPack(db, sql, p, std::make_index_sequence<6>{});
+  case 7: co_return co_await execPack(db, sql, p, std::make_index_sequence<7>{});
+  case 8: co_return co_await execPack(db, sql, p, std::make_index_sequence<8>{});
+  case 9: co_return co_await execPack(db, sql, p, std::make_index_sequence<9>{});
+  case 10: co_return co_await execPack(db, sql, p, std::make_index_sequence<10>{});
+  case 11: co_return co_await execPack(db, sql, p, std::make_index_sequence<11>{});
+  case 12: co_return co_await execPack(db, sql, p, std::make_index_sequence<12>{});
+  case 13: co_return co_await execPack(db, sql, p, std::make_index_sequence<13>{});
+  case 14: co_return co_await execPack(db, sql, p, std::make_index_sequence<14>{});
+  case 15: co_return co_await execPack(db, sql, p, std::make_index_sequence<15>{});
+  case 16: co_return co_await execPack(db, sql, p, std::make_index_sequence<16>{});
+  case 17: co_return co_await execPack(db, sql, p, std::make_index_sequence<17>{});
+  case 18: co_return co_await execPack(db, sql, p, std::make_index_sequence<18>{});
+  case 19: co_return co_await execPack(db, sql, p, std::make_index_sequence<19>{});
+  case 20: co_return co_await execPack(db, sql, p, std::make_index_sequence<20>{});
+  case 21: co_return co_await execPack(db, sql, p, std::make_index_sequence<21>{});
+  case 22: co_return co_await execPack(db, sql, p, std::make_index_sequence<22>{});
+  case 23: co_return co_await execPack(db, sql, p, std::make_index_sequence<23>{});
+  case 24: co_return co_await execPack(db, sql, p, std::make_index_sequence<24>{});
+  case 25: co_return co_await execPack(db, sql, p, std::make_index_sequence<25>{});
+  case 26: co_return co_await execPack(db, sql, p, std::make_index_sequence<26>{});
+  case 27: co_return co_await execPack(db, sql, p, std::make_index_sequence<27>{});
+  case 28: co_return co_await execPack(db, sql, p, std::make_index_sequence<28>{});
+  case 29: co_return co_await execPack(db, sql, p, std::make_index_sequence<29>{});
+  case 30: co_return co_await execPack(db, sql, p, std::make_index_sequence<30>{});
+  case 31: co_return co_await execPack(db, sql, p, std::make_index_sequence<31>{});
+  case 32: co_return co_await execPack(db, sql, p, std::make_index_sequence<32>{});
+  default:
+    throw std::runtime_error("Too many SQL parameters in payroll query.");
+  }
 }
 
 // Plain overloads, not templates: the callers below then see concrete Result
@@ -2266,7 +2274,9 @@ PayrollService::execute(std::string resource, std::string action,
     co_return r;
   } catch (const drogon::orm::UniqueViolation &) {
     co_return fail("conflict", "A setup with these values already exists.");
-  } catch (const std::exception &) {
+  } catch (const std::exception &e) {
+    LOG_ERROR << "PayrollService::execute failed for resource=" << resource
+              << " action=" << action << " unit=" << unitId << ": " << e.what();
     co_return fail(
         "database_error",
         "Payroll setup service unavailable. Apply migrations 059, 060 and 065 and retry.");

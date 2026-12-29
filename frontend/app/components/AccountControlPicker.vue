@@ -111,11 +111,22 @@ async function expand() {
   // Set the portal position before it enters the DOM; a briefly static panel
   // can shift the page and push its own trigger out of view on open.
   positionPanel()
-  await nextTick(); positionPanel(); await nextTick(); searchInput.value?.focus({ preventScroll: !!props.portal }); scrollActive()
+  await nextTick(); positionPanel(); await nextTick()
+  if (!open.value) return
+  searchInput.value?.focus({ preventScroll: !!props.portal }); scrollActive()
 }
 function close() { open.value = false; trigger.value?.focus({ preventScroll: !!props.portal }) }
 function chooseTopLevel() { emit('update:modelValue', ''); close() }
-function choose(option: ControlOption) { emit('update:modelValue', option.id); close() }
+function choose(option: ControlOption) { open.value = false; emit('update:modelValue', option.id); trigger.value?.focus({ preventScroll: !!props.portal }) }
+function onOptionPointerDown(event: PointerEvent, option: ControlOption) {
+  // Select on press for mouse/pen so the panel closes immediately; the
+  // click handler alone is unreliable because preventing pointerdown can
+  // suppress the compatibility click in some browsers. Touch keeps the
+  // click path so scroll gestures in the list do not select accidentally.
+  if (event.pointerType === 'touch') return
+  event.preventDefault()
+  choose(option)
+}
 function scrollActive() {
   const option = panel.value?.querySelector<HTMLElement>(`[data-index="${active.value}"]`)
   const list = panel.value?.querySelector<HTMLElement>('[role="listbox"]')
@@ -191,7 +202,7 @@ onBeforeUnmount(() => {
         <div v-for="group in groups" :key="group.key" role="group" :aria-label="group.type">
           <div class="sticky top-0 z-10 flex justify-between bg-slate-100 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-300"><span>{{ group.type }}</span><span>{{ group.options.length }}</span></div>
           <div v-for="option in group.options" :id="`${id}-option-${filtered.indexOf(option)}`" :key="option.id" role="option" :aria-selected="modelValue === option.id" :data-index="filtered.indexOf(option)"
-            class="flex cursor-pointer items-start gap-2 border-b border-slate-100 px-3 py-2.5 last:border-0 dark:border-slate-800" :class="active === filtered.indexOf(option) ? 'bg-brand-50 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-800'" @pointerdown.prevent @click="choose(option)" @pointermove="active = filtered.indexOf(option)">
+            class="flex cursor-pointer items-start gap-2 border-b border-slate-100 px-3 py-2.5 last:border-0 dark:border-slate-800" :class="active === filtered.indexOf(option) ? 'bg-brand-50 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-800'" @pointerdown="onOptionPointerDown($event, option)" @click="choose(option)" @pointermove="active = filtered.indexOf(option)">
             <Check :size="15" class="mt-0.5 shrink-0 text-brand-600" :class="modelValue === option.id ? '' : 'invisible'" />
             <div class="min-w-0 flex-1"><span class="block break-words text-sm font-medium">{{ title(option) }}</span><span v-if="hierarchy(option)" class="mt-0.5 block break-words text-[11px] text-slate-500 dark:text-slate-400">{{ hierarchy(option) }}</span></div>
             <span v-if="option.min !== undefined && option.max !== undefined" class="shrink-0 rounded bg-slate-100 px-1.5 py-1 text-[10px] tabular-nums text-slate-600 dark:bg-slate-700 dark:text-slate-200">{{ option.min }}–{{ option.max }}</span>
