@@ -16,12 +16,9 @@
 
 #include <string>
 
-
 using namespace drogon;
 using namespace drogon::orm;
 using namespace drogon_model::BusinessDesk;
-
-
 
 const std::string HrEmployeeBiodata::Cols::_id = "\"id\"";
 
@@ -69,8 +66,6 @@ const std::string HrEmployeeBiodata::Cols::_rank_id = "\"rank_id\"";
 
 const std::string HrEmployeeBiodata::Cols::_rank_name = "\"rank_name\"";
 
-const std::string HrEmployeeBiodata::Cols::_tax_identification_no = "\"tax_identification_no\"";
-
 const std::string HrEmployeeBiodata::Cols::_date_of_birth = "\"date_of_birth\"";
 
 const std::string HrEmployeeBiodata::Cols::_personal_email = "\"personal_email\"";
@@ -88,20 +83,6 @@ const std::string HrEmployeeBiodata::Cols::_primary_phone_number = "\"primary_ph
 const std::string HrEmployeeBiodata::Cols::_secondary_phone_number = "\"secondary_phone_number\"";
 
 const std::string HrEmployeeBiodata::Cols::_company_email = "\"company_email\"";
-
-const std::string HrEmployeeBiodata::Cols::_national_identification_no = "\"national_identification_no\"";
-
-const std::string HrEmployeeBiodata::Cols::_national_health_insurance_no = "\"national_health_insurance_no\"";
-
-const std::string HrEmployeeBiodata::Cols::_driver_license_no = "\"driver_license_no\"";
-
-const std::string HrEmployeeBiodata::Cols::_driver_license_issue_date = "\"driver_license_issue_date\"";
-
-const std::string HrEmployeeBiodata::Cols::_driver_license_expiry_date = "\"driver_license_expiry_date\"";
-
-const std::string HrEmployeeBiodata::Cols::_identity_type = "\"identity_type\"";
-
-const std::string HrEmployeeBiodata::Cols::_identity_no = "\"identity_no\"";
 
 const std::string HrEmployeeBiodata::Cols::_height = "\"height\"";
 
@@ -137,9 +118,7 @@ const std::string HrEmployeeBiodata::Cols::_version = "\"version\"";
 
 const std::string HrEmployeeBiodata::Cols::_accounting_unit_id = "\"accounting_unit_id\"";
 
-
 const std::string HrEmployeeBiodata::primaryKeyName = "id";
-
 
 const bool HrEmployeeBiodata::hasPrimaryKey = true;
 
@@ -155,7 +134,7 @@ const std::vector<typename HrEmployeeBiodata::MetaData> HrEmployeeBiodata::metaD
 {"employee_photo","std::string","character varying",350,0,0,1},
 {"title","std::string","character varying",50,0,0,1},
 {"gender","std::string","character varying",10,0,0,1},
-{"status","int32_t","integer",4,0,0,1},
+{"status","std::string","uuid",0,0,0,0},
 {"city_or_location","std::string","character varying",100,0,0,1},
 {"residence_address","std::string","character varying",150,0,0,1},
 {"department_id","std::string","uuid",0,0,0,0},
@@ -169,7 +148,6 @@ const std::vector<typename HrEmployeeBiodata::MetaData> HrEmployeeBiodata::metaD
 {"salary_notch_name","std::string","character varying",150,0,0,1},
 {"rank_id","std::string","uuid",0,0,0,0},
 {"rank_name","std::string","character varying",150,0,0,1},
-{"tax_identification_no","std::string","character varying",20,0,0,1},
 {"date_of_birth","::trantor::Date","date",0,0,0,1},
 {"personal_email","std::string","character varying",100,0,0,1},
 {"marital_status","std::string","character varying",20,0,0,1},
@@ -179,13 +157,6 @@ const std::vector<typename HrEmployeeBiodata::MetaData> HrEmployeeBiodata::metaD
 {"primary_phone_number","std::string","character varying",20,0,0,1},
 {"secondary_phone_number","std::string","character varying",20,0,0,1},
 {"company_email","std::string","character varying",100,0,0,1},
-{"national_identification_no","std::string","character varying",20,0,0,1},
-{"national_health_insurance_no","std::string","character varying",20,0,0,1},
-{"driver_license_no","std::string","character varying",20,0,0,1},
-{"driver_license_issue_date","::trantor::Date","date",0,0,0,0},
-{"driver_license_expiry_date","::trantor::Date","date",0,0,0,0},
-{"identity_type","std::string","character varying",50,0,0,1},
-{"identity_no","std::string","character varying",20,0,0,1},
 {"height","std::string","numeric",0,0,0,1},
 {"weight","std::string","numeric",0,0,0,1},
 {"languages","std::string","jsonb",0,0,0,1},
@@ -281,7 +252,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
         if(!r["status"].isNull())
         {
 
-            status_=std::make_shared<int32_t>(r["status"].as<int32_t>());
+            status_=std::make_shared<std::string>(r["status"].as<std::string>());
 
         }
 
@@ -380,13 +351,6 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        if(!r["tax_identification_no"].isNull())
-        {
-
-            taxIdentificationNo_=std::make_shared<std::string>(r["tax_identification_no"].as<std::string>());
-
-        }
-
         if(!r["date_of_birth"].isNull())
         {
             auto daysStr = r["date_of_birth"].as<std::string>();
@@ -451,63 +415,6 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
         {
 
             companyEmail_=std::make_shared<std::string>(r["company_email"].as<std::string>());
-
-        }
-
-        if(!r["national_identification_no"].isNull())
-        {
-
-            nationalIdentificationNo_=std::make_shared<std::string>(r["national_identification_no"].as<std::string>());
-
-        }
-
-        if(!r["national_health_insurance_no"].isNull())
-        {
-
-            nationalHealthInsuranceNo_=std::make_shared<std::string>(r["national_health_insurance_no"].as<std::string>());
-
-        }
-
-        if(!r["driver_license_no"].isNull())
-        {
-
-            driverLicenseNo_=std::make_shared<std::string>(r["driver_license_no"].as<std::string>());
-
-        }
-
-        if(!r["driver_license_issue_date"].isNull())
-        {
-            auto daysStr = r["driver_license_issue_date"].as<std::string>();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseIssueDate_=std::make_shared<::trantor::Date>(t*1000000);
-        }
-
-        if(!r["driver_license_expiry_date"].isNull())
-        {
-            auto daysStr = r["driver_license_expiry_date"].as<std::string>();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseExpiryDate_=std::make_shared<::trantor::Date>(t*1000000);
-        }
-
-        if(!r["identity_type"].isNull())
-        {
-
-            identityType_=std::make_shared<std::string>(r["identity_type"].as<std::string>());
-
-        }
-
-        if(!r["identity_no"].isNull())
-        {
-
-            identityNo_=std::make_shared<std::string>(r["identity_no"].as<std::string>());
 
         }
 
@@ -685,7 +592,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 57 > r.size())
+        if(offset + 49 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -768,7 +675,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
         if(!r[index].isNull())
         {
 
-            status_=std::make_shared<int32_t>(r[index].as<int32_t>());
+            status_=std::make_shared<std::string>(r[index].as<std::string>());
 
         }
 
@@ -883,14 +790,6 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
         index = offset + 23;
         if(!r[index].isNull())
         {
-
-            taxIdentificationNo_=std::make_shared<std::string>(r[index].as<std::string>());
-
-        }
-
-        index = offset + 24;
-        if(!r[index].isNull())
-        {
             auto daysStr = r[index].as<std::string>();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
@@ -900,7 +799,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
             dateOfBirth_=std::make_shared<::trantor::Date>(t*1000000);
         }
 
-        index = offset + 25;
+        index = offset + 24;
         if(!r[index].isNull())
         {
 
@@ -908,7 +807,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 26;
+        index = offset + 25;
         if(!r[index].isNull())
         {
 
@@ -916,7 +815,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 27;
+        index = offset + 26;
         if(!r[index].isNull())
         {
 
@@ -924,7 +823,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 28;
+        index = offset + 27;
         if(!r[index].isNull())
         {
 
@@ -932,7 +831,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 29;
+        index = offset + 28;
         if(!r[index].isNull())
         {
 
@@ -940,7 +839,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 30;
+        index = offset + 29;
         if(!r[index].isNull())
         {
 
@@ -948,7 +847,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 31;
+        index = offset + 30;
         if(!r[index].isNull())
         {
 
@@ -956,7 +855,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 32;
+        index = offset + 31;
         if(!r[index].isNull())
         {
 
@@ -964,71 +863,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 33;
-        if(!r[index].isNull())
-        {
-
-            nationalIdentificationNo_=std::make_shared<std::string>(r[index].as<std::string>());
-
-        }
-
-        index = offset + 34;
-        if(!r[index].isNull())
-        {
-
-            nationalHealthInsuranceNo_=std::make_shared<std::string>(r[index].as<std::string>());
-
-        }
-
-        index = offset + 35;
-        if(!r[index].isNull())
-        {
-
-            driverLicenseNo_=std::make_shared<std::string>(r[index].as<std::string>());
-
-        }
-
-        index = offset + 36;
-        if(!r[index].isNull())
-        {
-            auto daysStr = r[index].as<std::string>();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseIssueDate_=std::make_shared<::trantor::Date>(t*1000000);
-        }
-
-        index = offset + 37;
-        if(!r[index].isNull())
-        {
-            auto daysStr = r[index].as<std::string>();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseExpiryDate_=std::make_shared<::trantor::Date>(t*1000000);
-        }
-
-        index = offset + 38;
-        if(!r[index].isNull())
-        {
-
-            identityType_=std::make_shared<std::string>(r[index].as<std::string>());
-
-        }
-
-        index = offset + 39;
-        if(!r[index].isNull())
-        {
-
-            identityNo_=std::make_shared<std::string>(r[index].as<std::string>());
-
-        }
-
-        index = offset + 40;
+        index = offset + 32;
         if(!r[index].isNull())
         {
 
@@ -1036,7 +871,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 41;
+        index = offset + 33;
         if(!r[index].isNull())
         {
 
@@ -1044,7 +879,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 42;
+        index = offset + 34;
         if(!r[index].isNull())
         {
 
@@ -1052,7 +887,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 43;
+        index = offset + 35;
         if(!r[index].isNull())
         {
 
@@ -1060,7 +895,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 44;
+        index = offset + 36;
         if(!r[index].isNull())
         {
 
@@ -1068,7 +903,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 45;
+        index = offset + 37;
         if(!r[index].isNull())
         {
 
@@ -1076,7 +911,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 46;
+        index = offset + 38;
         if(!r[index].isNull())
         {
 
@@ -1084,7 +919,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 47;
+        index = offset + 39;
         if(!r[index].isNull())
         {
 
@@ -1092,7 +927,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 48;
+        index = offset + 40;
         if(!r[index].isNull())
         {
             auto timeStr = r[index].as<std::string>();
@@ -1117,7 +952,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
             }
         }
 
-        index = offset + 49;
+        index = offset + 41;
         if(!r[index].isNull())
         {
 
@@ -1125,7 +960,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 50;
+        index = offset + 42;
         if(!r[index].isNull())
         {
             auto timeStr = r[index].as<std::string>();
@@ -1150,7 +985,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
             }
         }
 
-        index = offset + 51;
+        index = offset + 43;
         if(!r[index].isNull())
         {
 
@@ -1158,7 +993,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 52;
+        index = offset + 44;
         if(!r[index].isNull())
         {
 
@@ -1166,7 +1001,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 53;
+        index = offset + 45;
         if(!r[index].isNull())
         {
             auto timeStr = r[index].as<std::string>();
@@ -1191,7 +1026,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
             }
         }
 
-        index = offset + 54;
+        index = offset + 46;
         if(!r[index].isNull())
         {
 
@@ -1199,7 +1034,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 55;
+        index = offset + 47;
         if(!r[index].isNull())
         {
 
@@ -1207,7 +1042,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
         }
 
-        index = offset + 56;
+        index = offset + 48;
         if(!r[index].isNull())
         {
 
@@ -1221,7 +1056,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Row &r, const ssize_t indexOffset) no
 
 HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 57)
+    if(pMasqueradingVector.size() != 49)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -1313,7 +1148,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[9] = true;
         if(!pJson[pMasqueradingVector[9]].isNull())
         {
-            status_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[9]].asInt64());
+            status_=std::make_shared<std::string>(pJson[pMasqueradingVector[9]].asString());
         }
     }
 
@@ -1445,16 +1280,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[23] = true;
         if(!pJson[pMasqueradingVector[23]].isNull())
         {
-            taxIdentificationNo_=std::make_shared<std::string>(pJson[pMasqueradingVector[23]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
-    {
-        dirtyFlag_[24] = true;
-        if(!pJson[pMasqueradingVector[24]].isNull())
-        {
-            auto daysStr = pJson[pMasqueradingVector[24]].asString();
+            auto daysStr = pJson[pMasqueradingVector[23]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -1464,12 +1290,21 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         }
     }
 
+    if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
+    {
+        dirtyFlag_[24] = true;
+        if(!pJson[pMasqueradingVector[24]].isNull())
+        {
+            personalEmail_=std::make_shared<std::string>(pJson[pMasqueradingVector[24]].asString());
+        }
+    }
+
     if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
     {
         dirtyFlag_[25] = true;
         if(!pJson[pMasqueradingVector[25]].isNull())
         {
-            personalEmail_=std::make_shared<std::string>(pJson[pMasqueradingVector[25]].asString());
+            maritalStatus_=std::make_shared<std::string>(pJson[pMasqueradingVector[25]].asString());
         }
     }
 
@@ -1478,7 +1313,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[26] = true;
         if(!pJson[pMasqueradingVector[26]].isNull())
         {
-            maritalStatus_=std::make_shared<std::string>(pJson[pMasqueradingVector[26]].asString());
+            religion_=std::make_shared<std::string>(pJson[pMasqueradingVector[26]].asString());
         }
     }
 
@@ -1487,7 +1322,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[27] = true;
         if(!pJson[pMasqueradingVector[27]].isNull())
         {
-            religion_=std::make_shared<std::string>(pJson[pMasqueradingVector[27]].asString());
+            nationality_=std::make_shared<std::string>(pJson[pMasqueradingVector[27]].asString());
         }
     }
 
@@ -1496,7 +1331,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[28] = true;
         if(!pJson[pMasqueradingVector[28]].isNull())
         {
-            nationality_=std::make_shared<std::string>(pJson[pMasqueradingVector[28]].asString());
+            hometown_=std::make_shared<std::string>(pJson[pMasqueradingVector[28]].asString());
         }
     }
 
@@ -1505,7 +1340,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[29] = true;
         if(!pJson[pMasqueradingVector[29]].isNull())
         {
-            hometown_=std::make_shared<std::string>(pJson[pMasqueradingVector[29]].asString());
+            primaryPhoneNumber_=std::make_shared<std::string>(pJson[pMasqueradingVector[29]].asString());
         }
     }
 
@@ -1514,7 +1349,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[30] = true;
         if(!pJson[pMasqueradingVector[30]].isNull())
         {
-            primaryPhoneNumber_=std::make_shared<std::string>(pJson[pMasqueradingVector[30]].asString());
+            secondaryPhoneNumber_=std::make_shared<std::string>(pJson[pMasqueradingVector[30]].asString());
         }
     }
 
@@ -1523,7 +1358,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[31] = true;
         if(!pJson[pMasqueradingVector[31]].isNull())
         {
-            secondaryPhoneNumber_=std::make_shared<std::string>(pJson[pMasqueradingVector[31]].asString());
+            companyEmail_=std::make_shared<std::string>(pJson[pMasqueradingVector[31]].asString());
         }
     }
 
@@ -1532,7 +1367,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[32] = true;
         if(!pJson[pMasqueradingVector[32]].isNull())
         {
-            companyEmail_=std::make_shared<std::string>(pJson[pMasqueradingVector[32]].asString());
+            height_=std::make_shared<std::string>(pJson[pMasqueradingVector[32]].asString());
         }
     }
 
@@ -1541,7 +1376,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[33] = true;
         if(!pJson[pMasqueradingVector[33]].isNull())
         {
-            nationalIdentificationNo_=std::make_shared<std::string>(pJson[pMasqueradingVector[33]].asString());
+            weight_=std::make_shared<std::string>(pJson[pMasqueradingVector[33]].asString());
         }
     }
 
@@ -1550,7 +1385,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[34] = true;
         if(!pJson[pMasqueradingVector[34]].isNull())
         {
-            nationalHealthInsuranceNo_=std::make_shared<std::string>(pJson[pMasqueradingVector[34]].asString());
+            languages_=std::make_shared<std::string>(pJson[pMasqueradingVector[34]].asString());
         }
     }
 
@@ -1559,7 +1394,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[35] = true;
         if(!pJson[pMasqueradingVector[35]].isNull())
         {
-            driverLicenseNo_=std::make_shared<std::string>(pJson[pMasqueradingVector[35]].asString());
+            interests_=std::make_shared<std::string>(pJson[pMasqueradingVector[35]].asString());
         }
     }
 
@@ -1568,13 +1403,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[36] = true;
         if(!pJson[pMasqueradingVector[36]].isNull())
         {
-            auto daysStr = pJson[pMasqueradingVector[36]].asString();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseIssueDate_=std::make_shared<::trantor::Date>(t*1000000);
+            healthIssues_=std::make_shared<std::string>(pJson[pMasqueradingVector[36]].asString());
         }
     }
 
@@ -1583,13 +1412,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[37] = true;
         if(!pJson[pMasqueradingVector[37]].isNull())
         {
-            auto daysStr = pJson[pMasqueradingVector[37]].asString();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseExpiryDate_=std::make_shared<::trantor::Date>(t*1000000);
+            leaveDaysEntitled_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[37]].asInt64());
         }
     }
 
@@ -1598,7 +1421,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[38] = true;
         if(!pJson[pMasqueradingVector[38]].isNull())
         {
-            identityType_=std::make_shared<std::string>(pJson[pMasqueradingVector[38]].asString());
+            medicalExpensesLimit_=std::make_shared<std::string>(pJson[pMasqueradingVector[38]].asString());
         }
     }
 
@@ -1607,7 +1430,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[39] = true;
         if(!pJson[pMasqueradingVector[39]].isNull())
         {
-            identityNo_=std::make_shared<std::string>(pJson[pMasqueradingVector[39]].asString());
+            userId_=std::make_shared<std::string>(pJson[pMasqueradingVector[39]].asString());
         }
     }
 
@@ -1616,79 +1439,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         dirtyFlag_[40] = true;
         if(!pJson[pMasqueradingVector[40]].isNull())
         {
-            height_=std::make_shared<std::string>(pJson[pMasqueradingVector[40]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[41].empty() && pJson.isMember(pMasqueradingVector[41]))
-    {
-        dirtyFlag_[41] = true;
-        if(!pJson[pMasqueradingVector[41]].isNull())
-        {
-            weight_=std::make_shared<std::string>(pJson[pMasqueradingVector[41]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[42].empty() && pJson.isMember(pMasqueradingVector[42]))
-    {
-        dirtyFlag_[42] = true;
-        if(!pJson[pMasqueradingVector[42]].isNull())
-        {
-            languages_=std::make_shared<std::string>(pJson[pMasqueradingVector[42]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[43].empty() && pJson.isMember(pMasqueradingVector[43]))
-    {
-        dirtyFlag_[43] = true;
-        if(!pJson[pMasqueradingVector[43]].isNull())
-        {
-            interests_=std::make_shared<std::string>(pJson[pMasqueradingVector[43]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[44].empty() && pJson.isMember(pMasqueradingVector[44]))
-    {
-        dirtyFlag_[44] = true;
-        if(!pJson[pMasqueradingVector[44]].isNull())
-        {
-            healthIssues_=std::make_shared<std::string>(pJson[pMasqueradingVector[44]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[45].empty() && pJson.isMember(pMasqueradingVector[45]))
-    {
-        dirtyFlag_[45] = true;
-        if(!pJson[pMasqueradingVector[45]].isNull())
-        {
-            leaveDaysEntitled_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[45]].asInt64());
-        }
-    }
-
-    if(!pMasqueradingVector[46].empty() && pJson.isMember(pMasqueradingVector[46]))
-    {
-        dirtyFlag_[46] = true;
-        if(!pJson[pMasqueradingVector[46]].isNull())
-        {
-            medicalExpensesLimit_=std::make_shared<std::string>(pJson[pMasqueradingVector[46]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[47].empty() && pJson.isMember(pMasqueradingVector[47]))
-    {
-        dirtyFlag_[47] = true;
-        if(!pJson[pMasqueradingVector[47]].isNull())
-        {
-            userId_=std::make_shared<std::string>(pJson[pMasqueradingVector[47]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[48].empty() && pJson.isMember(pMasqueradingVector[48]))
-    {
-        dirtyFlag_[48] = true;
-        if(!pJson[pMasqueradingVector[48]].isNull())
-        {
-            auto timeStr = pJson[pMasqueradingVector[48]].asString();
+            auto timeStr = pJson[pMasqueradingVector[40]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -1711,21 +1462,21 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         }
     }
 
-    if(!pMasqueradingVector[49].empty() && pJson.isMember(pMasqueradingVector[49]))
+    if(!pMasqueradingVector[41].empty() && pJson.isMember(pMasqueradingVector[41]))
     {
-        dirtyFlag_[49] = true;
-        if(!pJson[pMasqueradingVector[49]].isNull())
+        dirtyFlag_[41] = true;
+        if(!pJson[pMasqueradingVector[41]].isNull())
         {
-            createdByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[49]].asString());
+            createdByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[41]].asString());
         }
     }
 
-    if(!pMasqueradingVector[50].empty() && pJson.isMember(pMasqueradingVector[50]))
+    if(!pMasqueradingVector[42].empty() && pJson.isMember(pMasqueradingVector[42]))
     {
-        dirtyFlag_[50] = true;
-        if(!pJson[pMasqueradingVector[50]].isNull())
+        dirtyFlag_[42] = true;
+        if(!pJson[pMasqueradingVector[42]].isNull())
         {
-            auto timeStr = pJson[pMasqueradingVector[50]].asString();
+            auto timeStr = pJson[pMasqueradingVector[42]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -1748,30 +1499,30 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         }
     }
 
-    if(!pMasqueradingVector[51].empty() && pJson.isMember(pMasqueradingVector[51]))
+    if(!pMasqueradingVector[43].empty() && pJson.isMember(pMasqueradingVector[43]))
     {
-        dirtyFlag_[51] = true;
-        if(!pJson[pMasqueradingVector[51]].isNull())
+        dirtyFlag_[43] = true;
+        if(!pJson[pMasqueradingVector[43]].isNull())
         {
-            lastModifiedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[51]].asString());
+            lastModifiedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[43]].asString());
         }
     }
 
-    if(!pMasqueradingVector[52].empty() && pJson.isMember(pMasqueradingVector[52]))
+    if(!pMasqueradingVector[44].empty() && pJson.isMember(pMasqueradingVector[44]))
     {
-        dirtyFlag_[52] = true;
-        if(!pJson[pMasqueradingVector[52]].isNull())
+        dirtyFlag_[44] = true;
+        if(!pJson[pMasqueradingVector[44]].isNull())
         {
-            isDeleted_=std::make_shared<bool>(pJson[pMasqueradingVector[52]].asBool());
+            isDeleted_=std::make_shared<bool>(pJson[pMasqueradingVector[44]].asBool());
         }
     }
 
-    if(!pMasqueradingVector[53].empty() && pJson.isMember(pMasqueradingVector[53]))
+    if(!pMasqueradingVector[45].empty() && pJson.isMember(pMasqueradingVector[45]))
     {
-        dirtyFlag_[53] = true;
-        if(!pJson[pMasqueradingVector[53]].isNull())
+        dirtyFlag_[45] = true;
+        if(!pJson[pMasqueradingVector[45]].isNull())
         {
-            auto timeStr = pJson[pMasqueradingVector[53]].asString();
+            auto timeStr = pJson[pMasqueradingVector[45]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -1794,30 +1545,30 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson, const std::vector
         }
     }
 
-    if(!pMasqueradingVector[54].empty() && pJson.isMember(pMasqueradingVector[54]))
+    if(!pMasqueradingVector[46].empty() && pJson.isMember(pMasqueradingVector[46]))
     {
-        dirtyFlag_[54] = true;
-        if(!pJson[pMasqueradingVector[54]].isNull())
+        dirtyFlag_[46] = true;
+        if(!pJson[pMasqueradingVector[46]].isNull())
         {
-            deletedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[54]].asString());
+            deletedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[46]].asString());
         }
     }
 
-    if(!pMasqueradingVector[55].empty() && pJson.isMember(pMasqueradingVector[55]))
+    if(!pMasqueradingVector[47].empty() && pJson.isMember(pMasqueradingVector[47]))
     {
-        dirtyFlag_[55] = true;
-        if(!pJson[pMasqueradingVector[55]].isNull())
+        dirtyFlag_[47] = true;
+        if(!pJson[pMasqueradingVector[47]].isNull())
         {
-            version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[55]].asInt64());
+            version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[47]].asInt64());
         }
     }
 
-    if(!pMasqueradingVector[56].empty() && pJson.isMember(pMasqueradingVector[56]))
+    if(!pMasqueradingVector[48].empty() && pJson.isMember(pMasqueradingVector[48]))
     {
-        dirtyFlag_[56] = true;
-        if(!pJson[pMasqueradingVector[56]].isNull())
+        dirtyFlag_[48] = true;
+        if(!pJson[pMasqueradingVector[48]].isNull())
         {
-            accountingUnitId_=std::make_shared<std::string>(pJson[pMasqueradingVector[56]].asString());
+            accountingUnitId_=std::make_shared<std::string>(pJson[pMasqueradingVector[48]].asString());
         }
     }
 
@@ -1912,7 +1663,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
         dirtyFlag_[9]=true;
         if(!pJson["status"].isNull())
         {
-            status_=std::make_shared<int32_t>((int32_t)pJson["status"].asInt64());
+            status_=std::make_shared<std::string>(pJson["status"].asString());
         }
     }
 
@@ -2039,18 +1790,9 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
         }
     }
 
-    if(pJson.isMember("tax_identification_no"))
-    {
-        dirtyFlag_[23]=true;
-        if(!pJson["tax_identification_no"].isNull())
-        {
-            taxIdentificationNo_=std::make_shared<std::string>(pJson["tax_identification_no"].asString());
-        }
-    }
-
     if(pJson.isMember("date_of_birth"))
     {
-        dirtyFlag_[24]=true;
+        dirtyFlag_[23]=true;
         if(!pJson["date_of_birth"].isNull())
         {
             auto daysStr = pJson["date_of_birth"].asString();
@@ -2065,7 +1807,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("personal_email"))
     {
-        dirtyFlag_[25]=true;
+        dirtyFlag_[24]=true;
         if(!pJson["personal_email"].isNull())
         {
             personalEmail_=std::make_shared<std::string>(pJson["personal_email"].asString());
@@ -2074,7 +1816,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("marital_status"))
     {
-        dirtyFlag_[26]=true;
+        dirtyFlag_[25]=true;
         if(!pJson["marital_status"].isNull())
         {
             maritalStatus_=std::make_shared<std::string>(pJson["marital_status"].asString());
@@ -2083,7 +1825,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("religion"))
     {
-        dirtyFlag_[27]=true;
+        dirtyFlag_[26]=true;
         if(!pJson["religion"].isNull())
         {
             religion_=std::make_shared<std::string>(pJson["religion"].asString());
@@ -2092,7 +1834,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("nationality"))
     {
-        dirtyFlag_[28]=true;
+        dirtyFlag_[27]=true;
         if(!pJson["nationality"].isNull())
         {
             nationality_=std::make_shared<std::string>(pJson["nationality"].asString());
@@ -2101,7 +1843,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("hometown"))
     {
-        dirtyFlag_[29]=true;
+        dirtyFlag_[28]=true;
         if(!pJson["hometown"].isNull())
         {
             hometown_=std::make_shared<std::string>(pJson["hometown"].asString());
@@ -2110,7 +1852,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("primary_phone_number"))
     {
-        dirtyFlag_[30]=true;
+        dirtyFlag_[29]=true;
         if(!pJson["primary_phone_number"].isNull())
         {
             primaryPhoneNumber_=std::make_shared<std::string>(pJson["primary_phone_number"].asString());
@@ -2119,7 +1861,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("secondary_phone_number"))
     {
-        dirtyFlag_[31]=true;
+        dirtyFlag_[30]=true;
         if(!pJson["secondary_phone_number"].isNull())
         {
             secondaryPhoneNumber_=std::make_shared<std::string>(pJson["secondary_phone_number"].asString());
@@ -2128,91 +1870,16 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("company_email"))
     {
-        dirtyFlag_[32]=true;
+        dirtyFlag_[31]=true;
         if(!pJson["company_email"].isNull())
         {
             companyEmail_=std::make_shared<std::string>(pJson["company_email"].asString());
         }
     }
 
-    if(pJson.isMember("national_identification_no"))
-    {
-        dirtyFlag_[33]=true;
-        if(!pJson["national_identification_no"].isNull())
-        {
-            nationalIdentificationNo_=std::make_shared<std::string>(pJson["national_identification_no"].asString());
-        }
-    }
-
-    if(pJson.isMember("national_health_insurance_no"))
-    {
-        dirtyFlag_[34]=true;
-        if(!pJson["national_health_insurance_no"].isNull())
-        {
-            nationalHealthInsuranceNo_=std::make_shared<std::string>(pJson["national_health_insurance_no"].asString());
-        }
-    }
-
-    if(pJson.isMember("driver_license_no"))
-    {
-        dirtyFlag_[35]=true;
-        if(!pJson["driver_license_no"].isNull())
-        {
-            driverLicenseNo_=std::make_shared<std::string>(pJson["driver_license_no"].asString());
-        }
-    }
-
-    if(pJson.isMember("driver_license_issue_date"))
-    {
-        dirtyFlag_[36]=true;
-        if(!pJson["driver_license_issue_date"].isNull())
-        {
-            auto daysStr = pJson["driver_license_issue_date"].asString();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseIssueDate_=std::make_shared<::trantor::Date>(t*1000000);
-        }
-    }
-
-    if(pJson.isMember("driver_license_expiry_date"))
-    {
-        dirtyFlag_[37]=true;
-        if(!pJson["driver_license_expiry_date"].isNull())
-        {
-            auto daysStr = pJson["driver_license_expiry_date"].asString();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseExpiryDate_=std::make_shared<::trantor::Date>(t*1000000);
-        }
-    }
-
-    if(pJson.isMember("identity_type"))
-    {
-        dirtyFlag_[38]=true;
-        if(!pJson["identity_type"].isNull())
-        {
-            identityType_=std::make_shared<std::string>(pJson["identity_type"].asString());
-        }
-    }
-
-    if(pJson.isMember("identity_no"))
-    {
-        dirtyFlag_[39]=true;
-        if(!pJson["identity_no"].isNull())
-        {
-            identityNo_=std::make_shared<std::string>(pJson["identity_no"].asString());
-        }
-    }
-
     if(pJson.isMember("height"))
     {
-        dirtyFlag_[40]=true;
+        dirtyFlag_[32]=true;
         if(!pJson["height"].isNull())
         {
             height_=std::make_shared<std::string>(pJson["height"].asString());
@@ -2221,7 +1888,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("weight"))
     {
-        dirtyFlag_[41]=true;
+        dirtyFlag_[33]=true;
         if(!pJson["weight"].isNull())
         {
             weight_=std::make_shared<std::string>(pJson["weight"].asString());
@@ -2230,7 +1897,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("languages"))
     {
-        dirtyFlag_[42]=true;
+        dirtyFlag_[34]=true;
         if(!pJson["languages"].isNull())
         {
             languages_=std::make_shared<std::string>(pJson["languages"].asString());
@@ -2239,7 +1906,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("interests"))
     {
-        dirtyFlag_[43]=true;
+        dirtyFlag_[35]=true;
         if(!pJson["interests"].isNull())
         {
             interests_=std::make_shared<std::string>(pJson["interests"].asString());
@@ -2248,7 +1915,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("health_issues"))
     {
-        dirtyFlag_[44]=true;
+        dirtyFlag_[36]=true;
         if(!pJson["health_issues"].isNull())
         {
             healthIssues_=std::make_shared<std::string>(pJson["health_issues"].asString());
@@ -2257,7 +1924,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("leave_days_entitled"))
     {
-        dirtyFlag_[45]=true;
+        dirtyFlag_[37]=true;
         if(!pJson["leave_days_entitled"].isNull())
         {
             leaveDaysEntitled_=std::make_shared<int32_t>((int32_t)pJson["leave_days_entitled"].asInt64());
@@ -2266,7 +1933,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("medical_expenses_limit"))
     {
-        dirtyFlag_[46]=true;
+        dirtyFlag_[38]=true;
         if(!pJson["medical_expenses_limit"].isNull())
         {
             medicalExpensesLimit_=std::make_shared<std::string>(pJson["medical_expenses_limit"].asString());
@@ -2275,7 +1942,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("user_id"))
     {
-        dirtyFlag_[47]=true;
+        dirtyFlag_[39]=true;
         if(!pJson["user_id"].isNull())
         {
             userId_=std::make_shared<std::string>(pJson["user_id"].asString());
@@ -2284,7 +1951,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("created_at"))
     {
-        dirtyFlag_[48]=true;
+        dirtyFlag_[40]=true;
         if(!pJson["created_at"].isNull())
         {
             auto timeStr = pJson["created_at"].asString();
@@ -2312,7 +1979,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("created_by_user_id"))
     {
-        dirtyFlag_[49]=true;
+        dirtyFlag_[41]=true;
         if(!pJson["created_by_user_id"].isNull())
         {
             createdByUserId_=std::make_shared<std::string>(pJson["created_by_user_id"].asString());
@@ -2321,7 +1988,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("last_modified_at"))
     {
-        dirtyFlag_[50]=true;
+        dirtyFlag_[42]=true;
         if(!pJson["last_modified_at"].isNull())
         {
             auto timeStr = pJson["last_modified_at"].asString();
@@ -2349,7 +2016,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("last_modified_by_user_id"))
     {
-        dirtyFlag_[51]=true;
+        dirtyFlag_[43]=true;
         if(!pJson["last_modified_by_user_id"].isNull())
         {
             lastModifiedByUserId_=std::make_shared<std::string>(pJson["last_modified_by_user_id"].asString());
@@ -2358,7 +2025,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("is_deleted"))
     {
-        dirtyFlag_[52]=true;
+        dirtyFlag_[44]=true;
         if(!pJson["is_deleted"].isNull())
         {
             isDeleted_=std::make_shared<bool>(pJson["is_deleted"].asBool());
@@ -2367,7 +2034,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("deleted_at"))
     {
-        dirtyFlag_[53]=true;
+        dirtyFlag_[45]=true;
         if(!pJson["deleted_at"].isNull())
         {
             auto timeStr = pJson["deleted_at"].asString();
@@ -2395,7 +2062,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("deleted_by_user_id"))
     {
-        dirtyFlag_[54]=true;
+        dirtyFlag_[46]=true;
         if(!pJson["deleted_by_user_id"].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson["deleted_by_user_id"].asString());
@@ -2404,7 +2071,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("version"))
     {
-        dirtyFlag_[55]=true;
+        dirtyFlag_[47]=true;
         if(!pJson["version"].isNull())
         {
             version_=std::make_shared<int32_t>((int32_t)pJson["version"].asInt64());
@@ -2413,7 +2080,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("accounting_unit_id"))
     {
-        dirtyFlag_[56]=true;
+        dirtyFlag_[48]=true;
         if(!pJson["accounting_unit_id"].isNull())
         {
             accountingUnitId_=std::make_shared<std::string>(pJson["accounting_unit_id"].asString());
@@ -2425,7 +2092,7 @@ HrEmployeeBiodata::HrEmployeeBiodata(const Json::Value &pJson) noexcept(false)
 void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 57)
+    if(pMasqueradingVector.size() != 49)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -2516,7 +2183,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[9] = true;
         if(!pJson[pMasqueradingVector[9]].isNull())
         {
-            status_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[9]].asInt64());
+            status_=std::make_shared<std::string>(pJson[pMasqueradingVector[9]].asString());
         }
     }
 
@@ -2648,16 +2315,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[23] = true;
         if(!pJson[pMasqueradingVector[23]].isNull())
         {
-            taxIdentificationNo_=std::make_shared<std::string>(pJson[pMasqueradingVector[23]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
-    {
-        dirtyFlag_[24] = true;
-        if(!pJson[pMasqueradingVector[24]].isNull())
-        {
-            auto daysStr = pJson[pMasqueradingVector[24]].asString();
+            auto daysStr = pJson[pMasqueradingVector[23]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -2667,12 +2325,21 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
+    {
+        dirtyFlag_[24] = true;
+        if(!pJson[pMasqueradingVector[24]].isNull())
+        {
+            personalEmail_=std::make_shared<std::string>(pJson[pMasqueradingVector[24]].asString());
+        }
+    }
+
     if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
     {
         dirtyFlag_[25] = true;
         if(!pJson[pMasqueradingVector[25]].isNull())
         {
-            personalEmail_=std::make_shared<std::string>(pJson[pMasqueradingVector[25]].asString());
+            maritalStatus_=std::make_shared<std::string>(pJson[pMasqueradingVector[25]].asString());
         }
     }
 
@@ -2681,7 +2348,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[26] = true;
         if(!pJson[pMasqueradingVector[26]].isNull())
         {
-            maritalStatus_=std::make_shared<std::string>(pJson[pMasqueradingVector[26]].asString());
+            religion_=std::make_shared<std::string>(pJson[pMasqueradingVector[26]].asString());
         }
     }
 
@@ -2690,7 +2357,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[27] = true;
         if(!pJson[pMasqueradingVector[27]].isNull())
         {
-            religion_=std::make_shared<std::string>(pJson[pMasqueradingVector[27]].asString());
+            nationality_=std::make_shared<std::string>(pJson[pMasqueradingVector[27]].asString());
         }
     }
 
@@ -2699,7 +2366,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[28] = true;
         if(!pJson[pMasqueradingVector[28]].isNull())
         {
-            nationality_=std::make_shared<std::string>(pJson[pMasqueradingVector[28]].asString());
+            hometown_=std::make_shared<std::string>(pJson[pMasqueradingVector[28]].asString());
         }
     }
 
@@ -2708,7 +2375,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[29] = true;
         if(!pJson[pMasqueradingVector[29]].isNull())
         {
-            hometown_=std::make_shared<std::string>(pJson[pMasqueradingVector[29]].asString());
+            primaryPhoneNumber_=std::make_shared<std::string>(pJson[pMasqueradingVector[29]].asString());
         }
     }
 
@@ -2717,7 +2384,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[30] = true;
         if(!pJson[pMasqueradingVector[30]].isNull())
         {
-            primaryPhoneNumber_=std::make_shared<std::string>(pJson[pMasqueradingVector[30]].asString());
+            secondaryPhoneNumber_=std::make_shared<std::string>(pJson[pMasqueradingVector[30]].asString());
         }
     }
 
@@ -2726,7 +2393,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[31] = true;
         if(!pJson[pMasqueradingVector[31]].isNull())
         {
-            secondaryPhoneNumber_=std::make_shared<std::string>(pJson[pMasqueradingVector[31]].asString());
+            companyEmail_=std::make_shared<std::string>(pJson[pMasqueradingVector[31]].asString());
         }
     }
 
@@ -2735,7 +2402,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[32] = true;
         if(!pJson[pMasqueradingVector[32]].isNull())
         {
-            companyEmail_=std::make_shared<std::string>(pJson[pMasqueradingVector[32]].asString());
+            height_=std::make_shared<std::string>(pJson[pMasqueradingVector[32]].asString());
         }
     }
 
@@ -2744,7 +2411,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[33] = true;
         if(!pJson[pMasqueradingVector[33]].isNull())
         {
-            nationalIdentificationNo_=std::make_shared<std::string>(pJson[pMasqueradingVector[33]].asString());
+            weight_=std::make_shared<std::string>(pJson[pMasqueradingVector[33]].asString());
         }
     }
 
@@ -2753,7 +2420,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[34] = true;
         if(!pJson[pMasqueradingVector[34]].isNull())
         {
-            nationalHealthInsuranceNo_=std::make_shared<std::string>(pJson[pMasqueradingVector[34]].asString());
+            languages_=std::make_shared<std::string>(pJson[pMasqueradingVector[34]].asString());
         }
     }
 
@@ -2762,7 +2429,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[35] = true;
         if(!pJson[pMasqueradingVector[35]].isNull())
         {
-            driverLicenseNo_=std::make_shared<std::string>(pJson[pMasqueradingVector[35]].asString());
+            interests_=std::make_shared<std::string>(pJson[pMasqueradingVector[35]].asString());
         }
     }
 
@@ -2771,13 +2438,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[36] = true;
         if(!pJson[pMasqueradingVector[36]].isNull())
         {
-            auto daysStr = pJson[pMasqueradingVector[36]].asString();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseIssueDate_=std::make_shared<::trantor::Date>(t*1000000);
+            healthIssues_=std::make_shared<std::string>(pJson[pMasqueradingVector[36]].asString());
         }
     }
 
@@ -2786,13 +2447,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[37] = true;
         if(!pJson[pMasqueradingVector[37]].isNull())
         {
-            auto daysStr = pJson[pMasqueradingVector[37]].asString();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseExpiryDate_=std::make_shared<::trantor::Date>(t*1000000);
+            leaveDaysEntitled_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[37]].asInt64());
         }
     }
 
@@ -2801,7 +2456,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[38] = true;
         if(!pJson[pMasqueradingVector[38]].isNull())
         {
-            identityType_=std::make_shared<std::string>(pJson[pMasqueradingVector[38]].asString());
+            medicalExpensesLimit_=std::make_shared<std::string>(pJson[pMasqueradingVector[38]].asString());
         }
     }
 
@@ -2810,7 +2465,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[39] = true;
         if(!pJson[pMasqueradingVector[39]].isNull())
         {
-            identityNo_=std::make_shared<std::string>(pJson[pMasqueradingVector[39]].asString());
+            userId_=std::make_shared<std::string>(pJson[pMasqueradingVector[39]].asString());
         }
     }
 
@@ -2819,79 +2474,7 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[40] = true;
         if(!pJson[pMasqueradingVector[40]].isNull())
         {
-            height_=std::make_shared<std::string>(pJson[pMasqueradingVector[40]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[41].empty() && pJson.isMember(pMasqueradingVector[41]))
-    {
-        dirtyFlag_[41] = true;
-        if(!pJson[pMasqueradingVector[41]].isNull())
-        {
-            weight_=std::make_shared<std::string>(pJson[pMasqueradingVector[41]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[42].empty() && pJson.isMember(pMasqueradingVector[42]))
-    {
-        dirtyFlag_[42] = true;
-        if(!pJson[pMasqueradingVector[42]].isNull())
-        {
-            languages_=std::make_shared<std::string>(pJson[pMasqueradingVector[42]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[43].empty() && pJson.isMember(pMasqueradingVector[43]))
-    {
-        dirtyFlag_[43] = true;
-        if(!pJson[pMasqueradingVector[43]].isNull())
-        {
-            interests_=std::make_shared<std::string>(pJson[pMasqueradingVector[43]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[44].empty() && pJson.isMember(pMasqueradingVector[44]))
-    {
-        dirtyFlag_[44] = true;
-        if(!pJson[pMasqueradingVector[44]].isNull())
-        {
-            healthIssues_=std::make_shared<std::string>(pJson[pMasqueradingVector[44]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[45].empty() && pJson.isMember(pMasqueradingVector[45]))
-    {
-        dirtyFlag_[45] = true;
-        if(!pJson[pMasqueradingVector[45]].isNull())
-        {
-            leaveDaysEntitled_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[45]].asInt64());
-        }
-    }
-
-    if(!pMasqueradingVector[46].empty() && pJson.isMember(pMasqueradingVector[46]))
-    {
-        dirtyFlag_[46] = true;
-        if(!pJson[pMasqueradingVector[46]].isNull())
-        {
-            medicalExpensesLimit_=std::make_shared<std::string>(pJson[pMasqueradingVector[46]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[47].empty() && pJson.isMember(pMasqueradingVector[47]))
-    {
-        dirtyFlag_[47] = true;
-        if(!pJson[pMasqueradingVector[47]].isNull())
-        {
-            userId_=std::make_shared<std::string>(pJson[pMasqueradingVector[47]].asString());
-        }
-    }
-
-    if(!pMasqueradingVector[48].empty() && pJson.isMember(pMasqueradingVector[48]))
-    {
-        dirtyFlag_[48] = true;
-        if(!pJson[pMasqueradingVector[48]].isNull())
-        {
-            auto timeStr = pJson[pMasqueradingVector[48]].asString();
+            auto timeStr = pJson[pMasqueradingVector[40]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -2914,21 +2497,21 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
-    if(!pMasqueradingVector[49].empty() && pJson.isMember(pMasqueradingVector[49]))
+    if(!pMasqueradingVector[41].empty() && pJson.isMember(pMasqueradingVector[41]))
     {
-        dirtyFlag_[49] = true;
-        if(!pJson[pMasqueradingVector[49]].isNull())
+        dirtyFlag_[41] = true;
+        if(!pJson[pMasqueradingVector[41]].isNull())
         {
-            createdByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[49]].asString());
+            createdByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[41]].asString());
         }
     }
 
-    if(!pMasqueradingVector[50].empty() && pJson.isMember(pMasqueradingVector[50]))
+    if(!pMasqueradingVector[42].empty() && pJson.isMember(pMasqueradingVector[42]))
     {
-        dirtyFlag_[50] = true;
-        if(!pJson[pMasqueradingVector[50]].isNull())
+        dirtyFlag_[42] = true;
+        if(!pJson[pMasqueradingVector[42]].isNull())
         {
-            auto timeStr = pJson[pMasqueradingVector[50]].asString();
+            auto timeStr = pJson[pMasqueradingVector[42]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -2951,30 +2534,30 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
-    if(!pMasqueradingVector[51].empty() && pJson.isMember(pMasqueradingVector[51]))
+    if(!pMasqueradingVector[43].empty() && pJson.isMember(pMasqueradingVector[43]))
     {
-        dirtyFlag_[51] = true;
-        if(!pJson[pMasqueradingVector[51]].isNull())
+        dirtyFlag_[43] = true;
+        if(!pJson[pMasqueradingVector[43]].isNull())
         {
-            lastModifiedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[51]].asString());
+            lastModifiedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[43]].asString());
         }
     }
 
-    if(!pMasqueradingVector[52].empty() && pJson.isMember(pMasqueradingVector[52]))
+    if(!pMasqueradingVector[44].empty() && pJson.isMember(pMasqueradingVector[44]))
     {
-        dirtyFlag_[52] = true;
-        if(!pJson[pMasqueradingVector[52]].isNull())
+        dirtyFlag_[44] = true;
+        if(!pJson[pMasqueradingVector[44]].isNull())
         {
-            isDeleted_=std::make_shared<bool>(pJson[pMasqueradingVector[52]].asBool());
+            isDeleted_=std::make_shared<bool>(pJson[pMasqueradingVector[44]].asBool());
         }
     }
 
-    if(!pMasqueradingVector[53].empty() && pJson.isMember(pMasqueradingVector[53]))
+    if(!pMasqueradingVector[45].empty() && pJson.isMember(pMasqueradingVector[45]))
     {
-        dirtyFlag_[53] = true;
-        if(!pJson[pMasqueradingVector[53]].isNull())
+        dirtyFlag_[45] = true;
+        if(!pJson[pMasqueradingVector[45]].isNull())
         {
-            auto timeStr = pJson[pMasqueradingVector[53]].asString();
+            auto timeStr = pJson[pMasqueradingVector[45]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -2997,30 +2580,30 @@ void HrEmployeeBiodata::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
-    if(!pMasqueradingVector[54].empty() && pJson.isMember(pMasqueradingVector[54]))
+    if(!pMasqueradingVector[46].empty() && pJson.isMember(pMasqueradingVector[46]))
     {
-        dirtyFlag_[54] = true;
-        if(!pJson[pMasqueradingVector[54]].isNull())
+        dirtyFlag_[46] = true;
+        if(!pJson[pMasqueradingVector[46]].isNull())
         {
-            deletedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[54]].asString());
+            deletedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[46]].asString());
         }
     }
 
-    if(!pMasqueradingVector[55].empty() && pJson.isMember(pMasqueradingVector[55]))
+    if(!pMasqueradingVector[47].empty() && pJson.isMember(pMasqueradingVector[47]))
     {
-        dirtyFlag_[55] = true;
-        if(!pJson[pMasqueradingVector[55]].isNull())
+        dirtyFlag_[47] = true;
+        if(!pJson[pMasqueradingVector[47]].isNull())
         {
-            version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[55]].asInt64());
+            version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[47]].asInt64());
         }
     }
 
-    if(!pMasqueradingVector[56].empty() && pJson.isMember(pMasqueradingVector[56]))
+    if(!pMasqueradingVector[48].empty() && pJson.isMember(pMasqueradingVector[48]))
     {
-        dirtyFlag_[56] = true;
-        if(!pJson[pMasqueradingVector[56]].isNull())
+        dirtyFlag_[48] = true;
+        if(!pJson[pMasqueradingVector[48]].isNull())
         {
-            accountingUnitId_=std::make_shared<std::string>(pJson[pMasqueradingVector[56]].asString());
+            accountingUnitId_=std::make_shared<std::string>(pJson[pMasqueradingVector[48]].asString());
         }
     }
 
@@ -3114,7 +2697,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
         dirtyFlag_[9] = true;
         if(!pJson["status"].isNull())
         {
-            status_=std::make_shared<int32_t>((int32_t)pJson["status"].asInt64());
+            status_=std::make_shared<std::string>(pJson["status"].asString());
         }
     }
 
@@ -3241,18 +2824,9 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
         }
     }
 
-    if(pJson.isMember("tax_identification_no"))
-    {
-        dirtyFlag_[23] = true;
-        if(!pJson["tax_identification_no"].isNull())
-        {
-            taxIdentificationNo_=std::make_shared<std::string>(pJson["tax_identification_no"].asString());
-        }
-    }
-
     if(pJson.isMember("date_of_birth"))
     {
-        dirtyFlag_[24] = true;
+        dirtyFlag_[23] = true;
         if(!pJson["date_of_birth"].isNull())
         {
             auto daysStr = pJson["date_of_birth"].asString();
@@ -3267,7 +2841,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("personal_email"))
     {
-        dirtyFlag_[25] = true;
+        dirtyFlag_[24] = true;
         if(!pJson["personal_email"].isNull())
         {
             personalEmail_=std::make_shared<std::string>(pJson["personal_email"].asString());
@@ -3276,7 +2850,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("marital_status"))
     {
-        dirtyFlag_[26] = true;
+        dirtyFlag_[25] = true;
         if(!pJson["marital_status"].isNull())
         {
             maritalStatus_=std::make_shared<std::string>(pJson["marital_status"].asString());
@@ -3285,7 +2859,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("religion"))
     {
-        dirtyFlag_[27] = true;
+        dirtyFlag_[26] = true;
         if(!pJson["religion"].isNull())
         {
             religion_=std::make_shared<std::string>(pJson["religion"].asString());
@@ -3294,7 +2868,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("nationality"))
     {
-        dirtyFlag_[28] = true;
+        dirtyFlag_[27] = true;
         if(!pJson["nationality"].isNull())
         {
             nationality_=std::make_shared<std::string>(pJson["nationality"].asString());
@@ -3303,7 +2877,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("hometown"))
     {
-        dirtyFlag_[29] = true;
+        dirtyFlag_[28] = true;
         if(!pJson["hometown"].isNull())
         {
             hometown_=std::make_shared<std::string>(pJson["hometown"].asString());
@@ -3312,7 +2886,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("primary_phone_number"))
     {
-        dirtyFlag_[30] = true;
+        dirtyFlag_[29] = true;
         if(!pJson["primary_phone_number"].isNull())
         {
             primaryPhoneNumber_=std::make_shared<std::string>(pJson["primary_phone_number"].asString());
@@ -3321,7 +2895,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("secondary_phone_number"))
     {
-        dirtyFlag_[31] = true;
+        dirtyFlag_[30] = true;
         if(!pJson["secondary_phone_number"].isNull())
         {
             secondaryPhoneNumber_=std::make_shared<std::string>(pJson["secondary_phone_number"].asString());
@@ -3330,91 +2904,16 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("company_email"))
     {
-        dirtyFlag_[32] = true;
+        dirtyFlag_[31] = true;
         if(!pJson["company_email"].isNull())
         {
             companyEmail_=std::make_shared<std::string>(pJson["company_email"].asString());
         }
     }
 
-    if(pJson.isMember("national_identification_no"))
-    {
-        dirtyFlag_[33] = true;
-        if(!pJson["national_identification_no"].isNull())
-        {
-            nationalIdentificationNo_=std::make_shared<std::string>(pJson["national_identification_no"].asString());
-        }
-    }
-
-    if(pJson.isMember("national_health_insurance_no"))
-    {
-        dirtyFlag_[34] = true;
-        if(!pJson["national_health_insurance_no"].isNull())
-        {
-            nationalHealthInsuranceNo_=std::make_shared<std::string>(pJson["national_health_insurance_no"].asString());
-        }
-    }
-
-    if(pJson.isMember("driver_license_no"))
-    {
-        dirtyFlag_[35] = true;
-        if(!pJson["driver_license_no"].isNull())
-        {
-            driverLicenseNo_=std::make_shared<std::string>(pJson["driver_license_no"].asString());
-        }
-    }
-
-    if(pJson.isMember("driver_license_issue_date"))
-    {
-        dirtyFlag_[36] = true;
-        if(!pJson["driver_license_issue_date"].isNull())
-        {
-            auto daysStr = pJson["driver_license_issue_date"].asString();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseIssueDate_=std::make_shared<::trantor::Date>(t*1000000);
-        }
-    }
-
-    if(pJson.isMember("driver_license_expiry_date"))
-    {
-        dirtyFlag_[37] = true;
-        if(!pJson["driver_license_expiry_date"].isNull())
-        {
-            auto daysStr = pJson["driver_license_expiry_date"].asString();
-            struct tm stm;
-            memset(&stm,0,sizeof(stm));
-            stm.tm_isdst = -1;
-            strptime(daysStr.c_str(),"%Y-%m-%d",&stm);
-            time_t t = mktime(&stm);
-            driverLicenseExpiryDate_=std::make_shared<::trantor::Date>(t*1000000);
-        }
-    }
-
-    if(pJson.isMember("identity_type"))
-    {
-        dirtyFlag_[38] = true;
-        if(!pJson["identity_type"].isNull())
-        {
-            identityType_=std::make_shared<std::string>(pJson["identity_type"].asString());
-        }
-    }
-
-    if(pJson.isMember("identity_no"))
-    {
-        dirtyFlag_[39] = true;
-        if(!pJson["identity_no"].isNull())
-        {
-            identityNo_=std::make_shared<std::string>(pJson["identity_no"].asString());
-        }
-    }
-
     if(pJson.isMember("height"))
     {
-        dirtyFlag_[40] = true;
+        dirtyFlag_[32] = true;
         if(!pJson["height"].isNull())
         {
             height_=std::make_shared<std::string>(pJson["height"].asString());
@@ -3423,7 +2922,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("weight"))
     {
-        dirtyFlag_[41] = true;
+        dirtyFlag_[33] = true;
         if(!pJson["weight"].isNull())
         {
             weight_=std::make_shared<std::string>(pJson["weight"].asString());
@@ -3432,7 +2931,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("languages"))
     {
-        dirtyFlag_[42] = true;
+        dirtyFlag_[34] = true;
         if(!pJson["languages"].isNull())
         {
             languages_=std::make_shared<std::string>(pJson["languages"].asString());
@@ -3441,7 +2940,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("interests"))
     {
-        dirtyFlag_[43] = true;
+        dirtyFlag_[35] = true;
         if(!pJson["interests"].isNull())
         {
             interests_=std::make_shared<std::string>(pJson["interests"].asString());
@@ -3450,7 +2949,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("health_issues"))
     {
-        dirtyFlag_[44] = true;
+        dirtyFlag_[36] = true;
         if(!pJson["health_issues"].isNull())
         {
             healthIssues_=std::make_shared<std::string>(pJson["health_issues"].asString());
@@ -3459,7 +2958,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("leave_days_entitled"))
     {
-        dirtyFlag_[45] = true;
+        dirtyFlag_[37] = true;
         if(!pJson["leave_days_entitled"].isNull())
         {
             leaveDaysEntitled_=std::make_shared<int32_t>((int32_t)pJson["leave_days_entitled"].asInt64());
@@ -3468,7 +2967,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("medical_expenses_limit"))
     {
-        dirtyFlag_[46] = true;
+        dirtyFlag_[38] = true;
         if(!pJson["medical_expenses_limit"].isNull())
         {
             medicalExpensesLimit_=std::make_shared<std::string>(pJson["medical_expenses_limit"].asString());
@@ -3477,7 +2976,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("user_id"))
     {
-        dirtyFlag_[47] = true;
+        dirtyFlag_[39] = true;
         if(!pJson["user_id"].isNull())
         {
             userId_=std::make_shared<std::string>(pJson["user_id"].asString());
@@ -3486,7 +2985,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("created_at"))
     {
-        dirtyFlag_[48] = true;
+        dirtyFlag_[40] = true;
         if(!pJson["created_at"].isNull())
         {
             auto timeStr = pJson["created_at"].asString();
@@ -3514,7 +3013,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("created_by_user_id"))
     {
-        dirtyFlag_[49] = true;
+        dirtyFlag_[41] = true;
         if(!pJson["created_by_user_id"].isNull())
         {
             createdByUserId_=std::make_shared<std::string>(pJson["created_by_user_id"].asString());
@@ -3523,7 +3022,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("last_modified_at"))
     {
-        dirtyFlag_[50] = true;
+        dirtyFlag_[42] = true;
         if(!pJson["last_modified_at"].isNull())
         {
             auto timeStr = pJson["last_modified_at"].asString();
@@ -3551,7 +3050,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("last_modified_by_user_id"))
     {
-        dirtyFlag_[51] = true;
+        dirtyFlag_[43] = true;
         if(!pJson["last_modified_by_user_id"].isNull())
         {
             lastModifiedByUserId_=std::make_shared<std::string>(pJson["last_modified_by_user_id"].asString());
@@ -3560,7 +3059,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("is_deleted"))
     {
-        dirtyFlag_[52] = true;
+        dirtyFlag_[44] = true;
         if(!pJson["is_deleted"].isNull())
         {
             isDeleted_=std::make_shared<bool>(pJson["is_deleted"].asBool());
@@ -3569,7 +3068,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("deleted_at"))
     {
-        dirtyFlag_[53] = true;
+        dirtyFlag_[45] = true;
         if(!pJson["deleted_at"].isNull())
         {
             auto timeStr = pJson["deleted_at"].asString();
@@ -3597,7 +3096,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("deleted_by_user_id"))
     {
-        dirtyFlag_[54] = true;
+        dirtyFlag_[46] = true;
         if(!pJson["deleted_by_user_id"].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson["deleted_by_user_id"].asString());
@@ -3606,7 +3105,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("version"))
     {
-        dirtyFlag_[55] = true;
+        dirtyFlag_[47] = true;
         if(!pJson["version"].isNull())
         {
             version_=std::make_shared<int32_t>((int32_t)pJson["version"].asInt64());
@@ -3615,7 +3114,7 @@ void HrEmployeeBiodata::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("accounting_unit_id"))
     {
-        dirtyFlag_[56] = true;
+        dirtyFlag_[48] = true;
         if(!pJson["accounting_unit_id"].isNull())
         {
             accountingUnitId_=std::make_shared<std::string>(pJson["accounting_unit_id"].asString());
@@ -3827,20 +3326,30 @@ void HrEmployeeBiodata::setGender(std::string &&pGender) noexcept
     dirtyFlag_[8] = true;
 }
 
-const int32_t &HrEmployeeBiodata::getValueOfStatus() const noexcept
+const std::string &HrEmployeeBiodata::getValueOfStatus() const noexcept
 {
-    static const int32_t defaultValue = int32_t();
+    static const std::string defaultValue = std::string();
     if(status_)
         return *status_;
     return defaultValue;
 }
-const std::shared_ptr<int32_t> &HrEmployeeBiodata::getStatus() const noexcept
+const std::shared_ptr<std::string> &HrEmployeeBiodata::getStatus() const noexcept
 {
     return status_;
 }
-void HrEmployeeBiodata::setStatus(const int32_t &pStatus) noexcept
+void HrEmployeeBiodata::setStatus(const std::string &pStatus) noexcept
 {
-    status_ = std::make_shared<int32_t>(pStatus);
+    status_ = std::make_shared<std::string>(pStatus);
+    dirtyFlag_[9] = true;
+}
+void HrEmployeeBiodata::setStatus(std::string &&pStatus) noexcept
+{
+    status_ = std::make_shared<std::string>(std::move(pStatus));
+    dirtyFlag_[9] = true;
+}
+void HrEmployeeBiodata::setStatusToNull() noexcept
+{
+    status_.reset();
     dirtyFlag_[9] = true;
 }
 
@@ -4150,28 +3659,6 @@ void HrEmployeeBiodata::setRankName(std::string &&pRankName) noexcept
     dirtyFlag_[22] = true;
 }
 
-const std::string &HrEmployeeBiodata::getValueOfTaxIdentificationNo() const noexcept
-{
-    static const std::string defaultValue = std::string();
-    if(taxIdentificationNo_)
-        return *taxIdentificationNo_;
-    return defaultValue;
-}
-const std::shared_ptr<std::string> &HrEmployeeBiodata::getTaxIdentificationNo() const noexcept
-{
-    return taxIdentificationNo_;
-}
-void HrEmployeeBiodata::setTaxIdentificationNo(const std::string &pTaxIdentificationNo) noexcept
-{
-    taxIdentificationNo_ = std::make_shared<std::string>(pTaxIdentificationNo);
-    dirtyFlag_[23] = true;
-}
-void HrEmployeeBiodata::setTaxIdentificationNo(std::string &&pTaxIdentificationNo) noexcept
-{
-    taxIdentificationNo_ = std::make_shared<std::string>(std::move(pTaxIdentificationNo));
-    dirtyFlag_[23] = true;
-}
-
 const ::trantor::Date &HrEmployeeBiodata::getValueOfDateOfBirth() const noexcept
 {
     static const ::trantor::Date defaultValue = ::trantor::Date();
@@ -4186,7 +3673,7 @@ const std::shared_ptr<::trantor::Date> &HrEmployeeBiodata::getDateOfBirth() cons
 void HrEmployeeBiodata::setDateOfBirth(const ::trantor::Date &pDateOfBirth) noexcept
 {
     dateOfBirth_ = std::make_shared<::trantor::Date>(pDateOfBirth.roundDay());
-    dirtyFlag_[24] = true;
+    dirtyFlag_[23] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfPersonalEmail() const noexcept
@@ -4203,12 +3690,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getPersonalEmail() const 
 void HrEmployeeBiodata::setPersonalEmail(const std::string &pPersonalEmail) noexcept
 {
     personalEmail_ = std::make_shared<std::string>(pPersonalEmail);
-    dirtyFlag_[25] = true;
+    dirtyFlag_[24] = true;
 }
 void HrEmployeeBiodata::setPersonalEmail(std::string &&pPersonalEmail) noexcept
 {
     personalEmail_ = std::make_shared<std::string>(std::move(pPersonalEmail));
-    dirtyFlag_[25] = true;
+    dirtyFlag_[24] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfMaritalStatus() const noexcept
@@ -4225,12 +3712,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getMaritalStatus() const 
 void HrEmployeeBiodata::setMaritalStatus(const std::string &pMaritalStatus) noexcept
 {
     maritalStatus_ = std::make_shared<std::string>(pMaritalStatus);
-    dirtyFlag_[26] = true;
+    dirtyFlag_[25] = true;
 }
 void HrEmployeeBiodata::setMaritalStatus(std::string &&pMaritalStatus) noexcept
 {
     maritalStatus_ = std::make_shared<std::string>(std::move(pMaritalStatus));
-    dirtyFlag_[26] = true;
+    dirtyFlag_[25] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfReligion() const noexcept
@@ -4247,12 +3734,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getReligion() const noexc
 void HrEmployeeBiodata::setReligion(const std::string &pReligion) noexcept
 {
     religion_ = std::make_shared<std::string>(pReligion);
-    dirtyFlag_[27] = true;
+    dirtyFlag_[26] = true;
 }
 void HrEmployeeBiodata::setReligion(std::string &&pReligion) noexcept
 {
     religion_ = std::make_shared<std::string>(std::move(pReligion));
-    dirtyFlag_[27] = true;
+    dirtyFlag_[26] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfNationality() const noexcept
@@ -4269,12 +3756,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getNationality() const no
 void HrEmployeeBiodata::setNationality(const std::string &pNationality) noexcept
 {
     nationality_ = std::make_shared<std::string>(pNationality);
-    dirtyFlag_[28] = true;
+    dirtyFlag_[27] = true;
 }
 void HrEmployeeBiodata::setNationality(std::string &&pNationality) noexcept
 {
     nationality_ = std::make_shared<std::string>(std::move(pNationality));
-    dirtyFlag_[28] = true;
+    dirtyFlag_[27] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfHometown() const noexcept
@@ -4291,12 +3778,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getHometown() const noexc
 void HrEmployeeBiodata::setHometown(const std::string &pHometown) noexcept
 {
     hometown_ = std::make_shared<std::string>(pHometown);
-    dirtyFlag_[29] = true;
+    dirtyFlag_[28] = true;
 }
 void HrEmployeeBiodata::setHometown(std::string &&pHometown) noexcept
 {
     hometown_ = std::make_shared<std::string>(std::move(pHometown));
-    dirtyFlag_[29] = true;
+    dirtyFlag_[28] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfPrimaryPhoneNumber() const noexcept
@@ -4313,12 +3800,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getPrimaryPhoneNumber() c
 void HrEmployeeBiodata::setPrimaryPhoneNumber(const std::string &pPrimaryPhoneNumber) noexcept
 {
     primaryPhoneNumber_ = std::make_shared<std::string>(pPrimaryPhoneNumber);
-    dirtyFlag_[30] = true;
+    dirtyFlag_[29] = true;
 }
 void HrEmployeeBiodata::setPrimaryPhoneNumber(std::string &&pPrimaryPhoneNumber) noexcept
 {
     primaryPhoneNumber_ = std::make_shared<std::string>(std::move(pPrimaryPhoneNumber));
-    dirtyFlag_[30] = true;
+    dirtyFlag_[29] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfSecondaryPhoneNumber() const noexcept
@@ -4335,12 +3822,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getSecondaryPhoneNumber()
 void HrEmployeeBiodata::setSecondaryPhoneNumber(const std::string &pSecondaryPhoneNumber) noexcept
 {
     secondaryPhoneNumber_ = std::make_shared<std::string>(pSecondaryPhoneNumber);
-    dirtyFlag_[31] = true;
+    dirtyFlag_[30] = true;
 }
 void HrEmployeeBiodata::setSecondaryPhoneNumber(std::string &&pSecondaryPhoneNumber) noexcept
 {
     secondaryPhoneNumber_ = std::make_shared<std::string>(std::move(pSecondaryPhoneNumber));
-    dirtyFlag_[31] = true;
+    dirtyFlag_[30] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfCompanyEmail() const noexcept
@@ -4357,166 +3844,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getCompanyEmail() const n
 void HrEmployeeBiodata::setCompanyEmail(const std::string &pCompanyEmail) noexcept
 {
     companyEmail_ = std::make_shared<std::string>(pCompanyEmail);
-    dirtyFlag_[32] = true;
+    dirtyFlag_[31] = true;
 }
 void HrEmployeeBiodata::setCompanyEmail(std::string &&pCompanyEmail) noexcept
 {
     companyEmail_ = std::make_shared<std::string>(std::move(pCompanyEmail));
-    dirtyFlag_[32] = true;
-}
-
-const std::string &HrEmployeeBiodata::getValueOfNationalIdentificationNo() const noexcept
-{
-    static const std::string defaultValue = std::string();
-    if(nationalIdentificationNo_)
-        return *nationalIdentificationNo_;
-    return defaultValue;
-}
-const std::shared_ptr<std::string> &HrEmployeeBiodata::getNationalIdentificationNo() const noexcept
-{
-    return nationalIdentificationNo_;
-}
-void HrEmployeeBiodata::setNationalIdentificationNo(const std::string &pNationalIdentificationNo) noexcept
-{
-    nationalIdentificationNo_ = std::make_shared<std::string>(pNationalIdentificationNo);
-    dirtyFlag_[33] = true;
-}
-void HrEmployeeBiodata::setNationalIdentificationNo(std::string &&pNationalIdentificationNo) noexcept
-{
-    nationalIdentificationNo_ = std::make_shared<std::string>(std::move(pNationalIdentificationNo));
-    dirtyFlag_[33] = true;
-}
-
-const std::string &HrEmployeeBiodata::getValueOfNationalHealthInsuranceNo() const noexcept
-{
-    static const std::string defaultValue = std::string();
-    if(nationalHealthInsuranceNo_)
-        return *nationalHealthInsuranceNo_;
-    return defaultValue;
-}
-const std::shared_ptr<std::string> &HrEmployeeBiodata::getNationalHealthInsuranceNo() const noexcept
-{
-    return nationalHealthInsuranceNo_;
-}
-void HrEmployeeBiodata::setNationalHealthInsuranceNo(const std::string &pNationalHealthInsuranceNo) noexcept
-{
-    nationalHealthInsuranceNo_ = std::make_shared<std::string>(pNationalHealthInsuranceNo);
-    dirtyFlag_[34] = true;
-}
-void HrEmployeeBiodata::setNationalHealthInsuranceNo(std::string &&pNationalHealthInsuranceNo) noexcept
-{
-    nationalHealthInsuranceNo_ = std::make_shared<std::string>(std::move(pNationalHealthInsuranceNo));
-    dirtyFlag_[34] = true;
-}
-
-const std::string &HrEmployeeBiodata::getValueOfDriverLicenseNo() const noexcept
-{
-    static const std::string defaultValue = std::string();
-    if(driverLicenseNo_)
-        return *driverLicenseNo_;
-    return defaultValue;
-}
-const std::shared_ptr<std::string> &HrEmployeeBiodata::getDriverLicenseNo() const noexcept
-{
-    return driverLicenseNo_;
-}
-void HrEmployeeBiodata::setDriverLicenseNo(const std::string &pDriverLicenseNo) noexcept
-{
-    driverLicenseNo_ = std::make_shared<std::string>(pDriverLicenseNo);
-    dirtyFlag_[35] = true;
-}
-void HrEmployeeBiodata::setDriverLicenseNo(std::string &&pDriverLicenseNo) noexcept
-{
-    driverLicenseNo_ = std::make_shared<std::string>(std::move(pDriverLicenseNo));
-    dirtyFlag_[35] = true;
-}
-
-const ::trantor::Date &HrEmployeeBiodata::getValueOfDriverLicenseIssueDate() const noexcept
-{
-    static const ::trantor::Date defaultValue = ::trantor::Date();
-    if(driverLicenseIssueDate_)
-        return *driverLicenseIssueDate_;
-    return defaultValue;
-}
-const std::shared_ptr<::trantor::Date> &HrEmployeeBiodata::getDriverLicenseIssueDate() const noexcept
-{
-    return driverLicenseIssueDate_;
-}
-void HrEmployeeBiodata::setDriverLicenseIssueDate(const ::trantor::Date &pDriverLicenseIssueDate) noexcept
-{
-    driverLicenseIssueDate_ = std::make_shared<::trantor::Date>(pDriverLicenseIssueDate.roundDay());
-    dirtyFlag_[36] = true;
-}
-void HrEmployeeBiodata::setDriverLicenseIssueDateToNull() noexcept
-{
-    driverLicenseIssueDate_.reset();
-    dirtyFlag_[36] = true;
-}
-
-const ::trantor::Date &HrEmployeeBiodata::getValueOfDriverLicenseExpiryDate() const noexcept
-{
-    static const ::trantor::Date defaultValue = ::trantor::Date();
-    if(driverLicenseExpiryDate_)
-        return *driverLicenseExpiryDate_;
-    return defaultValue;
-}
-const std::shared_ptr<::trantor::Date> &HrEmployeeBiodata::getDriverLicenseExpiryDate() const noexcept
-{
-    return driverLicenseExpiryDate_;
-}
-void HrEmployeeBiodata::setDriverLicenseExpiryDate(const ::trantor::Date &pDriverLicenseExpiryDate) noexcept
-{
-    driverLicenseExpiryDate_ = std::make_shared<::trantor::Date>(pDriverLicenseExpiryDate.roundDay());
-    dirtyFlag_[37] = true;
-}
-void HrEmployeeBiodata::setDriverLicenseExpiryDateToNull() noexcept
-{
-    driverLicenseExpiryDate_.reset();
-    dirtyFlag_[37] = true;
-}
-
-const std::string &HrEmployeeBiodata::getValueOfIdentityType() const noexcept
-{
-    static const std::string defaultValue = std::string();
-    if(identityType_)
-        return *identityType_;
-    return defaultValue;
-}
-const std::shared_ptr<std::string> &HrEmployeeBiodata::getIdentityType() const noexcept
-{
-    return identityType_;
-}
-void HrEmployeeBiodata::setIdentityType(const std::string &pIdentityType) noexcept
-{
-    identityType_ = std::make_shared<std::string>(pIdentityType);
-    dirtyFlag_[38] = true;
-}
-void HrEmployeeBiodata::setIdentityType(std::string &&pIdentityType) noexcept
-{
-    identityType_ = std::make_shared<std::string>(std::move(pIdentityType));
-    dirtyFlag_[38] = true;
-}
-
-const std::string &HrEmployeeBiodata::getValueOfIdentityNo() const noexcept
-{
-    static const std::string defaultValue = std::string();
-    if(identityNo_)
-        return *identityNo_;
-    return defaultValue;
-}
-const std::shared_ptr<std::string> &HrEmployeeBiodata::getIdentityNo() const noexcept
-{
-    return identityNo_;
-}
-void HrEmployeeBiodata::setIdentityNo(const std::string &pIdentityNo) noexcept
-{
-    identityNo_ = std::make_shared<std::string>(pIdentityNo);
-    dirtyFlag_[39] = true;
-}
-void HrEmployeeBiodata::setIdentityNo(std::string &&pIdentityNo) noexcept
-{
-    identityNo_ = std::make_shared<std::string>(std::move(pIdentityNo));
-    dirtyFlag_[39] = true;
+    dirtyFlag_[31] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfHeight() const noexcept
@@ -4533,12 +3866,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getHeight() const noexcep
 void HrEmployeeBiodata::setHeight(const std::string &pHeight) noexcept
 {
     height_ = std::make_shared<std::string>(pHeight);
-    dirtyFlag_[40] = true;
+    dirtyFlag_[32] = true;
 }
 void HrEmployeeBiodata::setHeight(std::string &&pHeight) noexcept
 {
     height_ = std::make_shared<std::string>(std::move(pHeight));
-    dirtyFlag_[40] = true;
+    dirtyFlag_[32] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfWeight() const noexcept
@@ -4555,12 +3888,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getWeight() const noexcep
 void HrEmployeeBiodata::setWeight(const std::string &pWeight) noexcept
 {
     weight_ = std::make_shared<std::string>(pWeight);
-    dirtyFlag_[41] = true;
+    dirtyFlag_[33] = true;
 }
 void HrEmployeeBiodata::setWeight(std::string &&pWeight) noexcept
 {
     weight_ = std::make_shared<std::string>(std::move(pWeight));
-    dirtyFlag_[41] = true;
+    dirtyFlag_[33] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfLanguages() const noexcept
@@ -4577,12 +3910,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getLanguages() const noex
 void HrEmployeeBiodata::setLanguages(const std::string &pLanguages) noexcept
 {
     languages_ = std::make_shared<std::string>(pLanguages);
-    dirtyFlag_[42] = true;
+    dirtyFlag_[34] = true;
 }
 void HrEmployeeBiodata::setLanguages(std::string &&pLanguages) noexcept
 {
     languages_ = std::make_shared<std::string>(std::move(pLanguages));
-    dirtyFlag_[42] = true;
+    dirtyFlag_[34] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfInterests() const noexcept
@@ -4599,12 +3932,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getInterests() const noex
 void HrEmployeeBiodata::setInterests(const std::string &pInterests) noexcept
 {
     interests_ = std::make_shared<std::string>(pInterests);
-    dirtyFlag_[43] = true;
+    dirtyFlag_[35] = true;
 }
 void HrEmployeeBiodata::setInterests(std::string &&pInterests) noexcept
 {
     interests_ = std::make_shared<std::string>(std::move(pInterests));
-    dirtyFlag_[43] = true;
+    dirtyFlag_[35] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfHealthIssues() const noexcept
@@ -4621,12 +3954,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getHealthIssues() const n
 void HrEmployeeBiodata::setHealthIssues(const std::string &pHealthIssues) noexcept
 {
     healthIssues_ = std::make_shared<std::string>(pHealthIssues);
-    dirtyFlag_[44] = true;
+    dirtyFlag_[36] = true;
 }
 void HrEmployeeBiodata::setHealthIssues(std::string &&pHealthIssues) noexcept
 {
     healthIssues_ = std::make_shared<std::string>(std::move(pHealthIssues));
-    dirtyFlag_[44] = true;
+    dirtyFlag_[36] = true;
 }
 
 const int32_t &HrEmployeeBiodata::getValueOfLeaveDaysEntitled() const noexcept
@@ -4643,7 +3976,7 @@ const std::shared_ptr<int32_t> &HrEmployeeBiodata::getLeaveDaysEntitled() const 
 void HrEmployeeBiodata::setLeaveDaysEntitled(const int32_t &pLeaveDaysEntitled) noexcept
 {
     leaveDaysEntitled_ = std::make_shared<int32_t>(pLeaveDaysEntitled);
-    dirtyFlag_[45] = true;
+    dirtyFlag_[37] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfMedicalExpensesLimit() const noexcept
@@ -4660,12 +3993,12 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getMedicalExpensesLimit()
 void HrEmployeeBiodata::setMedicalExpensesLimit(const std::string &pMedicalExpensesLimit) noexcept
 {
     medicalExpensesLimit_ = std::make_shared<std::string>(pMedicalExpensesLimit);
-    dirtyFlag_[46] = true;
+    dirtyFlag_[38] = true;
 }
 void HrEmployeeBiodata::setMedicalExpensesLimit(std::string &&pMedicalExpensesLimit) noexcept
 {
     medicalExpensesLimit_ = std::make_shared<std::string>(std::move(pMedicalExpensesLimit));
-    dirtyFlag_[46] = true;
+    dirtyFlag_[38] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfUserId() const noexcept
@@ -4682,17 +4015,17 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getUserId() const noexcep
 void HrEmployeeBiodata::setUserId(const std::string &pUserId) noexcept
 {
     userId_ = std::make_shared<std::string>(pUserId);
-    dirtyFlag_[47] = true;
+    dirtyFlag_[39] = true;
 }
 void HrEmployeeBiodata::setUserId(std::string &&pUserId) noexcept
 {
     userId_ = std::make_shared<std::string>(std::move(pUserId));
-    dirtyFlag_[47] = true;
+    dirtyFlag_[39] = true;
 }
 void HrEmployeeBiodata::setUserIdToNull() noexcept
 {
     userId_.reset();
-    dirtyFlag_[47] = true;
+    dirtyFlag_[39] = true;
 }
 
 const ::trantor::Date &HrEmployeeBiodata::getValueOfCreatedAt() const noexcept
@@ -4709,7 +4042,7 @@ const std::shared_ptr<::trantor::Date> &HrEmployeeBiodata::getCreatedAt() const 
 void HrEmployeeBiodata::setCreatedAt(const ::trantor::Date &pCreatedAt) noexcept
 {
     createdAt_ = std::make_shared<::trantor::Date>(pCreatedAt);
-    dirtyFlag_[48] = true;
+    dirtyFlag_[40] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfCreatedByUserId() const noexcept
@@ -4726,17 +4059,17 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getCreatedByUserId() cons
 void HrEmployeeBiodata::setCreatedByUserId(const std::string &pCreatedByUserId) noexcept
 {
     createdByUserId_ = std::make_shared<std::string>(pCreatedByUserId);
-    dirtyFlag_[49] = true;
+    dirtyFlag_[41] = true;
 }
 void HrEmployeeBiodata::setCreatedByUserId(std::string &&pCreatedByUserId) noexcept
 {
     createdByUserId_ = std::make_shared<std::string>(std::move(pCreatedByUserId));
-    dirtyFlag_[49] = true;
+    dirtyFlag_[41] = true;
 }
 void HrEmployeeBiodata::setCreatedByUserIdToNull() noexcept
 {
     createdByUserId_.reset();
-    dirtyFlag_[49] = true;
+    dirtyFlag_[41] = true;
 }
 
 const ::trantor::Date &HrEmployeeBiodata::getValueOfLastModifiedAt() const noexcept
@@ -4753,12 +4086,12 @@ const std::shared_ptr<::trantor::Date> &HrEmployeeBiodata::getLastModifiedAt() c
 void HrEmployeeBiodata::setLastModifiedAt(const ::trantor::Date &pLastModifiedAt) noexcept
 {
     lastModifiedAt_ = std::make_shared<::trantor::Date>(pLastModifiedAt);
-    dirtyFlag_[50] = true;
+    dirtyFlag_[42] = true;
 }
 void HrEmployeeBiodata::setLastModifiedAtToNull() noexcept
 {
     lastModifiedAt_.reset();
-    dirtyFlag_[50] = true;
+    dirtyFlag_[42] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfLastModifiedByUserId() const noexcept
@@ -4775,17 +4108,17 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getLastModifiedByUserId()
 void HrEmployeeBiodata::setLastModifiedByUserId(const std::string &pLastModifiedByUserId) noexcept
 {
     lastModifiedByUserId_ = std::make_shared<std::string>(pLastModifiedByUserId);
-    dirtyFlag_[51] = true;
+    dirtyFlag_[43] = true;
 }
 void HrEmployeeBiodata::setLastModifiedByUserId(std::string &&pLastModifiedByUserId) noexcept
 {
     lastModifiedByUserId_ = std::make_shared<std::string>(std::move(pLastModifiedByUserId));
-    dirtyFlag_[51] = true;
+    dirtyFlag_[43] = true;
 }
 void HrEmployeeBiodata::setLastModifiedByUserIdToNull() noexcept
 {
     lastModifiedByUserId_.reset();
-    dirtyFlag_[51] = true;
+    dirtyFlag_[43] = true;
 }
 
 const bool &HrEmployeeBiodata::getValueOfIsDeleted() const noexcept
@@ -4802,7 +4135,7 @@ const std::shared_ptr<bool> &HrEmployeeBiodata::getIsDeleted() const noexcept
 void HrEmployeeBiodata::setIsDeleted(const bool &pIsDeleted) noexcept
 {
     isDeleted_ = std::make_shared<bool>(pIsDeleted);
-    dirtyFlag_[52] = true;
+    dirtyFlag_[44] = true;
 }
 
 const ::trantor::Date &HrEmployeeBiodata::getValueOfDeletedAt() const noexcept
@@ -4819,12 +4152,12 @@ const std::shared_ptr<::trantor::Date> &HrEmployeeBiodata::getDeletedAt() const 
 void HrEmployeeBiodata::setDeletedAt(const ::trantor::Date &pDeletedAt) noexcept
 {
     deletedAt_ = std::make_shared<::trantor::Date>(pDeletedAt);
-    dirtyFlag_[53] = true;
+    dirtyFlag_[45] = true;
 }
 void HrEmployeeBiodata::setDeletedAtToNull() noexcept
 {
     deletedAt_.reset();
-    dirtyFlag_[53] = true;
+    dirtyFlag_[45] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfDeletedByUserId() const noexcept
@@ -4841,17 +4174,17 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getDeletedByUserId() cons
 void HrEmployeeBiodata::setDeletedByUserId(const std::string &pDeletedByUserId) noexcept
 {
     deletedByUserId_ = std::make_shared<std::string>(pDeletedByUserId);
-    dirtyFlag_[54] = true;
+    dirtyFlag_[46] = true;
 }
 void HrEmployeeBiodata::setDeletedByUserId(std::string &&pDeletedByUserId) noexcept
 {
     deletedByUserId_ = std::make_shared<std::string>(std::move(pDeletedByUserId));
-    dirtyFlag_[54] = true;
+    dirtyFlag_[46] = true;
 }
 void HrEmployeeBiodata::setDeletedByUserIdToNull() noexcept
 {
     deletedByUserId_.reset();
-    dirtyFlag_[54] = true;
+    dirtyFlag_[46] = true;
 }
 
 const int32_t &HrEmployeeBiodata::getValueOfVersion() const noexcept
@@ -4868,7 +4201,7 @@ const std::shared_ptr<int32_t> &HrEmployeeBiodata::getVersion() const noexcept
 void HrEmployeeBiodata::setVersion(const int32_t &pVersion) noexcept
 {
     version_ = std::make_shared<int32_t>(pVersion);
-    dirtyFlag_[55] = true;
+    dirtyFlag_[47] = true;
 }
 
 const std::string &HrEmployeeBiodata::getValueOfAccountingUnitId() const noexcept
@@ -4885,18 +4218,17 @@ const std::shared_ptr<std::string> &HrEmployeeBiodata::getAccountingUnitId() con
 void HrEmployeeBiodata::setAccountingUnitId(const std::string &pAccountingUnitId) noexcept
 {
     accountingUnitId_ = std::make_shared<std::string>(pAccountingUnitId);
-    dirtyFlag_[56] = true;
+    dirtyFlag_[48] = true;
 }
 void HrEmployeeBiodata::setAccountingUnitId(std::string &&pAccountingUnitId) noexcept
 {
     accountingUnitId_ = std::make_shared<std::string>(std::move(pAccountingUnitId));
-    dirtyFlag_[56] = true;
+    dirtyFlag_[48] = true;
 }
 
 void HrEmployeeBiodata::updateId(const uint64_t id)
 {
 }
-
 
 const std::vector<std::string> &HrEmployeeBiodata::insertColumns() noexcept
 {
@@ -4924,7 +4256,6 @@ const std::vector<std::string> &HrEmployeeBiodata::insertColumns() noexcept
         "salary_notch_name",
         "rank_id",
         "rank_name",
-        "tax_identification_no",
         "date_of_birth",
         "personal_email",
         "marital_status",
@@ -4934,13 +4265,6 @@ const std::vector<std::string> &HrEmployeeBiodata::insertColumns() noexcept
         "primary_phone_number",
         "secondary_phone_number",
         "company_email",
-        "national_identification_no",
-        "national_health_insurance_no",
-        "driver_license_no",
-        "driver_license_issue_date",
-        "driver_license_expiry_date",
-        "identity_type",
-        "identity_no",
         "height",
         "weight",
         "languages",
@@ -5244,18 +4568,6 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
 
     if(dirtyFlag_[23])
     {
-        if(getTaxIdentificationNo())
-        {
-            binder << getValueOfTaxIdentificationNo();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[24])
-    {
         if(getDateOfBirth())
         {
             binder << getValueOfDateOfBirth();
@@ -5266,7 +4578,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[25])
+    if(dirtyFlag_[24])
     {
         if(getPersonalEmail())
         {
@@ -5278,7 +4590,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[26])
+    if(dirtyFlag_[25])
     {
         if(getMaritalStatus())
         {
@@ -5290,7 +4602,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[27])
+    if(dirtyFlag_[26])
     {
         if(getReligion())
         {
@@ -5302,7 +4614,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[28])
+    if(dirtyFlag_[27])
     {
         if(getNationality())
         {
@@ -5314,7 +4626,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[29])
+    if(dirtyFlag_[28])
     {
         if(getHometown())
         {
@@ -5326,7 +4638,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[30])
+    if(dirtyFlag_[29])
     {
         if(getPrimaryPhoneNumber())
         {
@@ -5338,7 +4650,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[31])
+    if(dirtyFlag_[30])
     {
         if(getSecondaryPhoneNumber())
         {
@@ -5350,7 +4662,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[32])
+    if(dirtyFlag_[31])
     {
         if(getCompanyEmail())
         {
@@ -5362,91 +4674,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[33])
-    {
-        if(getNationalIdentificationNo())
-        {
-            binder << getValueOfNationalIdentificationNo();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[34])
-    {
-        if(getNationalHealthInsuranceNo())
-        {
-            binder << getValueOfNationalHealthInsuranceNo();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[35])
-    {
-        if(getDriverLicenseNo())
-        {
-            binder << getValueOfDriverLicenseNo();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[36])
-    {
-        if(getDriverLicenseIssueDate())
-        {
-            binder << getValueOfDriverLicenseIssueDate();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[37])
-    {
-        if(getDriverLicenseExpiryDate())
-        {
-            binder << getValueOfDriverLicenseExpiryDate();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[38])
-    {
-        if(getIdentityType())
-        {
-            binder << getValueOfIdentityType();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[39])
-    {
-        if(getIdentityNo())
-        {
-            binder << getValueOfIdentityNo();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[40])
+    if(dirtyFlag_[32])
     {
         if(getHeight())
         {
@@ -5458,7 +4686,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[41])
+    if(dirtyFlag_[33])
     {
         if(getWeight())
         {
@@ -5470,7 +4698,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[42])
+    if(dirtyFlag_[34])
     {
         if(getLanguages())
         {
@@ -5482,7 +4710,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[43])
+    if(dirtyFlag_[35])
     {
         if(getInterests())
         {
@@ -5494,7 +4722,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[44])
+    if(dirtyFlag_[36])
     {
         if(getHealthIssues())
         {
@@ -5506,7 +4734,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[45])
+    if(dirtyFlag_[37])
     {
         if(getLeaveDaysEntitled())
         {
@@ -5518,7 +4746,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[46])
+    if(dirtyFlag_[38])
     {
         if(getMedicalExpensesLimit())
         {
@@ -5530,7 +4758,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[47])
+    if(dirtyFlag_[39])
     {
         if(getUserId())
         {
@@ -5542,7 +4770,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[48])
+    if(dirtyFlag_[40])
     {
         if(getCreatedAt())
         {
@@ -5554,7 +4782,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[49])
+    if(dirtyFlag_[41])
     {
         if(getCreatedByUserId())
         {
@@ -5566,7 +4794,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[50])
+    if(dirtyFlag_[42])
     {
         if(getLastModifiedAt())
         {
@@ -5578,7 +4806,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[51])
+    if(dirtyFlag_[43])
     {
         if(getLastModifiedByUserId())
         {
@@ -5590,7 +4818,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[52])
+    if(dirtyFlag_[44])
     {
         if(getIsDeleted())
         {
@@ -5602,7 +4830,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[53])
+    if(dirtyFlag_[45])
     {
         if(getDeletedAt())
         {
@@ -5614,7 +4842,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[54])
+    if(dirtyFlag_[46])
     {
         if(getDeletedByUserId())
         {
@@ -5626,7 +4854,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[55])
+    if(dirtyFlag_[47])
     {
         if(getVersion())
         {
@@ -5638,7 +4866,7 @@ void HrEmployeeBiodata::outputArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[56])
+    if(dirtyFlag_[48])
     {
         if(getAccountingUnitId())
         {
@@ -5899,46 +5127,6 @@ const std::vector<std::string> HrEmployeeBiodata::updateColumns() const
     if(dirtyFlag_[48])
     {
         ret.push_back(getColumnName(48));
-    }
-
-    if(dirtyFlag_[49])
-    {
-        ret.push_back(getColumnName(49));
-    }
-
-    if(dirtyFlag_[50])
-    {
-        ret.push_back(getColumnName(50));
-    }
-
-    if(dirtyFlag_[51])
-    {
-        ret.push_back(getColumnName(51));
-    }
-
-    if(dirtyFlag_[52])
-    {
-        ret.push_back(getColumnName(52));
-    }
-
-    if(dirtyFlag_[53])
-    {
-        ret.push_back(getColumnName(53));
-    }
-
-    if(dirtyFlag_[54])
-    {
-        ret.push_back(getColumnName(54));
-    }
-
-    if(dirtyFlag_[55])
-    {
-        ret.push_back(getColumnName(55));
-    }
-
-    if(dirtyFlag_[56])
-    {
-        ret.push_back(getColumnName(56));
     }
 
     return ret;
@@ -6225,18 +5413,6 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
 
     if(dirtyFlag_[23])
     {
-        if(getTaxIdentificationNo())
-        {
-            binder << getValueOfTaxIdentificationNo();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[24])
-    {
         if(getDateOfBirth())
         {
             binder << getValueOfDateOfBirth();
@@ -6247,7 +5423,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[25])
+    if(dirtyFlag_[24])
     {
         if(getPersonalEmail())
         {
@@ -6259,7 +5435,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[26])
+    if(dirtyFlag_[25])
     {
         if(getMaritalStatus())
         {
@@ -6271,7 +5447,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[27])
+    if(dirtyFlag_[26])
     {
         if(getReligion())
         {
@@ -6283,7 +5459,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[28])
+    if(dirtyFlag_[27])
     {
         if(getNationality())
         {
@@ -6295,7 +5471,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[29])
+    if(dirtyFlag_[28])
     {
         if(getHometown())
         {
@@ -6307,7 +5483,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[30])
+    if(dirtyFlag_[29])
     {
         if(getPrimaryPhoneNumber())
         {
@@ -6319,7 +5495,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[31])
+    if(dirtyFlag_[30])
     {
         if(getSecondaryPhoneNumber())
         {
@@ -6331,7 +5507,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[32])
+    if(dirtyFlag_[31])
     {
         if(getCompanyEmail())
         {
@@ -6343,91 +5519,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[33])
-    {
-        if(getNationalIdentificationNo())
-        {
-            binder << getValueOfNationalIdentificationNo();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[34])
-    {
-        if(getNationalHealthInsuranceNo())
-        {
-            binder << getValueOfNationalHealthInsuranceNo();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[35])
-    {
-        if(getDriverLicenseNo())
-        {
-            binder << getValueOfDriverLicenseNo();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[36])
-    {
-        if(getDriverLicenseIssueDate())
-        {
-            binder << getValueOfDriverLicenseIssueDate();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[37])
-    {
-        if(getDriverLicenseExpiryDate())
-        {
-            binder << getValueOfDriverLicenseExpiryDate();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[38])
-    {
-        if(getIdentityType())
-        {
-            binder << getValueOfIdentityType();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[39])
-    {
-        if(getIdentityNo())
-        {
-            binder << getValueOfIdentityNo();
-        }
-        else
-        {
-            binder << nullptr;
-        }
-    }
-
-    if(dirtyFlag_[40])
+    if(dirtyFlag_[32])
     {
         if(getHeight())
         {
@@ -6439,7 +5531,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[41])
+    if(dirtyFlag_[33])
     {
         if(getWeight())
         {
@@ -6451,7 +5543,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[42])
+    if(dirtyFlag_[34])
     {
         if(getLanguages())
         {
@@ -6463,7 +5555,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[43])
+    if(dirtyFlag_[35])
     {
         if(getInterests())
         {
@@ -6475,7 +5567,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[44])
+    if(dirtyFlag_[36])
     {
         if(getHealthIssues())
         {
@@ -6487,7 +5579,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[45])
+    if(dirtyFlag_[37])
     {
         if(getLeaveDaysEntitled())
         {
@@ -6499,7 +5591,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[46])
+    if(dirtyFlag_[38])
     {
         if(getMedicalExpensesLimit())
         {
@@ -6511,7 +5603,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[47])
+    if(dirtyFlag_[39])
     {
         if(getUserId())
         {
@@ -6523,7 +5615,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[48])
+    if(dirtyFlag_[40])
     {
         if(getCreatedAt())
         {
@@ -6535,7 +5627,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[49])
+    if(dirtyFlag_[41])
     {
         if(getCreatedByUserId())
         {
@@ -6547,7 +5639,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[50])
+    if(dirtyFlag_[42])
     {
         if(getLastModifiedAt())
         {
@@ -6559,7 +5651,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[51])
+    if(dirtyFlag_[43])
     {
         if(getLastModifiedByUserId())
         {
@@ -6571,7 +5663,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[52])
+    if(dirtyFlag_[44])
     {
         if(getIsDeleted())
         {
@@ -6583,7 +5675,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[53])
+    if(dirtyFlag_[45])
     {
         if(getDeletedAt())
         {
@@ -6595,7 +5687,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[54])
+    if(dirtyFlag_[46])
     {
         if(getDeletedByUserId())
         {
@@ -6607,7 +5699,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[55])
+    if(dirtyFlag_[47])
     {
         if(getVersion())
         {
@@ -6619,7 +5711,7 @@ void HrEmployeeBiodata::updateArgs(drogon::orm::internal::SqlBinder &binder) con
         }
     }
 
-    if(dirtyFlag_[56])
+    if(dirtyFlag_[48])
     {
         if(getAccountingUnitId())
         {
@@ -6889,17 +5981,6 @@ Json::Value HrEmployeeBiodata::toJson() const
         ret["rank_name"]=Json::Value();
     }
 
-    if(getTaxIdentificationNo())
-    {
-
-        ret["tax_identification_no"]=getValueOfTaxIdentificationNo();
-
-    }
-    else
-    {
-        ret["tax_identification_no"]=Json::Value();
-    }
-
     if(getDateOfBirth())
     {
 
@@ -6997,83 +6078,6 @@ Json::Value HrEmployeeBiodata::toJson() const
     else
     {
         ret["company_email"]=Json::Value();
-    }
-
-    if(getNationalIdentificationNo())
-    {
-
-        ret["national_identification_no"]=getValueOfNationalIdentificationNo();
-
-    }
-    else
-    {
-        ret["national_identification_no"]=Json::Value();
-    }
-
-    if(getNationalHealthInsuranceNo())
-    {
-
-        ret["national_health_insurance_no"]=getValueOfNationalHealthInsuranceNo();
-
-    }
-    else
-    {
-        ret["national_health_insurance_no"]=Json::Value();
-    }
-
-    if(getDriverLicenseNo())
-    {
-
-        ret["driver_license_no"]=getValueOfDriverLicenseNo();
-
-    }
-    else
-    {
-        ret["driver_license_no"]=Json::Value();
-    }
-
-    if(getDriverLicenseIssueDate())
-    {
-
-        ret["driver_license_issue_date"]=getDriverLicenseIssueDate()->toDbStringLocal();
-
-    }
-    else
-    {
-        ret["driver_license_issue_date"]=Json::Value();
-    }
-
-    if(getDriverLicenseExpiryDate())
-    {
-
-        ret["driver_license_expiry_date"]=getDriverLicenseExpiryDate()->toDbStringLocal();
-
-    }
-    else
-    {
-        ret["driver_license_expiry_date"]=Json::Value();
-    }
-
-    if(getIdentityType())
-    {
-
-        ret["identity_type"]=getValueOfIdentityType();
-
-    }
-    else
-    {
-        ret["identity_type"]=Json::Value();
-    }
-
-    if(getIdentityNo())
-    {
-
-        ret["identity_no"]=getValueOfIdentityNo();
-
-    }
-    else
-    {
-        ret["identity_no"]=Json::Value();
     }
 
     if(getHeight())
@@ -7275,7 +6279,7 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 57)
+    if(pMasqueradingVector.size() == 49)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -7602,10 +6606,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[23].empty())
         {
-            if(getTaxIdentificationNo())
+            if(getDateOfBirth())
             {
 
-                ret[pMasqueradingVector[23]]=getValueOfTaxIdentificationNo();
+                ret[pMasqueradingVector[23]]=getDateOfBirth()->toDbStringLocal();
 
             }
             else
@@ -7616,10 +6620,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[24].empty())
         {
-            if(getDateOfBirth())
+            if(getPersonalEmail())
             {
 
-                ret[pMasqueradingVector[24]]=getDateOfBirth()->toDbStringLocal();
+                ret[pMasqueradingVector[24]]=getValueOfPersonalEmail();
 
             }
             else
@@ -7630,10 +6634,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[25].empty())
         {
-            if(getPersonalEmail())
+            if(getMaritalStatus())
             {
 
-                ret[pMasqueradingVector[25]]=getValueOfPersonalEmail();
+                ret[pMasqueradingVector[25]]=getValueOfMaritalStatus();
 
             }
             else
@@ -7644,10 +6648,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[26].empty())
         {
-            if(getMaritalStatus())
+            if(getReligion())
             {
 
-                ret[pMasqueradingVector[26]]=getValueOfMaritalStatus();
+                ret[pMasqueradingVector[26]]=getValueOfReligion();
 
             }
             else
@@ -7658,10 +6662,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[27].empty())
         {
-            if(getReligion())
+            if(getNationality())
             {
 
-                ret[pMasqueradingVector[27]]=getValueOfReligion();
+                ret[pMasqueradingVector[27]]=getValueOfNationality();
 
             }
             else
@@ -7672,10 +6676,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[28].empty())
         {
-            if(getNationality())
+            if(getHometown())
             {
 
-                ret[pMasqueradingVector[28]]=getValueOfNationality();
+                ret[pMasqueradingVector[28]]=getValueOfHometown();
 
             }
             else
@@ -7686,10 +6690,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[29].empty())
         {
-            if(getHometown())
+            if(getPrimaryPhoneNumber())
             {
 
-                ret[pMasqueradingVector[29]]=getValueOfHometown();
+                ret[pMasqueradingVector[29]]=getValueOfPrimaryPhoneNumber();
 
             }
             else
@@ -7700,10 +6704,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[30].empty())
         {
-            if(getPrimaryPhoneNumber())
+            if(getSecondaryPhoneNumber())
             {
 
-                ret[pMasqueradingVector[30]]=getValueOfPrimaryPhoneNumber();
+                ret[pMasqueradingVector[30]]=getValueOfSecondaryPhoneNumber();
 
             }
             else
@@ -7714,10 +6718,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[31].empty())
         {
-            if(getSecondaryPhoneNumber())
+            if(getCompanyEmail())
             {
 
-                ret[pMasqueradingVector[31]]=getValueOfSecondaryPhoneNumber();
+                ret[pMasqueradingVector[31]]=getValueOfCompanyEmail();
 
             }
             else
@@ -7728,10 +6732,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[32].empty())
         {
-            if(getCompanyEmail())
+            if(getHeight())
             {
 
-                ret[pMasqueradingVector[32]]=getValueOfCompanyEmail();
+                ret[pMasqueradingVector[32]]=getValueOfHeight();
 
             }
             else
@@ -7742,10 +6746,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[33].empty())
         {
-            if(getNationalIdentificationNo())
+            if(getWeight())
             {
 
-                ret[pMasqueradingVector[33]]=getValueOfNationalIdentificationNo();
+                ret[pMasqueradingVector[33]]=getValueOfWeight();
 
             }
             else
@@ -7756,10 +6760,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[34].empty())
         {
-            if(getNationalHealthInsuranceNo())
+            if(getLanguages())
             {
 
-                ret[pMasqueradingVector[34]]=getValueOfNationalHealthInsuranceNo();
+                ret[pMasqueradingVector[34]]=getValueOfLanguages();
 
             }
             else
@@ -7770,10 +6774,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[35].empty())
         {
-            if(getDriverLicenseNo())
+            if(getInterests())
             {
 
-                ret[pMasqueradingVector[35]]=getValueOfDriverLicenseNo();
+                ret[pMasqueradingVector[35]]=getValueOfInterests();
 
             }
             else
@@ -7784,10 +6788,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[36].empty())
         {
-            if(getDriverLicenseIssueDate())
+            if(getHealthIssues())
             {
 
-                ret[pMasqueradingVector[36]]=getDriverLicenseIssueDate()->toDbStringLocal();
+                ret[pMasqueradingVector[36]]=getValueOfHealthIssues();
 
             }
             else
@@ -7798,10 +6802,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[37].empty())
         {
-            if(getDriverLicenseExpiryDate())
+            if(getLeaveDaysEntitled())
             {
 
-                ret[pMasqueradingVector[37]]=getDriverLicenseExpiryDate()->toDbStringLocal();
+                ret[pMasqueradingVector[37]]=getValueOfLeaveDaysEntitled();
 
             }
             else
@@ -7812,10 +6816,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[38].empty())
         {
-            if(getIdentityType())
+            if(getMedicalExpensesLimit())
             {
 
-                ret[pMasqueradingVector[38]]=getValueOfIdentityType();
+                ret[pMasqueradingVector[38]]=getValueOfMedicalExpensesLimit();
 
             }
             else
@@ -7826,10 +6830,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[39].empty())
         {
-            if(getIdentityNo())
+            if(getUserId())
             {
 
-                ret[pMasqueradingVector[39]]=getValueOfIdentityNo();
+                ret[pMasqueradingVector[39]]=getValueOfUserId();
 
             }
             else
@@ -7840,10 +6844,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[40].empty())
         {
-            if(getHeight())
+            if(getCreatedAt())
             {
 
-                ret[pMasqueradingVector[40]]=getValueOfHeight();
+                ret[pMasqueradingVector[40]]=getCreatedAt()->toDbStringLocal();
 
             }
             else
@@ -7854,10 +6858,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[41].empty())
         {
-            if(getWeight())
+            if(getCreatedByUserId())
             {
 
-                ret[pMasqueradingVector[41]]=getValueOfWeight();
+                ret[pMasqueradingVector[41]]=getValueOfCreatedByUserId();
 
             }
             else
@@ -7868,10 +6872,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[42].empty())
         {
-            if(getLanguages())
+            if(getLastModifiedAt())
             {
 
-                ret[pMasqueradingVector[42]]=getValueOfLanguages();
+                ret[pMasqueradingVector[42]]=getLastModifiedAt()->toDbStringLocal();
 
             }
             else
@@ -7882,10 +6886,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[43].empty())
         {
-            if(getInterests())
+            if(getLastModifiedByUserId())
             {
 
-                ret[pMasqueradingVector[43]]=getValueOfInterests();
+                ret[pMasqueradingVector[43]]=getValueOfLastModifiedByUserId();
 
             }
             else
@@ -7896,10 +6900,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[44].empty())
         {
-            if(getHealthIssues())
+            if(getIsDeleted())
             {
 
-                ret[pMasqueradingVector[44]]=getValueOfHealthIssues();
+                ret[pMasqueradingVector[44]]=getValueOfIsDeleted();
 
             }
             else
@@ -7910,10 +6914,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[45].empty())
         {
-            if(getLeaveDaysEntitled())
+            if(getDeletedAt())
             {
 
-                ret[pMasqueradingVector[45]]=getValueOfLeaveDaysEntitled();
+                ret[pMasqueradingVector[45]]=getDeletedAt()->toDbStringLocal();
 
             }
             else
@@ -7924,10 +6928,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[46].empty())
         {
-            if(getMedicalExpensesLimit())
+            if(getDeletedByUserId())
             {
 
-                ret[pMasqueradingVector[46]]=getValueOfMedicalExpensesLimit();
+                ret[pMasqueradingVector[46]]=getValueOfDeletedByUserId();
 
             }
             else
@@ -7938,10 +6942,10 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[47].empty())
         {
-            if(getUserId())
+            if(getVersion())
             {
 
-                ret[pMasqueradingVector[47]]=getValueOfUserId();
+                ret[pMasqueradingVector[47]]=getValueOfVersion();
 
             }
             else
@@ -7952,127 +6956,15 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
 
         if(!pMasqueradingVector[48].empty())
         {
-            if(getCreatedAt())
+            if(getAccountingUnitId())
             {
 
-                ret[pMasqueradingVector[48]]=getCreatedAt()->toDbStringLocal();
+                ret[pMasqueradingVector[48]]=getValueOfAccountingUnitId();
 
             }
             else
             {
                 ret[pMasqueradingVector[48]]=Json::Value();
-            }
-        }
-
-        if(!pMasqueradingVector[49].empty())
-        {
-            if(getCreatedByUserId())
-            {
-
-                ret[pMasqueradingVector[49]]=getValueOfCreatedByUserId();
-
-            }
-            else
-            {
-                ret[pMasqueradingVector[49]]=Json::Value();
-            }
-        }
-
-        if(!pMasqueradingVector[50].empty())
-        {
-            if(getLastModifiedAt())
-            {
-
-                ret[pMasqueradingVector[50]]=getLastModifiedAt()->toDbStringLocal();
-
-            }
-            else
-            {
-                ret[pMasqueradingVector[50]]=Json::Value();
-            }
-        }
-
-        if(!pMasqueradingVector[51].empty())
-        {
-            if(getLastModifiedByUserId())
-            {
-
-                ret[pMasqueradingVector[51]]=getValueOfLastModifiedByUserId();
-
-            }
-            else
-            {
-                ret[pMasqueradingVector[51]]=Json::Value();
-            }
-        }
-
-        if(!pMasqueradingVector[52].empty())
-        {
-            if(getIsDeleted())
-            {
-
-                ret[pMasqueradingVector[52]]=getValueOfIsDeleted();
-
-            }
-            else
-            {
-                ret[pMasqueradingVector[52]]=Json::Value();
-            }
-        }
-
-        if(!pMasqueradingVector[53].empty())
-        {
-            if(getDeletedAt())
-            {
-
-                ret[pMasqueradingVector[53]]=getDeletedAt()->toDbStringLocal();
-
-            }
-            else
-            {
-                ret[pMasqueradingVector[53]]=Json::Value();
-            }
-        }
-
-        if(!pMasqueradingVector[54].empty())
-        {
-            if(getDeletedByUserId())
-            {
-
-                ret[pMasqueradingVector[54]]=getValueOfDeletedByUserId();
-
-            }
-            else
-            {
-                ret[pMasqueradingVector[54]]=Json::Value();
-            }
-        }
-
-        if(!pMasqueradingVector[55].empty())
-        {
-            if(getVersion())
-            {
-
-                ret[pMasqueradingVector[55]]=getValueOfVersion();
-
-            }
-            else
-            {
-                ret[pMasqueradingVector[55]]=Json::Value();
-            }
-        }
-
-        if(!pMasqueradingVector[56].empty())
-        {
-            if(getAccountingUnitId())
-            {
-
-                ret[pMasqueradingVector[56]]=getValueOfAccountingUnitId();
-
-            }
-            else
-            {
-                ret[pMasqueradingVector[56]]=Json::Value();
             }
         }
 
@@ -8333,17 +7225,6 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
         ret["rank_name"]=Json::Value();
     }
 
-    if(getTaxIdentificationNo())
-    {
-
-        ret["tax_identification_no"]=getValueOfTaxIdentificationNo();
-
-    }
-    else
-    {
-        ret["tax_identification_no"]=Json::Value();
-    }
-
     if(getDateOfBirth())
     {
 
@@ -8441,83 +7322,6 @@ Json::Value HrEmployeeBiodata::toMasqueradedJson(
     else
     {
         ret["company_email"]=Json::Value();
-    }
-
-    if(getNationalIdentificationNo())
-    {
-
-        ret["national_identification_no"]=getValueOfNationalIdentificationNo();
-
-    }
-    else
-    {
-        ret["national_identification_no"]=Json::Value();
-    }
-
-    if(getNationalHealthInsuranceNo())
-    {
-
-        ret["national_health_insurance_no"]=getValueOfNationalHealthInsuranceNo();
-
-    }
-    else
-    {
-        ret["national_health_insurance_no"]=Json::Value();
-    }
-
-    if(getDriverLicenseNo())
-    {
-
-        ret["driver_license_no"]=getValueOfDriverLicenseNo();
-
-    }
-    else
-    {
-        ret["driver_license_no"]=Json::Value();
-    }
-
-    if(getDriverLicenseIssueDate())
-    {
-
-        ret["driver_license_issue_date"]=getDriverLicenseIssueDate()->toDbStringLocal();
-
-    }
-    else
-    {
-        ret["driver_license_issue_date"]=Json::Value();
-    }
-
-    if(getDriverLicenseExpiryDate())
-    {
-
-        ret["driver_license_expiry_date"]=getDriverLicenseExpiryDate()->toDbStringLocal();
-
-    }
-    else
-    {
-        ret["driver_license_expiry_date"]=Json::Value();
-    }
-
-    if(getIdentityType())
-    {
-
-        ret["identity_type"]=getValueOfIdentityType();
-
-    }
-    else
-    {
-        ret["identity_type"]=Json::Value();
-    }
-
-    if(getIdentityNo())
-    {
-
-        ret["identity_no"]=getValueOfIdentityNo();
-
-    }
-    else
-    {
-        ret["identity_no"]=Json::Value();
     }
 
     if(getHeight())
@@ -8881,15 +7685,9 @@ bool HrEmployeeBiodata::validateJsonForCreation(const Json::Value &pJson, std::s
             return false;
     }
 
-    if(pJson.isMember("tax_identification_no"))
-    {
-        if(!validJsonOfField(23, "tax_identification_no", pJson["tax_identification_no"], err, true))
-            return false;
-    }
-
     if(pJson.isMember("date_of_birth"))
     {
-        if(!validJsonOfField(24, "date_of_birth", pJson["date_of_birth"], err, true))
+        if(!validJsonOfField(23, "date_of_birth", pJson["date_of_birth"], err, true))
             return false;
     }
 
@@ -8901,193 +7699,151 @@ bool HrEmployeeBiodata::validateJsonForCreation(const Json::Value &pJson, std::s
 
     if(pJson.isMember("personal_email"))
     {
-        if(!validJsonOfField(25, "personal_email", pJson["personal_email"], err, true))
+        if(!validJsonOfField(24, "personal_email", pJson["personal_email"], err, true))
             return false;
     }
 
     if(pJson.isMember("marital_status"))
     {
-        if(!validJsonOfField(26, "marital_status", pJson["marital_status"], err, true))
+        if(!validJsonOfField(25, "marital_status", pJson["marital_status"], err, true))
             return false;
     }
 
     if(pJson.isMember("religion"))
     {
-        if(!validJsonOfField(27, "religion", pJson["religion"], err, true))
+        if(!validJsonOfField(26, "religion", pJson["religion"], err, true))
             return false;
     }
 
     if(pJson.isMember("nationality"))
     {
-        if(!validJsonOfField(28, "nationality", pJson["nationality"], err, true))
+        if(!validJsonOfField(27, "nationality", pJson["nationality"], err, true))
             return false;
     }
 
     if(pJson.isMember("hometown"))
     {
-        if(!validJsonOfField(29, "hometown", pJson["hometown"], err, true))
+        if(!validJsonOfField(28, "hometown", pJson["hometown"], err, true))
             return false;
     }
 
     if(pJson.isMember("primary_phone_number"))
     {
-        if(!validJsonOfField(30, "primary_phone_number", pJson["primary_phone_number"], err, true))
+        if(!validJsonOfField(29, "primary_phone_number", pJson["primary_phone_number"], err, true))
             return false;
     }
 
     if(pJson.isMember("secondary_phone_number"))
     {
-        if(!validJsonOfField(31, "secondary_phone_number", pJson["secondary_phone_number"], err, true))
+        if(!validJsonOfField(30, "secondary_phone_number", pJson["secondary_phone_number"], err, true))
             return false;
     }
 
     if(pJson.isMember("company_email"))
     {
-        if(!validJsonOfField(32, "company_email", pJson["company_email"], err, true))
-            return false;
-    }
-
-    if(pJson.isMember("national_identification_no"))
-    {
-        if(!validJsonOfField(33, "national_identification_no", pJson["national_identification_no"], err, true))
-            return false;
-    }
-
-    if(pJson.isMember("national_health_insurance_no"))
-    {
-        if(!validJsonOfField(34, "national_health_insurance_no", pJson["national_health_insurance_no"], err, true))
-            return false;
-    }
-
-    if(pJson.isMember("driver_license_no"))
-    {
-        if(!validJsonOfField(35, "driver_license_no", pJson["driver_license_no"], err, true))
-            return false;
-    }
-
-    if(pJson.isMember("driver_license_issue_date"))
-    {
-        if(!validJsonOfField(36, "driver_license_issue_date", pJson["driver_license_issue_date"], err, true))
-            return false;
-    }
-
-    if(pJson.isMember("driver_license_expiry_date"))
-    {
-        if(!validJsonOfField(37, "driver_license_expiry_date", pJson["driver_license_expiry_date"], err, true))
-            return false;
-    }
-
-    if(pJson.isMember("identity_type"))
-    {
-        if(!validJsonOfField(38, "identity_type", pJson["identity_type"], err, true))
-            return false;
-    }
-
-    if(pJson.isMember("identity_no"))
-    {
-        if(!validJsonOfField(39, "identity_no", pJson["identity_no"], err, true))
+        if(!validJsonOfField(31, "company_email", pJson["company_email"], err, true))
             return false;
     }
 
     if(pJson.isMember("height"))
     {
-        if(!validJsonOfField(40, "height", pJson["height"], err, true))
+        if(!validJsonOfField(32, "height", pJson["height"], err, true))
             return false;
     }
 
     if(pJson.isMember("weight"))
     {
-        if(!validJsonOfField(41, "weight", pJson["weight"], err, true))
+        if(!validJsonOfField(33, "weight", pJson["weight"], err, true))
             return false;
     }
 
     if(pJson.isMember("languages"))
     {
-        if(!validJsonOfField(42, "languages", pJson["languages"], err, true))
+        if(!validJsonOfField(34, "languages", pJson["languages"], err, true))
             return false;
     }
 
     if(pJson.isMember("interests"))
     {
-        if(!validJsonOfField(43, "interests", pJson["interests"], err, true))
+        if(!validJsonOfField(35, "interests", pJson["interests"], err, true))
             return false;
     }
 
     if(pJson.isMember("health_issues"))
     {
-        if(!validJsonOfField(44, "health_issues", pJson["health_issues"], err, true))
+        if(!validJsonOfField(36, "health_issues", pJson["health_issues"], err, true))
             return false;
     }
 
     if(pJson.isMember("leave_days_entitled"))
     {
-        if(!validJsonOfField(45, "leave_days_entitled", pJson["leave_days_entitled"], err, true))
+        if(!validJsonOfField(37, "leave_days_entitled", pJson["leave_days_entitled"], err, true))
             return false;
     }
 
     if(pJson.isMember("medical_expenses_limit"))
     {
-        if(!validJsonOfField(46, "medical_expenses_limit", pJson["medical_expenses_limit"], err, true))
+        if(!validJsonOfField(38, "medical_expenses_limit", pJson["medical_expenses_limit"], err, true))
             return false;
     }
 
     if(pJson.isMember("user_id"))
     {
-        if(!validJsonOfField(47, "user_id", pJson["user_id"], err, true))
+        if(!validJsonOfField(39, "user_id", pJson["user_id"], err, true))
             return false;
     }
 
     if(pJson.isMember("created_at"))
     {
-        if(!validJsonOfField(48, "created_at", pJson["created_at"], err, true))
+        if(!validJsonOfField(40, "created_at", pJson["created_at"], err, true))
             return false;
     }
 
     if(pJson.isMember("created_by_user_id"))
     {
-        if(!validJsonOfField(49, "created_by_user_id", pJson["created_by_user_id"], err, true))
+        if(!validJsonOfField(41, "created_by_user_id", pJson["created_by_user_id"], err, true))
             return false;
     }
 
     if(pJson.isMember("last_modified_at"))
     {
-        if(!validJsonOfField(50, "last_modified_at", pJson["last_modified_at"], err, true))
+        if(!validJsonOfField(42, "last_modified_at", pJson["last_modified_at"], err, true))
             return false;
     }
 
     if(pJson.isMember("last_modified_by_user_id"))
     {
-        if(!validJsonOfField(51, "last_modified_by_user_id", pJson["last_modified_by_user_id"], err, true))
+        if(!validJsonOfField(43, "last_modified_by_user_id", pJson["last_modified_by_user_id"], err, true))
             return false;
     }
 
     if(pJson.isMember("is_deleted"))
     {
-        if(!validJsonOfField(52, "is_deleted", pJson["is_deleted"], err, true))
+        if(!validJsonOfField(44, "is_deleted", pJson["is_deleted"], err, true))
             return false;
     }
 
     if(pJson.isMember("deleted_at"))
     {
-        if(!validJsonOfField(53, "deleted_at", pJson["deleted_at"], err, true))
+        if(!validJsonOfField(45, "deleted_at", pJson["deleted_at"], err, true))
             return false;
     }
 
     if(pJson.isMember("deleted_by_user_id"))
     {
-        if(!validJsonOfField(54, "deleted_by_user_id", pJson["deleted_by_user_id"], err, true))
+        if(!validJsonOfField(46, "deleted_by_user_id", pJson["deleted_by_user_id"], err, true))
             return false;
     }
 
     if(pJson.isMember("version"))
     {
-        if(!validJsonOfField(55, "version", pJson["version"], err, true))
+        if(!validJsonOfField(47, "version", pJson["version"], err, true))
             return false;
     }
 
     if(pJson.isMember("accounting_unit_id"))
     {
-        if(!validJsonOfField(56, "accounting_unit_id", pJson["accounting_unit_id"], err, true))
+        if(!validJsonOfField(48, "accounting_unit_id", pJson["accounting_unit_id"], err, true))
             return false;
     }
 
@@ -9103,7 +7859,7 @@ bool HrEmployeeBiodata::validateMasqueradedJsonForCreation(const Json::Value &pJ
                                                            const std::vector<std::string> &pMasqueradingVector,
                                                            std::string &err)
 {
-    if(pMasqueradingVector.size() != 57)
+    if(pMasqueradingVector.size() != 49)
     {
         err = "Bad masquerading vector";
         return false;
@@ -9378,6 +8134,12 @@ bool HrEmployeeBiodata::validateMasqueradedJsonForCreation(const Json::Value &pJ
                   return false;
           }
 
+        else
+        {
+            err="The " + pMasqueradingVector[23] + " column cannot be null";
+            return false;
+        }
+
       }
 
       if(!pMasqueradingVector[24].empty())
@@ -9387,12 +8149,6 @@ bool HrEmployeeBiodata::validateMasqueradedJsonForCreation(const Json::Value &pJ
               if(!validJsonOfField(24, pMasqueradingVector[24], pJson[pMasqueradingVector[24]], err, true))
                   return false;
           }
-
-        else
-        {
-            err="The " + pMasqueradingVector[24] + " column cannot be null";
-            return false;
-        }
 
       }
 
@@ -9634,89 +8390,9 @@ bool HrEmployeeBiodata::validateMasqueradedJsonForCreation(const Json::Value &pJ
                   return false;
           }
 
-      }
-
-      if(!pMasqueradingVector[49].empty())
-      {
-          if(pJson.isMember(pMasqueradingVector[49]))
-          {
-              if(!validJsonOfField(49, pMasqueradingVector[49], pJson[pMasqueradingVector[49]], err, true))
-                  return false;
-          }
-
-      }
-
-      if(!pMasqueradingVector[50].empty())
-      {
-          if(pJson.isMember(pMasqueradingVector[50]))
-          {
-              if(!validJsonOfField(50, pMasqueradingVector[50], pJson[pMasqueradingVector[50]], err, true))
-                  return false;
-          }
-
-      }
-
-      if(!pMasqueradingVector[51].empty())
-      {
-          if(pJson.isMember(pMasqueradingVector[51]))
-          {
-              if(!validJsonOfField(51, pMasqueradingVector[51], pJson[pMasqueradingVector[51]], err, true))
-                  return false;
-          }
-
-      }
-
-      if(!pMasqueradingVector[52].empty())
-      {
-          if(pJson.isMember(pMasqueradingVector[52]))
-          {
-              if(!validJsonOfField(52, pMasqueradingVector[52], pJson[pMasqueradingVector[52]], err, true))
-                  return false;
-          }
-
-      }
-
-      if(!pMasqueradingVector[53].empty())
-      {
-          if(pJson.isMember(pMasqueradingVector[53]))
-          {
-              if(!validJsonOfField(53, pMasqueradingVector[53], pJson[pMasqueradingVector[53]], err, true))
-                  return false;
-          }
-
-      }
-
-      if(!pMasqueradingVector[54].empty())
-      {
-          if(pJson.isMember(pMasqueradingVector[54]))
-          {
-              if(!validJsonOfField(54, pMasqueradingVector[54], pJson[pMasqueradingVector[54]], err, true))
-                  return false;
-          }
-
-      }
-
-      if(!pMasqueradingVector[55].empty())
-      {
-          if(pJson.isMember(pMasqueradingVector[55]))
-          {
-              if(!validJsonOfField(55, pMasqueradingVector[55], pJson[pMasqueradingVector[55]], err, true))
-                  return false;
-          }
-
-      }
-
-      if(!pMasqueradingVector[56].empty())
-      {
-          if(pJson.isMember(pMasqueradingVector[56]))
-          {
-              if(!validJsonOfField(56, pMasqueradingVector[56], pJson[pMasqueradingVector[56]], err, true))
-                  return false;
-          }
-
         else
         {
-            err="The " + pMasqueradingVector[56] + " column cannot be null";
+            err="The " + pMasqueradingVector[48] + " column cannot be null";
             return false;
         }
 
@@ -9877,207 +8553,159 @@ bool HrEmployeeBiodata::validateJsonForUpdate(const Json::Value &pJson, std::str
             return false;
     }
 
-    if(pJson.isMember("tax_identification_no"))
-    {
-        if(!validJsonOfField(23, "tax_identification_no", pJson["tax_identification_no"], err, false))
-            return false;
-    }
-
     if(pJson.isMember("date_of_birth"))
     {
-        if(!validJsonOfField(24, "date_of_birth", pJson["date_of_birth"], err, false))
+        if(!validJsonOfField(23, "date_of_birth", pJson["date_of_birth"], err, false))
             return false;
     }
 
     if(pJson.isMember("personal_email"))
     {
-        if(!validJsonOfField(25, "personal_email", pJson["personal_email"], err, false))
+        if(!validJsonOfField(24, "personal_email", pJson["personal_email"], err, false))
             return false;
     }
 
     if(pJson.isMember("marital_status"))
     {
-        if(!validJsonOfField(26, "marital_status", pJson["marital_status"], err, false))
+        if(!validJsonOfField(25, "marital_status", pJson["marital_status"], err, false))
             return false;
     }
 
     if(pJson.isMember("religion"))
     {
-        if(!validJsonOfField(27, "religion", pJson["religion"], err, false))
+        if(!validJsonOfField(26, "religion", pJson["religion"], err, false))
             return false;
     }
 
     if(pJson.isMember("nationality"))
     {
-        if(!validJsonOfField(28, "nationality", pJson["nationality"], err, false))
+        if(!validJsonOfField(27, "nationality", pJson["nationality"], err, false))
             return false;
     }
 
     if(pJson.isMember("hometown"))
     {
-        if(!validJsonOfField(29, "hometown", pJson["hometown"], err, false))
+        if(!validJsonOfField(28, "hometown", pJson["hometown"], err, false))
             return false;
     }
 
     if(pJson.isMember("primary_phone_number"))
     {
-        if(!validJsonOfField(30, "primary_phone_number", pJson["primary_phone_number"], err, false))
+        if(!validJsonOfField(29, "primary_phone_number", pJson["primary_phone_number"], err, false))
             return false;
     }
 
     if(pJson.isMember("secondary_phone_number"))
     {
-        if(!validJsonOfField(31, "secondary_phone_number", pJson["secondary_phone_number"], err, false))
+        if(!validJsonOfField(30, "secondary_phone_number", pJson["secondary_phone_number"], err, false))
             return false;
     }
 
     if(pJson.isMember("company_email"))
     {
-        if(!validJsonOfField(32, "company_email", pJson["company_email"], err, false))
-            return false;
-    }
-
-    if(pJson.isMember("national_identification_no"))
-    {
-        if(!validJsonOfField(33, "national_identification_no", pJson["national_identification_no"], err, false))
-            return false;
-    }
-
-    if(pJson.isMember("national_health_insurance_no"))
-    {
-        if(!validJsonOfField(34, "national_health_insurance_no", pJson["national_health_insurance_no"], err, false))
-            return false;
-    }
-
-    if(pJson.isMember("driver_license_no"))
-    {
-        if(!validJsonOfField(35, "driver_license_no", pJson["driver_license_no"], err, false))
-            return false;
-    }
-
-    if(pJson.isMember("driver_license_issue_date"))
-    {
-        if(!validJsonOfField(36, "driver_license_issue_date", pJson["driver_license_issue_date"], err, false))
-            return false;
-    }
-
-    if(pJson.isMember("driver_license_expiry_date"))
-    {
-        if(!validJsonOfField(37, "driver_license_expiry_date", pJson["driver_license_expiry_date"], err, false))
-            return false;
-    }
-
-    if(pJson.isMember("identity_type"))
-    {
-        if(!validJsonOfField(38, "identity_type", pJson["identity_type"], err, false))
-            return false;
-    }
-
-    if(pJson.isMember("identity_no"))
-    {
-        if(!validJsonOfField(39, "identity_no", pJson["identity_no"], err, false))
+        if(!validJsonOfField(31, "company_email", pJson["company_email"], err, false))
             return false;
     }
 
     if(pJson.isMember("height"))
     {
-        if(!validJsonOfField(40, "height", pJson["height"], err, false))
+        if(!validJsonOfField(32, "height", pJson["height"], err, false))
             return false;
     }
 
     if(pJson.isMember("weight"))
     {
-        if(!validJsonOfField(41, "weight", pJson["weight"], err, false))
+        if(!validJsonOfField(33, "weight", pJson["weight"], err, false))
             return false;
     }
 
     if(pJson.isMember("languages"))
     {
-        if(!validJsonOfField(42, "languages", pJson["languages"], err, false))
+        if(!validJsonOfField(34, "languages", pJson["languages"], err, false))
             return false;
     }
 
     if(pJson.isMember("interests"))
     {
-        if(!validJsonOfField(43, "interests", pJson["interests"], err, false))
+        if(!validJsonOfField(35, "interests", pJson["interests"], err, false))
             return false;
     }
 
     if(pJson.isMember("health_issues"))
     {
-        if(!validJsonOfField(44, "health_issues", pJson["health_issues"], err, false))
+        if(!validJsonOfField(36, "health_issues", pJson["health_issues"], err, false))
             return false;
     }
 
     if(pJson.isMember("leave_days_entitled"))
     {
-        if(!validJsonOfField(45, "leave_days_entitled", pJson["leave_days_entitled"], err, false))
+        if(!validJsonOfField(37, "leave_days_entitled", pJson["leave_days_entitled"], err, false))
             return false;
     }
 
     if(pJson.isMember("medical_expenses_limit"))
     {
-        if(!validJsonOfField(46, "medical_expenses_limit", pJson["medical_expenses_limit"], err, false))
+        if(!validJsonOfField(38, "medical_expenses_limit", pJson["medical_expenses_limit"], err, false))
             return false;
     }
 
     if(pJson.isMember("user_id"))
     {
-        if(!validJsonOfField(47, "user_id", pJson["user_id"], err, false))
+        if(!validJsonOfField(39, "user_id", pJson["user_id"], err, false))
             return false;
     }
 
     if(pJson.isMember("created_at"))
     {
-        if(!validJsonOfField(48, "created_at", pJson["created_at"], err, false))
+        if(!validJsonOfField(40, "created_at", pJson["created_at"], err, false))
             return false;
     }
 
     if(pJson.isMember("created_by_user_id"))
     {
-        if(!validJsonOfField(49, "created_by_user_id", pJson["created_by_user_id"], err, false))
+        if(!validJsonOfField(41, "created_by_user_id", pJson["created_by_user_id"], err, false))
             return false;
     }
 
     if(pJson.isMember("last_modified_at"))
     {
-        if(!validJsonOfField(50, "last_modified_at", pJson["last_modified_at"], err, false))
+        if(!validJsonOfField(42, "last_modified_at", pJson["last_modified_at"], err, false))
             return false;
     }
 
     if(pJson.isMember("last_modified_by_user_id"))
     {
-        if(!validJsonOfField(51, "last_modified_by_user_id", pJson["last_modified_by_user_id"], err, false))
+        if(!validJsonOfField(43, "last_modified_by_user_id", pJson["last_modified_by_user_id"], err, false))
             return false;
     }
 
     if(pJson.isMember("is_deleted"))
     {
-        if(!validJsonOfField(52, "is_deleted", pJson["is_deleted"], err, false))
+        if(!validJsonOfField(44, "is_deleted", pJson["is_deleted"], err, false))
             return false;
     }
 
     if(pJson.isMember("deleted_at"))
     {
-        if(!validJsonOfField(53, "deleted_at", pJson["deleted_at"], err, false))
+        if(!validJsonOfField(45, "deleted_at", pJson["deleted_at"], err, false))
             return false;
     }
 
     if(pJson.isMember("deleted_by_user_id"))
     {
-        if(!validJsonOfField(54, "deleted_by_user_id", pJson["deleted_by_user_id"], err, false))
+        if(!validJsonOfField(46, "deleted_by_user_id", pJson["deleted_by_user_id"], err, false))
             return false;
     }
 
     if(pJson.isMember("version"))
     {
-        if(!validJsonOfField(55, "version", pJson["version"], err, false))
+        if(!validJsonOfField(47, "version", pJson["version"], err, false))
             return false;
     }
 
     if(pJson.isMember("accounting_unit_id"))
     {
-        if(!validJsonOfField(56, "accounting_unit_id", pJson["accounting_unit_id"], err, false))
+        if(!validJsonOfField(48, "accounting_unit_id", pJson["accounting_unit_id"], err, false))
             return false;
     }
 
@@ -10087,7 +8715,7 @@ bool HrEmployeeBiodata::validateMasqueradedJsonForUpdate(const Json::Value &pJso
                                                          const std::vector<std::string> &pMasqueradingVector,
                                                          std::string &err)
 {
-    if(pMasqueradingVector.size() != 57)
+    if(pMasqueradingVector.size() != 49)
     {
         err = "Bad masquerading vector";
         return false;
@@ -10394,54 +9022,6 @@ bool HrEmployeeBiodata::validateMasqueradedJsonForUpdate(const Json::Value &pJso
               return false;
       }
 
-      if(!pMasqueradingVector[49].empty() && pJson.isMember(pMasqueradingVector[49]))
-      {
-          if(!validJsonOfField(49, pMasqueradingVector[49], pJson[pMasqueradingVector[49]], err, false))
-              return false;
-      }
-
-      if(!pMasqueradingVector[50].empty() && pJson.isMember(pMasqueradingVector[50]))
-      {
-          if(!validJsonOfField(50, pMasqueradingVector[50], pJson[pMasqueradingVector[50]], err, false))
-              return false;
-      }
-
-      if(!pMasqueradingVector[51].empty() && pJson.isMember(pMasqueradingVector[51]))
-      {
-          if(!validJsonOfField(51, pMasqueradingVector[51], pJson[pMasqueradingVector[51]], err, false))
-              return false;
-      }
-
-      if(!pMasqueradingVector[52].empty() && pJson.isMember(pMasqueradingVector[52]))
-      {
-          if(!validJsonOfField(52, pMasqueradingVector[52], pJson[pMasqueradingVector[52]], err, false))
-              return false;
-      }
-
-      if(!pMasqueradingVector[53].empty() && pJson.isMember(pMasqueradingVector[53]))
-      {
-          if(!validJsonOfField(53, pMasqueradingVector[53], pJson[pMasqueradingVector[53]], err, false))
-              return false;
-      }
-
-      if(!pMasqueradingVector[54].empty() && pJson.isMember(pMasqueradingVector[54]))
-      {
-          if(!validJsonOfField(54, pMasqueradingVector[54], pJson[pMasqueradingVector[54]], err, false))
-              return false;
-      }
-
-      if(!pMasqueradingVector[55].empty() && pJson.isMember(pMasqueradingVector[55]))
-      {
-          if(!validJsonOfField(55, pMasqueradingVector[55], pJson[pMasqueradingVector[55]], err, false))
-              return false;
-      }
-
-      if(!pMasqueradingVector[56].empty() && pJson.isMember(pMasqueradingVector[56]))
-      {
-          if(!validJsonOfField(56, pMasqueradingVector[56], pJson[pMasqueradingVector[56]], err, false))
-              return false;
-      }
-
     }
     catch(const Json::LogicError &e)
     {
@@ -10663,11 +9243,10 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
-                err="The " + fieldName + " column cannot be null";
-                return false;
+                return true;
             }
 
-            if(!pJson.isInt())
+            if(!pJson.isString())
             {
                 err="Type error in the "+fieldName+" field";
                 return false;
@@ -10948,33 +9527,9 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
                 return false;
             }
 
-            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 20)
-            {
-                err="String length exceeds limit for the " +
-                    fieldName +
-                    " field (the maximum value is 20)";
-                return false;
-            }
-
             break;
 
         case 24:
-
-            if(pJson.isNull())
-            {
-                err="The " + fieldName + " column cannot be null";
-                return false;
-            }
-
-            if(!pJson.isString())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
-        case 25:
 
             if(pJson.isNull())
             {
@@ -10998,7 +9553,7 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
 
             break;
 
-        case 26:
+        case 25:
 
             if(pJson.isNull())
             {
@@ -11017,6 +9572,30 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
                 err="String length exceeds limit for the " +
                     fieldName +
                     " field (the maximum value is 20)";
+                return false;
+            }
+
+            break;
+
+        case 26:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 100)
+            {
+                err="String length exceeds limit for the " +
+                    fieldName +
+                    " field (the maximum value is 100)";
                 return false;
             }
 
@@ -11084,11 +9663,11 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
                 return false;
             }
 
-            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 100)
+            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 20)
             {
                 err="String length exceeds limit for the " +
                     fieldName +
-                    " field (the maximum value is 100)";
+                    " field (the maximum value is 20)";
                 return false;
             }
 
@@ -11132,11 +9711,11 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
                 return false;
             }
 
-            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 20)
+            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 100)
             {
                 err="String length exceeds limit for the " +
                     fieldName +
-                    " field (the maximum value is 20)";
+                    " field (the maximum value is 100)";
                 return false;
             }
 
@@ -11156,14 +9735,6 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
                 return false;
             }
 
-            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 100)
-            {
-                err="String length exceeds limit for the " +
-                    fieldName +
-                    " field (the maximum value is 100)";
-                return false;
-            }
-
             break;
 
         case 33:
@@ -11177,14 +9748,6 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
             if(!pJson.isString())
             {
                 err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 20)
-            {
-                err="String length exceeds limit for the " +
-                    fieldName +
-                    " field (the maximum value is 20)";
                 return false;
             }
 
@@ -11204,14 +9767,6 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
                 return false;
             }
 
-            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 20)
-            {
-                err="String length exceeds limit for the " +
-                    fieldName +
-                    " field (the maximum value is 20)";
-                return false;
-            }
-
             break;
 
         case 35:
@@ -11228,21 +9783,14 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
                 return false;
             }
 
-            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 20)
-            {
-                err="String length exceeds limit for the " +
-                    fieldName +
-                    " field (the maximum value is 20)";
-                return false;
-            }
-
             break;
 
         case 36:
 
             if(pJson.isNull())
             {
-                return true;
+                err="The " + fieldName + " column cannot be null";
+                return false;
             }
 
             if(!pJson.isString())
@@ -11257,10 +9805,11 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
-                return true;
+                err="The " + fieldName + " column cannot be null";
+                return false;
             }
 
-            if(!pJson.isString())
+            if(!pJson.isInt())
             {
                 err="Type error in the "+fieldName+" field";
                 return false;
@@ -11282,35 +9831,18 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
                 return false;
             }
 
-            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 50)
-            {
-                err="String length exceeds limit for the " +
-                    fieldName +
-                    " field (the maximum value is 50)";
-                return false;
-            }
-
             break;
 
         case 39:
 
             if(pJson.isNull())
             {
-                err="The " + fieldName + " column cannot be null";
-                return false;
+                return true;
             }
 
             if(!pJson.isString())
             {
                 err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 20)
-            {
-                err="String length exceeds limit for the " +
-                    fieldName +
-                    " field (the maximum value is 20)";
                 return false;
             }
 
@@ -11336,8 +9868,7 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
-                err="The " + fieldName + " column cannot be null";
-                return false;
+                return true;
             }
 
             if(!pJson.isString())
@@ -11352,8 +9883,7 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
-                err="The " + fieldName + " column cannot be null";
-                return false;
+                return true;
             }
 
             if(!pJson.isString())
@@ -11368,8 +9898,7 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
-                err="The " + fieldName + " column cannot be null";
-                return false;
+                return true;
             }
 
             if(!pJson.isString())
@@ -11388,7 +9917,7 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
                 return false;
             }
 
-            if(!pJson.isString())
+            if(!pJson.isBool())
             {
                 err="Type error in the "+fieldName+" field";
                 return false;
@@ -11400,11 +9929,10 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
-                err="The " + fieldName + " column cannot be null";
-                return false;
+                return true;
             }
 
-            if(!pJson.isInt())
+            if(!pJson.isString())
             {
                 err="Type error in the "+fieldName+" field";
                 return false;
@@ -11416,8 +9944,7 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
-                err="The " + fieldName + " column cannot be null";
-                return false;
+                return true;
             }
 
             if(!pJson.isString())
@@ -11432,128 +9959,6 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
-                return true;
-            }
-
-            if(!pJson.isString())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
-        case 48:
-
-            if(pJson.isNull())
-            {
-                err="The " + fieldName + " column cannot be null";
-                return false;
-            }
-
-            if(!pJson.isString())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
-        case 49:
-
-            if(pJson.isNull())
-            {
-                return true;
-            }
-
-            if(!pJson.isString())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
-        case 50:
-
-            if(pJson.isNull())
-            {
-                return true;
-            }
-
-            if(!pJson.isString())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
-        case 51:
-
-            if(pJson.isNull())
-            {
-                return true;
-            }
-
-            if(!pJson.isString())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
-        case 52:
-
-            if(pJson.isNull())
-            {
-                err="The " + fieldName + " column cannot be null";
-                return false;
-            }
-
-            if(!pJson.isBool())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
-        case 53:
-
-            if(pJson.isNull())
-            {
-                return true;
-            }
-
-            if(!pJson.isString())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
-        case 54:
-
-            if(pJson.isNull())
-            {
-                return true;
-            }
-
-            if(!pJson.isString())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
-        case 55:
-
-            if(pJson.isNull())
-            {
                 err="The " + fieldName + " column cannot be null";
                 return false;
             }
@@ -11566,7 +9971,7 @@ bool HrEmployeeBiodata::validJsonOfField(size_t index,
 
             break;
 
-        case 56:
+        case 48:
 
             if(pJson.isNull())
             {

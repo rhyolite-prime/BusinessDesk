@@ -99,6 +99,25 @@ before running `drogon_ctl create model models`; do not manually renumber the
 large generated dirty-flag arrays. The explicit voucher service SQL remains the
 runtime persistence path while regeneration is assessed.
 
+## Employee setup references added by migration 063
+
+Migration `063_employee_biodata_payroll_setup.sql` adds `NOT VALID` composite
+foreign keys from `hr_employee_biodata` to `core_departments`,
+`pay_employee_categories`, `pay_salary_grades`, `pay_salary_notches`,
+`pay_employee_ranks` and `pay_employee_statuses`. Each uses the employee row's
+`(tenant_id, <setup-id>)` pair and the corresponding setup table's
+`(tenant_id, id)` pair. They complement the service's accounting-unit checks;
+they do not backfill or invent mappings for legacy rows.
+
+These new relationships must be reviewed during the next model regeneration.
+Automatic Drogon relationship inference can generate navigation helpers for
+each local FK column, including possible `getTenant` name collisions with the
+existing tenant/user relationships. The checked-in 49-column
+`HrEmployeeBiodata` model is hand-synchronized for the removed identity/licence
+fields and nullable UUID status; do not regenerate it blindly or restore the
+eight removed fields. The public employee service continues to whitelist only
+editable fields and keeps `user_id` internal.
+
 ## Regenerating models safely
 
 ```sh
@@ -139,4 +158,6 @@ that is a separate toolchain mismatch, not this overload problem.
   cross-tenant and soft-deleted rows. The dependencies directory needs `pg`.
   This verifies query execution/binding order, not a full Drogon HTTP runtime.
 
-No application database migration is needed for this C++ repair.
+The voucher/imprest C++ relationship repair itself needs no additional
+migration; the employee schema adaptation is separately covered by migration
+063 and the notes above.
