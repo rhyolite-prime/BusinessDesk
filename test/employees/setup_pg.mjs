@@ -69,6 +69,8 @@ try {
  await db.query(`INSERT INTO hr_employee_biodata(id,tenant_id,accounting_unit_id,employee_identifier,first_name,last_name,status,date_appointed,date_of_birth) VALUES('e0190000-0000-4000-8000-000000000099','${tenant}','${unit}','LEGACY-1','Legacy','Employee',7,'2024-01-01','1990-01-01')`)
  const forward=readFileSync(new URL('../../database/migrations/063_employee_biodata_payroll_setup.sql',import.meta.url),'utf8')
  const backward=readFileSync(new URL('../../database/migrations/063_employee_biodata_payroll_setup.down.sql',import.meta.url),'utf8')
+ const optionalForward=readFileSync(new URL('../../database/migrations/064_employee_biodata_optional_classifications.sql',import.meta.url),'utf8')
+ const optionalBackward=readFileSync(new URL('../../database/migrations/064_employee_biodata_optional_classifications.down.sql',import.meta.url),'utf8')
  const checkCounter=async(systemNumberId,tenantId,unitId,expected)=>assert.equal((await db.query('SELECT last_no FROM core_unit_system_counters WHERE system_number_id=$1 AND tenant_id=$2 AND accounting_unit_id=$3',[systemNumberId,tenantId,unitId])).rows[0].last_no,expected)
  const checkPreservedCounters=async()=>{
   await checkCounter('90000000-0000-4000-8000-000000000001',tenant,unit,41)
@@ -90,12 +92,14 @@ try {
   assert.ok(row.last_modified_at.startsWith('2026-01-02'))
  }
  await db.query(forward)
+ await db.query(optionalForward)
  await checkPreservedCounters()
  assert.equal((await db.query("SELECT prefix FROM core_system_numbers WHERE id='90000000-0000-4000-8000-000000000002'")).rows[0].prefix,'TEN-')
  await checkRevived()
  let row=(await db.query('SELECT status FROM hr_employee_biodata WHERE id=$1',['e0190000-0000-4000-8000-000000000099'])).rows[0]
  assert.equal(row.status,null)
  assert.equal((await db.query('SELECT legacy_status FROM hr_employee_status_archive WHERE employee_id=$1',['e0190000-0000-4000-8000-000000000099'])).rows[0].legacy_status,7)
+ await db.query(optionalBackward)
  await db.query(backward)
  await checkPreservedCounters()
  assert.equal((await db.query("SELECT count(*)::int n FROM core_system_numbers WHERE id IN ('90000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000002')")).rows[0].n,2)
@@ -103,6 +107,7 @@ try {
  row=(await db.query('SELECT status FROM hr_employee_biodata WHERE id=$1',['e0190000-0000-4000-8000-000000000099'])).rows[0]
  assert.equal(row.status,7)
  await db.query(forward)
+ await db.query(optionalForward)
  await checkPreservedCounters()
  await checkRevived()
  assert.equal((await db.query('SELECT legacy_status FROM hr_employee_status_archive WHERE employee_id=$1',['e0190000-0000-4000-8000-000000000099'])).rows[0].legacy_status,7)
@@ -118,5 +123,5 @@ try {
  await db.query('ROLLBACK')
  await db.query('UPDATE users SET is_active=true WHERE tenant_id=$1',[tenant])
  assert.equal((await db.query('SELECT count(*)::int n FROM hr_employee_biodata')).rows[0].n,5)
- console.log('Migration 063 up/down/up, legacy status archive, seed guards, and idempotent five-record seed passed')
+ console.log('Migrations 063/064 up/down/up, legacy status archive, seed guards, and idempotent five-record seed passed')
 }finally{await db.end()}
