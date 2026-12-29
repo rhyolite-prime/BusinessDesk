@@ -13,6 +13,7 @@
 #include <regex>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 namespace business_desk::domain_services {
@@ -747,9 +748,103 @@ drogon::Task<Result> execOn(Db db, const std::string &sql,
     co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
                                        p[6], p[7], p[8], p[9], p[10], p[11],
                                        p[12], p[13]);
-  co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
-                                     p[6], p[7], p[8], p[9], p[10], p[11], p[12],
-                                     p[13], p[14]);
+  if (p.size() == 15)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14]);
+  if (p.size() == 16)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15]);
+  if (p.size() == 17)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16]);
+  if (p.size() == 18)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17]);
+  if (p.size() == 19)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18]);
+  if (p.size() == 20)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19]);
+  if (p.size() == 21)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20]);
+  if (p.size() == 22)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21]);
+  if (p.size() == 23)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21], p[22]);
+  if (p.size() == 24)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21], p[22], p[23]);
+  if (p.size() == 25)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21], p[22], p[23],
+                                       p[24]);
+  if (p.size() == 26)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21], p[22], p[23],
+                                       p[24], p[25]);
+  if (p.size() == 27)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21], p[22], p[23],
+                                       p[24], p[25], p[26]);
+  if (p.size() == 28)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21], p[22], p[23],
+                                       p[24], p[25], p[26], p[27]);
+  if (p.size() == 29)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21], p[22], p[23],
+                                       p[24], p[25], p[26], p[27], p[28]);
+  if (p.size() == 30)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21], p[22], p[23],
+                                       p[24], p[25], p[26], p[27], p[28], p[29]);
+  if (p.size() == 31)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21], p[22], p[23],
+                                       p[24], p[25], p[26], p[27], p[28], p[29],
+                                       p[30]);
+  if (p.size() == 32)
+    co_return co_await db->execSqlCoro(sql, p[0], p[1], p[2], p[3], p[4], p[5],
+                                       p[6], p[7], p[8], p[9], p[10], p[11],
+                                       p[12], p[13], p[14], p[15], p[16], p[17],
+                                       p[18], p[19], p[20], p[21], p[22], p[23],
+                                       p[24], p[25], p[26], p[27], p[28], p[29],
+                                       p[30], p[31]);
+  throw std::runtime_error("Too many SQL parameters in payroll query.");
 }
 
 // Plain overloads, not templates: the callers below then see concrete Result
