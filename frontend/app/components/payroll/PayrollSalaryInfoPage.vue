@@ -3,9 +3,9 @@ import { Pencil, Trash2 } from '@lucide/vue'
 
 // Employee Salary Info: lists every employee whose salary details have been
 // created, with create/edit in a modal. The employee is chosen with the
-// searchable picker used across the ledger forms (kind="employees"); on the
-// create form it only offers employees who have no salary-info record yet,
-// since the API keeps one live record per employee.
+// searchable picker used across the ledger forms (kind="employees"), fed
+// from the employee biodata records. The API keeps one live record per
+// employee, so saving a duplicate is rejected with a clear message here.
 
 type Row = Record<string, any>
 
@@ -79,15 +79,12 @@ const formError = ref('')
 const deleteTarget = ref<Row | null>(null)
 const deleteError = ref('')
 
-// Searchable-picker options: every employee when editing (the record's own
-// employee must stay selectable), otherwise only employees who do not yet
-// have salary info.
-const employeePickerOptions = computed(() => {
-  const taken = new Set(rows.value.map((r) => String(r.employeeId)))
-  return employees.value
-    .filter((e) => editing.value || !taken.has(e.id))
-    .map((e) => ({ id: e.id, label: e.label, type: 'Employees' }))
-})
+// Searchable-picker options: every record from the employee biodata list
+// for this business.
+const employeePickerOptions = computed(() =>
+  employees.value.map((e) => ({ id: e.id, label: e.label, type: 'Employees' })),
+)
+const employeesError = ref('')
 
 const visibleRows = computed(() => {
   const term = search.value.trim().toLowerCase()
@@ -103,10 +100,11 @@ async function loadEmployees(unit: string) {
   const all: Array<{ id: string; label: string }> = []
   let page = 1
   // The employee options endpoint allows read access without biodata write
-  // rights, which is exactly what this picker needs.
+  // rights, which is exactly what this picker needs. Its page size is
+  // capped at 100 server-side, so page through in batches of 100.
   for (;;) {
     const data = (await request('/api/shared/employees/options', {
-      query: { pageNo: page, pageSize: 200, query: '', accountingUnitId: unit },
+      query: { pageNo: page, pageSize: 100, query: '', accountingUnitId: unit },
     })) as { data?: Row[]; totalCount?: number }
     const batch = data?.data || []
     for (const row of batch)
@@ -236,6 +234,14 @@ async function save() {
     formError.value = 'Select an employee.'
     return
   }
+  if (
+    !editing.value &&
+    rows.value.some((r) => String(r.employeeId) === String(form.employeeId))
+  ) {
+    formError.value =
+      'This employee already has salary info. Edit the existing record from the list instead.'
+    return
+  }
   if (!Number(form.monthlySalary)) {
     formError.value = 'Monthly salary is required.'
     return
@@ -323,12 +329,18 @@ async function remove() {
 }
 
 async function loadOptions(unit: string) {
+  employeesError.value = ''
   try {
     const [emps] = await Promise.all([loadEmployees(unit), loadCatalogues(unit)])
     if (unit !== businessId.value) return
     employees.value = emps
   } catch (e) {
-    if (unit === businessId.value) error.value = message(e)
+    // Surfaced in the modal too: the page banner alone is cleared by the
+    // records load, which previously hid an empty employee dropdown.
+    if (unit === businessId.value) {
+      error.value = message(e)
+      employeesError.value = message(e)
+    }
   }
 }
 
@@ -490,7 +502,7 @@ onMounted(async () => {
           label="Employee"
           required
           class="sm:col-span-2"
-          :hint="editing ? undefined : 'Employees who already have salary info are not listed.'"
+          :hint="employeesError || employees.length ? undefined : 'No employees found in employee biodata for this business.'"
         >
           <AccountControlPicker
             kind="employees"
@@ -499,6 +511,9 @@ onMounted(async () => {
             :disabled="Boolean(editing)"
             @update:model-value="form.employeeId = $event"
           />
+          <p v-if="employeesError" role="alert" class="mt-1 text-xs text-rose-600">
+            Employees could not be loaded: {{ employeesError }}
+          </p>
         </FormField>
         <FormField label="Salary type" required>
           <SelectInput
