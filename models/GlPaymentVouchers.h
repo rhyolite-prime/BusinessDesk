@@ -54,6 +54,10 @@ class GlJournalBatches;
 class GlPaymentVouchers;
 
 
+class CoreSuppliers;
+
+class HrEmployeeBiodata;
+
 class GlPaymentVouchers
 {
   public:
@@ -909,6 +913,16 @@ class GlPaymentVouchers
     void getGlPaymentVouchers(const drogon::orm::DbClientPtr &clientPtr,
                               const std::function<void(GlPaymentVouchers)> &rcb,
                               const drogon::orm::ExceptionCallback &ecb) const;
+
+    CoreSuppliers getSupplier(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getSupplier(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(CoreSuppliers)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
+
+    HrEmployeeBiodata getEmployee(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getEmployee(const drogon::orm::DbClientPtr &clientPtr,
+                  const std::function<void(HrEmployeeBiodata)> &rcb,
+                  const drogon::orm::ExceptionCallback &ecb) const;
 
   private:
     friend drogon::orm::Mapper<GlPaymentVouchers>;
