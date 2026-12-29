@@ -2,4 +2,4 @@
 definePageMeta({ layout: 'admin-payroll' })
 useHead({ title: 'Employee Salary Info · Payroll' })
 </script>
-<template><PayrollEmployeeInfoPage variant="salary-info" /></template>
+<template><PayrollSalaryInfoPage /></template>
