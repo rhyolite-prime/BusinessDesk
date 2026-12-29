@@ -898,10 +898,12 @@ drogon::Task<dto::BaseApiResponse> issueToken(Users user, bool host,
     }
 
 drogon::Task<dto::BaseApiResponse> UserService::verifyTenantSecondFactor(std::string challengeId, std::string code) {
+    const char* stage = "totp_verify";
     try {
         auto verified = co_await TotpService::verify(std::move(challengeId), std::move(code));
         if (verified.userId.empty()) co_return failure(constants::ERR_AUTH_INVALID_CREDENTIALS,
             "Invalid or expired authentication challenge/code. Sign in again if needed.");
+        stage = "user_lookup";
         CoroMapper<Users> users(drogon::app().getDbClient());
         auto user = co_await users.findOne(Criteria(Users::Cols::_id, CompareOperator::EQ, verified.userId) &&
             Criteria(Users::Cols::_tenant_id, CompareOperator::EQ, verified.tenantId) &&
@@ -909,14 +911,28 @@ drogon::Task<dto::BaseApiResponse> UserService::verifyTenantSecondFactor(std::st
             Criteria(Users::Cols::_is_active, CompareOperator::EQ, true) &&
             Criteria(Users::Cols::_is_locked_out, CompareOperator::EQ, false) &&
             Criteria(Users::Cols::_is_host_admin_user, CompareOperator::EQ, false));
+        stage = "tenant_lookup";
         const auto tenant = co_await utils::tenant_auth::findActive(drogon::app().getDbClient(), verified.tenantId);
         if (!tenant) co_return failure(constants::ERR_AUTH_INVALID_CREDENTIALS, "Account is no longer available.");
+        stage = "token_and_permissions";
         auto result = co_await issueToken(user, false, tenant->name, true);
         result.result["requiresTwoFactorAuth"] = true;
         co_return result;
     } catch (const UnexpectedRows &) {
         co_return failure(constants::ERR_AUTH_INVALID_CREDENTIALS, "Account is no longer available.");
-    } catch (const std::exception &) {
+    } catch (const DrogonDbException &e) {
+        // A real database failure (schema mismatch, constraint, connection) must be
+        // logged with its stage so the root cause is diagnosable. The client still
+        // receives a sanitized response; never leak internal SQL details.
+        LOG_ERROR << "Two-factor authentication unavailable: database failure at stage=" << stage
+                  << ": " << e.base().what();
+        co_return failure(constants::ERR_DB_QUERY, "Authentication service unavailable.");
+    } catch (const std::exception &e) {
+        // Surfaces masked failures such as a rotated custom_config.TOTP_KEY, which
+        // makes crypto::open fail GCM authentication for secrets enrolled under the
+        // previous key. Log the actual cause; the client response stays sanitized.
+        LOG_ERROR << "Two-factor authentication unavailable: configuration/processing failure at stage=" << stage
+                  << ": " << e.what();
         co_return failure(constants::ERR_INTERNAL, "Authentication service unavailable.");
     }
 }
