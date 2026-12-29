@@ -4,17 +4,20 @@
 
 Employee biodata uses the shared business and payroll-setup schema. Apply the
 existing migrations through `062_payroll_grade_notch_drop_numerical_order.sql`,
-then apply `063_employee_biodata_payroll_setup.sql`:
+then apply `063_employee_biodata_payroll_setup.sql` and
+`064_employee_biodata_optional_classifications.sql`:
 
 ```sh
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/063_employee_biodata_payroll_setup.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/064_employee_biodata_optional_classifications.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seeds/002_employee_biodata_demo.sql
 ```
 
 These scripts are **not automatically executed against your application
 database**. Migration 019 created the original employee table; migration 063
-adapts it to the shared departments and payroll setup catalogs. The matching
-`063_employee_biodata_payroll_setup.down.sql` reverses that adaptation.
+adapts it to the shared departments and payroll setup catalogs, and migration
+064 makes the classification references optional. The matching down migrations
+reverse those adaptations in reverse order.
 
 The optional seed inserts **five synthetic employees** only for tenant
 `c6988bed-87d6-4058-ab95-5a833c27d513`. That tenant, an active accounting unit,
@@ -54,13 +57,13 @@ one of the removed fields.
 Departments, categories, salary grades, salary notches, ranks and employee
 statuses are now references to the shared setup tables. The selected reference
 must belong to both the authenticated tenant and the selected accounting unit.
-A salary notch must additionally belong to the selected salary grade; the UI
-filters notches by grade and the service enforces the relationship again on
-write. Department/category/grade/notch/rank are required for new and changed
-records. Existing legacy rows can remain readable with unmapped references;
-the new required/reference constraints are `NOT VALID` so migration does not
-invent mappings for historical data. Validate those rows separately before
-tightening the constraints.
+A salary notch must additionally belong to the selected salary grade when a
+notch is selected; the UI filters notches by grade and the service enforces the
+relationship again on write. Department/category/grade/notch/rank are optional
+for new and changed records and can be left unassigned. Migration 064 removes
+the required-classification checks. Existing legacy rows can remain readable
+with unmapped references; the reference foreign keys remain `NOT VALID` so
+migration does not invent mappings for historical data.
 
 `status` is now a **nullable payroll-setup UUID**, not an integer enum. Legacy
 integer values are copied to `hr_employee_status_archive` before the column is

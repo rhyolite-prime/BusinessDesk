@@ -557,6 +557,32 @@ int main() {
                 nextPreview.result["employeeIdentifier"],
         "failed creation rolls back its allocated Employee ID");
 
+  auto optional = b;
+  optional["employeeIdentifier"] = "OPTIONAL-CLASSIFICATIONS";
+  optional["firstName"] = "Optional";
+  for (const auto *key :
+       {"departmentId", "categoryId", "salaryGradeId", "salaryNotchId",
+        "rankId"})
+    optional[key] = Json::nullValue;
+  auto optionalCreated = call("create", "", optional);
+  check(optionalCreated.success &&
+            optionalCreated.result["departmentId"].isNull() &&
+            optionalCreated.result["categoryId"].isNull() &&
+            optionalCreated.result["salaryGradeId"].isNull() &&
+            optionalCreated.result["salaryNotchId"].isNull() &&
+            optionalCreated.result["rankId"].isNull() &&
+            optionalCreated.result["departmentName"] == "" &&
+            optionalCreated.result["categoryName"] == "" &&
+            optionalCreated.result["salaryGradeName"] == "" &&
+            optionalCreated.result["salaryNotchName"] == "" &&
+            optionalCreated.result["rankName"] == "",
+        "classification references are optional and round-trip as NULL");
+  Json::Value optionalDelete;
+  optionalDelete["version"] = optionalCreated.result["version"];
+  check(call("delete", optionalCreated.result["id"].asString(), optionalDelete)
+            .success,
+        "employee with unassigned classifications can be deleted");
+
   sql("UPDATE users SET is_deleted=true WHERE id=$1", {actor});
   check(call("list").error["code"] == "forbidden",
         "deleted actor cannot access employee records");

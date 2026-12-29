@@ -225,8 +225,8 @@ drogon::Task<std::string> referenceName(DbClientPtr db, const std::string &table
   co_return rows[0][label].as<std::string>();
 }
 
-// Validate all references before allocating an Employee ID. The derived names
-// are written to the existing compatibility columns; clients never submit them.
+// Validate supplied references before allocating an Employee ID. The derived
+// names are written to the existing compatibility columns; clients never submit them.
 drogon::Task<std::string> resolveReferences(DbClientPtr db, Json::Value &b,
                                             const utils::AuditIdentity &who,
                                             const std::string &unit) {
@@ -242,7 +242,17 @@ drogon::Task<std::string> resolveReferences(DbClientPtr db, Json::Value &b,
       {"salaryGradeId", "pay_salary_grades", "salaryGradeName", "salary grade"},
       {"rankId", "pay_employee_ranks", "rankName", "rank"},
   };
+  const auto unassigned = [](const Json::Value &value) {
+    return value.isNull() ||
+           (value.isString() && trim(value.asString()).empty());
+  };
   for (const auto &reference : references) {
+    if (unassigned(b[reference.key])) {
+      // The compatibility name columns are non-nullable; an unassigned
+      // reference therefore has an empty derived name and a NULL UUID.
+      b[reference.nameKey] = "";
+      continue;
+    }
     const auto name = co_await referenceName(
         db, reference.table, who.tenantId, unit, b[reference.key].asString());
     if (name.empty())
@@ -251,13 +261,19 @@ drogon::Task<std::string> resolveReferences(DbClientPtr db, Json::Value &b,
              " in the selected business.";
     b[reference.nameKey] = name;
   }
-  const auto notch = co_await referenceName(
-      db, "pay_salary_notches", who.tenantId, unit,
-      b["salaryNotchId"].asString(), b["salaryGradeId"].asString());
-  if (notch.empty())
-    co_return "salaryNotchId: select a notch belonging to the selected salary grade "
-              "in the selected business.";
-  b["salaryNotchName"] = notch;
+  if (unassigned(b["salaryNotchId"])) {
+    b["salaryNotchName"] = "";
+  } else {
+    if (unassigned(b["salaryGradeId"]))
+      co_return "salaryNotchId: select a salary grade before choosing a notch.";
+    const auto notch = co_await referenceName(
+        db, "pay_salary_notches", who.tenantId, unit,
+        b["salaryNotchId"].asString(), b["salaryGradeId"].asString());
+    if (notch.empty())
+      co_return "salaryNotchId: select a notch belonging to the selected salary grade "
+                "in the selected business.";
+    b["salaryNotchName"] = notch;
+  }
 
   if (b["status"].isNull() || b["status"].asString().empty()) {
     b["statusName"] = "";
