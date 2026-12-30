@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check, Pencil, Trash2, X } from '@lucide/vue'
 
-// Merged Employee Loans + Employee Loan Approvals screen.
+// Employee Loans screen (the former separate approvals page is merged in).
 //
 // The legacy app had two separate pages over the same record: a loan form
 // (create/edit the loan terms) and an approvals queue (checkbox-select
