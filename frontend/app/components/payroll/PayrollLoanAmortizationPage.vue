@@ -231,7 +231,7 @@ onMounted(async () => {
         </div>
         <p v-if="!loading && !loans.length" class="mt-2 text-xs text-ink-faint">
           No approved loans with an outstanding balance. Approve a loan under
-          Employee Loan Approvals first.
+          Employee Loans first.
         </p>
       </FormField>
 

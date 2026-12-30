@@ -1028,8 +1028,8 @@ onMounted(async () => {
           />
         </FormField>
         <p v-if="isLoans && !editing" class="text-xs text-ink-faint sm:col-span-2">
-          New loans are saved as <span class="font-semibold text-ink">Pending</span> and move to
-          Employee Loan Approvals for a decision.
+          New loans are saved as <span class="font-semibold text-ink">Pending</span> and are
+          approved or rejected on the Employee Loans page.
         </p>
         <p v-if="formError" role="alert" class="text-xs text-rose-600 sm:col-span-2">
           {{ formError }}

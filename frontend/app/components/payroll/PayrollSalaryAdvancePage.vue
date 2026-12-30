@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check, Pencil, Trash2, X } from '@lucide/vue'
 
-// Merged Employee Salary Advance + Salary Advance Approvals screen.
+// Employee Salary Advance screen (the former separate approvals page is merged in).
 //
 // The legacy app had two separate pages over the same record: a request form
 // (create/edit an advance) and an approvals queue (checkbox-select pending
@@ -359,25 +359,12 @@ onMounted(async () => {
       <div>
         <p class="text-xs text-ink-faint">Payroll / Employee Records</p>
         <h1 class="mt-2 text-3xl font-semibold text-ink">Employee Salary Advance</h1>
-        <p class="mt-2 text-sm text-ink-faint">
-          Salary advances and their approvals on one screen: a new advance starts
-          as Pending, is approved or rejected here, and is then marked paid.
-        </p>
       </div>
       <BaseButton icon="plus" :disabled="busy || loading" @click="openCreate">
         New salary advance
       </BaseButton>
     </header>
 
-    <p
-      role="status"
-      class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200"
-    >
-      One record, one status: saving the request form creates the advance as
-      <span class="font-semibold">Pending</span>; the approval decision changes its
-      <span class="font-semibold">status</span> to Approved or Rejected, and payment
-      is recorded on the same record. There is no separate approvals form.
-    </p>
     <p
       v-if="notice"
       role="status"
