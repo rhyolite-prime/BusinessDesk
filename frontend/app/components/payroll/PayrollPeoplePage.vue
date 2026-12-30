@@ -667,15 +667,6 @@ onMounted(async () => {
       </div>
       <div class="flex flex-wrap gap-2">
         <BaseButton
-          v-if="config.initialize"
-          variant="secondary"
-          icon="arrow-path"
-          :disabled="busy || loading || !month || !year || !optionsLoaded"
-          @click="initializeMonth"
-        >
-          Initialize {{ month ? monthName(month) : 'month' }}
-        </BaseButton>
-        <BaseButton
           v-if="config.mode !== 'approvals' && !(config.initialize && !config.fields.some((f) => f.key === 'employeeId'))"
           icon="plus"
           :disabled="busy || loading || (config.mode === 'employee-grid' && !employeeId)"
@@ -820,6 +811,15 @@ onMounted(async () => {
               />
             </div>
           </FormField>
+          <BaseButton
+            v-if="config.initialize"
+            variant="secondary"
+            icon="arrow-path"
+            :disabled="busy || loading || !month || !year || !optionsLoaded"
+            @click="initializeMonth"
+          >
+            Initialize {{ month ? monthName(month) : 'month' }}
+          </BaseButton>
         </template>
         <FormField label="Search records">
           <div class="w-64 max-w-full">
