@@ -473,10 +473,10 @@ onMounted(async () => {
           </div>
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
             <FormField label="Employer contribution (%)">
-              <TextInput v-model="form.socialSecurityFundEmployerContribution" type="number" min="0" step="0.01" placeholder="0.00" />
+              <TextInput v-model="form.socialSecurityFundEmployerContribution" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!form.paySocialSecurityFund" />
             </FormField>
             <FormField label="Employee contribution (%)">
-              <TextInput v-model="form.socialSecurityFundEmployeeContribution" type="number" min="0" step="0.01" placeholder="0.00" />
+              <TextInput v-model="form.socialSecurityFundEmployeeContribution" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!form.paySocialSecurityFund" />
             </FormField>
           </div>
         </section>
@@ -491,10 +491,10 @@ onMounted(async () => {
           </div>
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
             <FormField label="Employer contribution (%)">
-              <TextInput v-model="form.providentFundEmployerContribution" type="number" min="0" step="0.01" placeholder="0.00" />
+              <TextInput v-model="form.providentFundEmployerContribution" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!form.payProvidentFund" />
             </FormField>
             <FormField label="Employee contribution (%)">
-              <TextInput v-model="form.providentFundEmployeeContribution" type="number" min="0" step="0.01" placeholder="0.00" />
+              <TextInput v-model="form.providentFundEmployeeContribution" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!form.payProvidentFund" />
             </FormField>
           </div>
         </section>
@@ -509,10 +509,10 @@ onMounted(async () => {
           </div>
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
             <FormField label="Employer contribution (%)">
-              <TextInput v-model="form.secondProvidentFundEmployerContribution" type="number" min="0" step="0.01" placeholder="0.00" />
+              <TextInput v-model="form.secondProvidentFundEmployerContribution" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!form.paySecondProvidentFund" />
             </FormField>
             <FormField label="Employee contribution (%)">
-              <TextInput v-model="form.secondProvidentFundEmployeeContribution" type="number" min="0" step="0.01" placeholder="0.00" />
+              <TextInput v-model="form.secondProvidentFundEmployeeContribution" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!form.paySecondProvidentFund" />
             </FormField>
           </div>
         </section>
@@ -527,10 +527,10 @@ onMounted(async () => {
           </div>
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
             <FormField label="Employer contribution (%)">
-              <TextInput v-model="form.superAnnuationEmployerContribution" type="number" min="0" step="0.01" placeholder="0.00" />
+              <TextInput v-model="form.superAnnuationEmployerContribution" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!form.paySuperAnnuation" />
             </FormField>
             <FormField label="Employee contribution (%)">
-              <TextInput v-model="form.superAnnuationEmployeeContribution" type="number" min="0" step="0.01" placeholder="0.00" />
+              <TextInput v-model="form.superAnnuationEmployeeContribution" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!form.paySuperAnnuation" />
             </FormField>
           </div>
         </section>
