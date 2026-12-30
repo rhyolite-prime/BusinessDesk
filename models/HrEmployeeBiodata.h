@@ -40,21 +40,23 @@ namespace drogon_model
 namespace BusinessDesk
 {
 
-class Tenants;
-
-class Users;
 
 class CoreDepartments;
 
 class PayEmployeeCategories;
 
+class PayEmployeeRanks;
+
+class PayEmployeeStatuses;
+
 class PaySalaryGrades;
 
 class PaySalaryNotches;
 
-class PayEmployeeRanks;
+class Tenants;
 
-class PayEmployeeStatuses;
+class Users;
+
 
 class HrEmployeeBiodata
 {
@@ -121,6 +123,8 @@ class HrEmployeeBiodata
 
     using PrimaryKeyType = std::string;
     const PrimaryKeyType &getPrimaryKey() const;
+
+
 
     /**
      * @brief constructor
@@ -609,6 +613,8 @@ class HrEmployeeBiodata
     void setAccountingUnitId(const std::string &pAccountingUnitId) noexcept;
     void setAccountingUnitId(std::string &&pAccountingUnitId) noexcept;
 
+
+
     static size_t getColumnNumber() noexcept {  return 49;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
@@ -637,35 +643,41 @@ class HrEmployeeBiodata
                           const std::function<void(Users)> &rcb,
                           const drogon::orm::ExceptionCallback &ecb) const;
 
+
     CoreDepartments getDepartment(const drogon::orm::DbClientPtr &clientPtr) const;
     void getDepartment(const drogon::orm::DbClientPtr &clientPtr,
-                  const std::function<void(CoreDepartments)> &rcb,
-                  const drogon::orm::ExceptionCallback &ecb) const;
+                       const std::function<void(CoreDepartments)> &rcb,
+                       const drogon::orm::ExceptionCallback &ecb) const;
+
 
     PayEmployeeCategories getCategory(const drogon::orm::DbClientPtr &clientPtr) const;
     void getCategory(const drogon::orm::DbClientPtr &clientPtr,
-                  const std::function<void(PayEmployeeCategories)> &rcb,
-                  const drogon::orm::ExceptionCallback &ecb) const;
+                     const std::function<void(PayEmployeeCategories)> &rcb,
+                     const drogon::orm::ExceptionCallback &ecb) const;
 
-    PaySalaryGrades getSalaryGrade(const drogon::orm::DbClientPtr &clientPtr) const;
-    void getSalaryGrade(const drogon::orm::DbClientPtr &clientPtr,
-                  const std::function<void(PaySalaryGrades)> &rcb,
-                  const drogon::orm::ExceptionCallback &ecb) const;
-
-    PaySalaryNotches getSalaryNotch(const drogon::orm::DbClientPtr &clientPtr) const;
-    void getSalaryNotch(const drogon::orm::DbClientPtr &clientPtr,
-                  const std::function<void(PaySalaryNotches)> &rcb,
-                  const drogon::orm::ExceptionCallback &ecb) const;
 
     PayEmployeeRanks getRank(const drogon::orm::DbClientPtr &clientPtr) const;
     void getRank(const drogon::orm::DbClientPtr &clientPtr,
-                  const std::function<void(PayEmployeeRanks)> &rcb,
-                  const drogon::orm::ExceptionCallback &ecb) const;
+                 const std::function<void(PayEmployeeRanks)> &rcb,
+                 const drogon::orm::ExceptionCallback &ecb) const;
+
 
     PayEmployeeStatuses getStatus(const drogon::orm::DbClientPtr &clientPtr) const;
     void getStatus(const drogon::orm::DbClientPtr &clientPtr,
-                  const std::function<void(PayEmployeeStatuses)> &rcb,
-                  const drogon::orm::ExceptionCallback &ecb) const;
+                   const std::function<void(PayEmployeeStatuses)> &rcb,
+                   const drogon::orm::ExceptionCallback &ecb) const;
+
+
+    PaySalaryGrades getSalaryGrade(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getSalaryGrade(const drogon::orm::DbClientPtr &clientPtr,
+                        const std::function<void(PaySalaryGrades)> &rcb,
+                        const drogon::orm::ExceptionCallback &ecb) const;
+
+
+    PaySalaryNotches getSalaryNotch(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getSalaryNotch(const drogon::orm::DbClientPtr &clientPtr,
+                        const std::function<void(PaySalaryNotches)> &rcb,
+                        const drogon::orm::ExceptionCallback &ecb) const;
 
   private:
     friend drogon::orm::Mapper<HrEmployeeBiodata>;
@@ -750,6 +762,7 @@ class HrEmployeeBiodata
 
         static const std::string sql="select * from " + tableName + " where id = $1";
 
+
         return sql;
     }
 
@@ -757,6 +770,7 @@ class HrEmployeeBiodata
     {
 
         static const std::string sql="delete from " + tableName + " where id = $1";
+
 
         return sql;
     }
@@ -824,12 +838,11 @@ class HrEmployeeBiodata
         {
             needSelection=true;
         }
-        sql += "status,";
-        ++parametersCount;
 
-        if(!dirtyFlag_[9])
+        if(dirtyFlag_[9])
         {
-            needSelection=true;
+            sql += "status,";
+            ++parametersCount;
         }
         sql += "city_or_location,";
         ++parametersCount;
@@ -978,8 +991,6 @@ class HrEmployeeBiodata
         {
             needSelection=true;
         }
-
-
         sql += "height,";
         ++parametersCount;
 
@@ -1101,6 +1112,7 @@ class HrEmployeeBiodata
         else
             sql += ") values (";
 
+
         int placeholder=1;
         char placeholderStr[64];
         size_t n=0;
@@ -1208,11 +1220,6 @@ class HrEmployeeBiodata
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
             sql.append(placeholderStr, n);
 
-        }
-
-        else
-        {
-            sql +="default,";
         }
 
         if(dirtyFlag_[10])
@@ -1465,20 +1472,6 @@ class HrEmployeeBiodata
         {
             sql +="default,";
         }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         if(dirtyFlag_[32])
         {

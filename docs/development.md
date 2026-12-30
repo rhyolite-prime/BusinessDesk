@@ -42,11 +42,12 @@ retain demo helpers; do not assume this is a global live/demo switch.
    journal organization assignment in migration 014. Budget CRUD requires
    migration 011 after its prerequisites (see [Budgets](budgets.md)). Use rollback
    scripts only against a disposable development database.
-3. Check the configuration selected by `main.cc` before starting the API. The
-   current loader looks for `config.json`, then `../config.json`, then
-   `config.local.json`, then `../config.local.json`. Ensure it selects your local,
-   non-production database; command-line arguments and `BUSINESSDESK_CONFIG`
-   are not currently read. Keep local credentials out of source control and
+3. Check the configuration selected by `main.cc` before starting the API. Pass a
+   path as the first command-line argument or set `BUSINESSDESK_CONFIG` to select
+   it explicitly. Otherwise the loader prefers `config.local.json`, then
+   `../config.local.json`, then `config.json`, then `../config.json`. Ensure it
+   selects your local, non-production database and the same stable TOTP key used
+   for existing enrollments. Keep local credentials out of source control and
    public runtime configuration.
 4. If regenerating models, configure `models/model.json` locally and run
    `drogon_ctl create model models` after applying the schema, then run
