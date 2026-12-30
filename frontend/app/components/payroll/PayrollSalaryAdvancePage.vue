@@ -359,10 +359,6 @@ onMounted(async () => {
       <div>
         <p class="text-xs text-ink-faint">Payroll / Employee Records</p>
         <h1 class="mt-2 text-3xl font-semibold text-ink">Employee Salary Advance</h1>
-        <p class="mt-2 text-sm text-ink-faint">
-          Salary advances and their approvals on one screen: a new advance starts
-          as Pending, is approved or rejected here, and is then marked paid.
-        </p>
       </div>
       <BaseButton icon="plus" :disabled="busy || loading" @click="openCreate">
         New salary advance
