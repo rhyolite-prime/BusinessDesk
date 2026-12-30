@@ -461,32 +461,6 @@ export const payrollPeopleConfigs: Record<string, PeopleConfig> = {
       deleted: 'Employee loan deleted.',
     },
   },
-  'people-employee-loan-approvals': {
-    id: 'people-employee-loan-approvals',
-    title: 'Employee Loan Approvals',
-    description:
-      'Pending staff loans awaiting a decision. Select loans, choose Approve or Reject and submit; approving builds the repayment schedule.',
-    resource: 'employee-loans',
-    mode: 'approvals',
-    fields: [],
-    columns: [
-      { key: 'employeeIdentifier', label: 'Employee ID' },
-      { key: 'employeeName', label: 'Employee name' },
-      { key: 'loanTypeName', label: 'Loan type' },
-      { key: 'loanDate', label: 'Loan date', type: 'date' },
-      { key: 'deductionStarts', label: "Deduction starts", type: 'date' },
-      { key: 'amount', label: 'Amount', align: 'right', type: 'number' },
-      { key: 'annualInterestRate', label: 'Rate (%)', align: 'right', type: 'number' },
-      { key: 'duration', label: 'Duration (months)', align: 'right', type: 'integer' },
-      { key: 'monthlyDeduction', label: 'Monthly deduction', align: 'right', type: 'number' },
-      { key: 'status', label: 'Status', type: 'status' },
-    ],
-    messages: {
-      created: 'Loan status updated.',
-      updated: 'Loan status updated.',
-      deleted: '',
-    },
-  },
 }
 
 export function getPayrollPeopleConfig(pageId: string): PeopleConfig | undefined {
