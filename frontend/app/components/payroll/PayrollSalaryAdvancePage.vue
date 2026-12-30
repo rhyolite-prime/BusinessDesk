@@ -33,8 +33,15 @@ const notice = ref('')
 const search = ref('')
 const tab = ref<StatusTab>('all')
 
-const employees = ref<Array<{ id: string; name: string }>>([])
+const employees = ref<Array<{ id: string; label: string }>>([])
+const employeesError = ref('')
 const loanTypes = ref<Array<{ id: string; name: string }>>([])
+
+// Searchable-picker options: every record from the employee biodata list
+// for this business.
+const employeePickerOptions = computed(() =>
+  employees.value.map((e) => ({ id: e.id, label: e.label, type: 'Employees' })),
+)
 
 const dialog = ref(false)
 const editing = ref<Row | null>(null)
@@ -109,7 +116,7 @@ const tabs = computed(() => [
 ])
 
 async function loadEmployees(unit: string) {
-  const all: Array<{ id: string; name: string }> = []
+  const all: Array<{ id: string; label: string }> = []
   let page = 1
   for (;;) {
     const data = (await request('/api/shared/employees/options', {
@@ -119,7 +126,7 @@ async function loadEmployees(unit: string) {
     for (const row of batch)
       all.push({
         id: String(row.id),
-        name: `${row.name || ''} · ${row.employeeIdentifier || ''}`.trim(),
+        label: `${row.name || ''} · ${row.employeeIdentifier || ''}`.trim(),
       })
     if (!batch.length || all.length >= Number(data?.totalCount || all.length) || page >= 50)
       break
@@ -129,6 +136,7 @@ async function loadEmployees(unit: string) {
 }
 
 async function loadOptions(unit: string) {
+  employeesError.value = ''
   try {
     const [emp, types] = await Promise.all([
       loadEmployees(unit),
@@ -141,7 +149,12 @@ async function loadOptions(unit: string) {
       name: String(r.name || ''),
     }))
   } catch (e) {
-    if (unit === businessId.value) error.value = message(e)
+    // Surfaced in the modal too: the page banner alone is cleared by the
+    // records load, which previously hid an empty employee dropdown.
+    if (unit === businessId.value) {
+      error.value = message(e)
+      employeesError.value = message(e)
+    }
   }
 }
 
@@ -590,12 +603,21 @@ onMounted(async () => {
       @close="dialog = false"
     >
       <form class="grid gap-4 sm:grid-cols-2" @submit.prevent="save">
-        <FormField label="Employee" required :class="editing ? '' : 'sm:col-span-2'">
-          <SelectInput
-            v-model="form.employeeId"
-            :options="employees.map((o) => ({ value: o.id, label: o.name }))"
-            placeholder="Select an employee…"
+        <FormField
+          label="Employee"
+          required
+          class="sm:col-span-2"
+          :hint="employeesError || employees.length ? undefined : 'No employees found in employee biodata for this business.'"
+        >
+          <AccountControlPicker
+            kind="employees"
+            :model-value="form.employeeId"
+            :options="employeePickerOptions"
+            @update:model-value="form.employeeId = $event"
           />
+          <p v-if="employeesError" role="alert" class="mt-1 text-xs text-rose-600">
+            Employees could not be loaded: {{ employeesError }}
+          </p>
         </FormField>
         <FormField label="Loan type" required>
           <SelectInput
