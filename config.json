@@ -332,7 +332,7 @@
             "JwtAudience": "BD720_Users",
             "JwtExpirationTime": 3600
         },
-        "TOTP_KEY": "7a8c39b455baa801cc9e339a2b12c301a6f40eb9e0b0efe0daaa139f15f2c8fc",
+        "TOTP_KEY": "",
         "QuartzSchedulerApi": {
             "BaseUrl": "https://scheduler.richcreationsdevelopment.com",
             "CallBackUrl": "https://erp-api.rhyoliteprime.com/api/v1/run-scheduled-activity"

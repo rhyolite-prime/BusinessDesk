@@ -8,18 +8,25 @@
 2. Generate a **separate** 32-byte encryption key using `openssl rand -hex 32`.
    Configure its 64 hex characters as `custom_config.TOTP_KEY` in the **C++ server's
    loaded Drogon configuration** (a sibling of `JwtBearer` inside `custom_config`).
-   `encryptionKey()` reads `drogon::app().getCustomConfig()["TOTP_KEY"]`; there is no
-   environment-variable fallback. Never commit the key or reuse the JWT signing key. Store
-   it in a secret manager, back it up securely, and use the same key on every
-   backend replica. Missing/incorrect keys fail closed for MFA tenants. Replacing
-   it without re-encrypting credentials makes existing authenticators unusable;
-   automatic key rotation is not implemented. Keep the existing key unchanged if
-   moving it from the previous environment-based setup. Restart the backend after
-   changing configuration. `main.cc` currently prefers `config.json` over
-   `config.local.json`, so update the file actually loaded by the running server;
-   a local file does not override an existing `config.json`. The committed
-   `TOTP_KEY` placeholder stays empty; inject the real key through secure deployment
-   configuration, not frontend/public runtime configuration.
+   `encryptionKey()` reads `drogon::app().getCustomConfig()["TOTP_KEY"]`. Never commit
+   the key or reuse the JWT signing key. Store it in a secret manager, back it up
+   securely, and use the same key on every backend replica. Missing/incorrect keys
+   fail closed for MFA tenants. Replacing it without re-encrypting credentials makes
+   existing authenticators unusable; automatic key rotation is not implemented.
+   Keep the existing key unchanged when moving between environments. Restart the
+   backend after changing configuration.
+
+   The server accepts a configuration path as its first command-line argument or
+   through `BUSINESSDESK_CONFIG`. Without an explicit path it prefers
+   `config.local.json` (then `../config.local.json`) over `config.json` (then
+   `../config.json`). The committed `TOTP_KEY` placeholder is empty; for local
+   development, copy `config.json` to the git-ignored `config.local.json` and put
+   the real key there (or inject it through the selected deployment configuration),
+   not through frontend/public runtime configuration. If verification starts
+   returning 503 after a key change,
+   restore the exact key used for enrollment. Without that old key, existing
+   ciphertext cannot be recovered; use the trusted-operator recovery process to
+   invalidate the old credential and enroll again rather than disabling MFA.
 3. Configure the Nuxt server's `NUXT_AUTH_API_BASE_URL` with the backend **origin**
    (not an `/api` path). `AUTH_API_BASE_URL` is also supported when starting Nuxt
    dev/build. For example, on a developer machine with the backend on port 5004,
@@ -170,6 +177,8 @@ challenge IDs; they remain in HttpOnly cookies, not local/session storage.
 
 ## Verification
 
+- `bash test/auth/run_config.sh`: verifies command-line, environment, local, and
+  committed configuration selection without requiring a database.
 - `test/users/run.sh`: real bcrypt/OpenSSL/JWT with injected HTTP/ORM; includes
   RFC TOTP vectors, GCM tamper/AAD checks, both login branches, enrollment,
   key/database failure, expiry/attempt limits, replay, lockout/password changes,
