@@ -494,26 +494,13 @@ onMounted(async () => {
       <div>
         <p class="text-xs text-ink-faint">Payroll / Employee Records</p>
         <h1 class="mt-2 text-3xl font-semibold text-ink">Employee Loans</h1>
-        <p class="mt-2 text-sm text-ink-faint">
-          Staff loans and their approvals on one screen: a new loan starts
-          as Pending, is approved or rejected here (approving builds its
-          repayment schedule), and then runs to completion.
-        </p>
+        
       </div>
       <BaseButton icon="plus" :disabled="busy || loading" @click="openCreate">
         New loan
       </BaseButton>
     </header>
 
-    <p
-      role="status"
-      class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200"
-    >
-      One record, one status: saving the loan form creates the loan as
-      <span class="font-semibold">Pending</span>; the approval decision changes its
-      <span class="font-semibold">status</span> to Approved or Rejected. There is no
-      separate approvals form.
-    </p>
     <p
       v-if="notice"
       role="status"

@@ -370,15 +370,6 @@ onMounted(async () => {
     </header>
 
     <p
-      role="status"
-      class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200"
-    >
-      One record, one status: saving the request form creates the advance as
-      <span class="font-semibold">Pending</span>; the approval decision changes its
-      <span class="font-semibold">status</span> to Approved or Rejected, and payment
-      is recorded on the same record. There is no separate approvals form.
-    </p>
-    <p
       v-if="notice"
       role="status"
       class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200"
