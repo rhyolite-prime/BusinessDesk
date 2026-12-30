@@ -4,7 +4,6 @@ export type PayrollPageSection =
   | 'people'
   | 'process'
   | 'salary-increase'
-  | 'import'
   | 'reports/monthly'
   | 'reports/historical'
 
@@ -36,18 +35,6 @@ export interface PayrollNavigationGroup {
 }
 
 export const payrollPages: PayrollPageDefinition[] = [
-  {"id": "import-employees", "title": "Employees", "section": "import", "kind": "import", "path": "/payroll/import/employees", "icon": "arrow-path", "description": "Import employees using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/Employees.cshtml"},
-  {"id": "import-employee-categories", "title": "Employee Categories", "section": "import", "kind": "import", "path": "/payroll/import/employee-categories", "icon": "arrow-path", "description": "Import employee categories using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/EmployeeCategories.cshtml"},
-  {"id": "import-salary-info", "title": "Salary Info", "section": "import", "kind": "import", "path": "/payroll/import/salary-info", "icon": "arrow-path", "description": "Import salary info using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/SalaryInfo.cshtml"},
-  {"id": "import-ssnit", "title": "Employee SSNIT", "section": "import", "kind": "import", "path": "/payroll/import/ssnit", "icon": "arrow-path", "description": "Import employee ssnit using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/Ssnit.cshtml"},
-  {"id": "import-allowances-types", "title": "Allowance Types", "section": "import", "kind": "import", "path": "/payroll/import/allowances-types", "icon": "arrow-path", "description": "Import allowances types using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/AllowancesTypes.cshtml"},
-  {"id": "import-benefits-in-kind-types", "title": "Benefits In Kind Types", "section": "import", "kind": "import", "path": "/payroll/import/benefits-in-kind-types", "icon": "arrow-path", "description": "Import benefits in kind types using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/BenefitsInKindTypes.cshtml"},
-  {"id": "import-deduction-types", "title": "Deduction Types", "section": "import", "kind": "import", "path": "/payroll/import/deduction-types", "icon": "arrow-path", "description": "Import deductions types using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/DeductionTypes.cshtml"},
-  {"id": "import-employee-allowances", "title": "Employee Allowances", "section": "import", "kind": "import", "path": "/payroll/import/employee-allowances", "icon": "arrow-path", "description": "Import employee allowances using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/EmployeeAllowances.cshtml"},
-  {"id": "import-employee-deductions", "title": "Employee Deductions", "section": "import", "kind": "import", "path": "/payroll/import/employee-deductions", "icon": "arrow-path", "description": "Import employee deductions using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/EmployeeDeductions.cshtml"},
-  {"id": "import-employee-benefits-in-kind", "title": "Employee Benefits In Kind", "section": "import", "kind": "import", "path": "/payroll/import/employee-benefits-in-kind", "icon": "arrow-path", "description": "Import employee benefits in kind using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/EmployeeBenefitsInKind.cshtml"},
-  {"id": "import-employee-loans", "title": "Employee Loans", "section": "import", "kind": "import", "path": "/payroll/import/employee-loans", "icon": "arrow-path", "description": "Import employee loans using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/EmployeeLoans.cshtml"},
-  {"id": "import-loan-types", "title": "Loan Types", "section": "import", "kind": "import", "path": "/payroll/import/loan-types", "icon": "arrow-path", "description": "Import loan types using a validated file preview before updating demo records.", "source": "cs-template/PayrollImportData/LoanTypes.cshtml"},
   {"id": "people-employee-bio-data", "title": "Employee Bio Data", "section": "people", "kind": "entry", "path": "/payroll/people/employee-bio-data", "icon": "identification", "description": "Create, update and review employee bio data records for the selected payroll period.", "source": "cs-template/PayrollDataEntry/EmployeeBioData.cshtml"},
   {"id": "people-employee-salary-info", "title": "Employee Salary Info", "section": "people", "kind": "entry", "path": "/payroll/people/employee-salary-info", "icon": "identification", "description": "Create, update and review employee salary info records for the selected payroll period.", "source": "cs-template/PayrollDataEntry/EmployeeSalaryInfo.cshtml"},
   {"id": "people-employee-days-worked", "title": "Employee Days Worked", "section": "people", "kind": "entry", "path": "/payroll/people/employee-days-worked", "icon": "identification", "description": "Create, update and review employee days worked records for the selected payroll period.", "source": "cs-template/PayrollDataEntry/EmployeeDaysWorked.cshtml"},
@@ -162,7 +149,6 @@ export const payrollNavigationGroups: PayrollNavigationGroup[] = [
     icon: 'users',
     links: [
       menuGroup('Employee Records', 'identification', 'people'),
-      menuGroup('Import data', 'arrow-path', 'import'),
     ],
   },
   {
@@ -199,7 +185,6 @@ export function sectionLabel(section: PayrollPageSection) {
     people: 'Employee Records & Payroll Adjustments',
     process: 'Payroll operations',
     'salary-increase': 'Salary changes',
-    import: 'Import data',
     'reports/monthly': 'Monthly reports',
     'reports/historical': 'Historical reports',
   }
