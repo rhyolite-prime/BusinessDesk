@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check, Pencil, Trash2, X } from '@lucide/vue'
 
-// Merged Employee Salary Advance + Salary Advance Approvals screen.
+// Employee Salary Advance screen (the former separate approvals page is merged in).
 //
 // The legacy app had two separate pages over the same record: a request form
 // (create/edit an advance) and an approvals queue (checkbox-select pending
