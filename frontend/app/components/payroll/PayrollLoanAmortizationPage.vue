@@ -39,6 +39,11 @@ const glAccounts = ref<Array<{ id: string; label: string }>>([])
 const form = reactive<Row>({ amountPaid: null, bankGlAccountId: '' })
 const formError = ref('')
 
+// Searchable-picker options for the Bank GL account field.
+const glAccountPickerOptions = computed(() =>
+  glAccounts.value.map((a) => ({ id: a.id, label: a.label, type: 'Accounts' })),
+)
+
 const selectedLoan = computed(
   () => loans.value.find((l) => l.id === selectedLoanId.value) || null,
 )
@@ -283,10 +288,12 @@ onMounted(async () => {
               <TextInput v-model="form.amountPaid" type="number" min="0" step="0.01" placeholder="0.00" />
             </FormField>
             <FormField label="Bank GL account" hint="Account the payment is received into.">
-              <SelectInput
-                v-model="form.bankGlAccountId"
-                :options="glAccounts.map((a) => ({ value: a.id, label: a.label }))"
-                placeholder="Select GL account…"
+              <AccountControlPicker
+                kind="accounts"
+                :model-value="form.bankGlAccountId"
+                :options="glAccountPickerOptions"
+                empty-label="No GL account"
+                @update:model-value="form.bankGlAccountId = $event"
               />
             </FormField>
           </div>
