@@ -153,7 +153,7 @@ class CompositeRelationshipTests(unittest.TestCase):
             folder = Path(tmp)
             fixture(folder)
             repair.repair(folder)
-            for model in ('PayMonthlyResults', 'PayFloatTransactions', 'PayProcessRuns'):
+            for model in ('PaySalaryIncrementHistory', 'PayMonthlyResults', 'PayFloatTransactions', 'PayProcessRuns'):
                 header = (folder / f'{model}.h').read_text()
                 source = (folder / f'{model}.cc').read_text()
                 # Only the genuine tenant relationship survives; the parent
@@ -240,6 +240,17 @@ class CompositeRelationshipTests(unittest.TestCase):
                 setup,
                 rf'FOREIGN KEY \(tenant_id, {column}\)\s+'
                 rf'REFERENCES {table} \(tenant_id, id\)',
+            )
+        increments = (ROOT / 'database/migrations/066_payroll_salary_increments.sql').read_text()
+        for column, target in (
+            ('batch_id', 'pay_salary_increment_batches'),
+            ('employee_id', 'hr_employee_biodata'),
+            ('salary_info_id', 'pay_employee_salary_info'),
+        ):
+            self.assertRegex(
+                increments,
+                rf'FOREIGN KEY \(tenant_id, {column}\)\s+'
+                rf'REFERENCES {target} \(tenant_id, id\)',
             )
         run_time = (ROOT / 'database/migrations/067_payroll_processing_float_scheduling.sql').read_text()
         for source_table, column, target in (

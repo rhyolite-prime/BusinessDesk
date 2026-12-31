@@ -25,6 +25,10 @@ RELATIONS = (
     ('HrEmployeeBiodata', 'getSalaryNotch', 'PaySalaryNotches', 'pay_salary_notches', 'salaryNotchId_'),
     ('HrEmployeeBiodata', 'getRank', 'PayEmployeeRanks', 'pay_employee_ranks', 'rankId_'),
     ('HrEmployeeBiodata', 'getStatus', 'PayEmployeeStatuses', 'pay_employee_statuses', 'status_'),
+    # Salary increment history (migration 066).
+    ('PaySalaryIncrementHistory', 'getEmployee', 'HrEmployeeBiodata', 'hr_employee_biodata', 'employeeId_'),
+    ('PaySalaryIncrementHistory', 'getSalaryInfo', 'PayEmployeeSalaryInfo', 'pay_employee_salary_info', 'salaryInfoId_'),
+    ('PaySalaryIncrementHistory', 'getBatch', 'PaySalaryIncrementBatches', 'pay_salary_increment_batches', 'batchId_'),
     # Payroll run-time tables (migration 067).  pay_process_runs references
     # itself through previous_run_id, so its own type is also a composite parent.
     ('PayProcessRuns', 'getSchedule', 'PayProcessSchedules', 'pay_process_schedules', 'scheduleId_'),
