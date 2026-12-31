@@ -86,12 +86,6 @@ std::string money(double value) {
 
 Json::Value moneyValue(double value) { return Json::Value(round2(value)); }
 
-std::string jsonText(const Json::Value &value) {
-  Json::StreamWriterBuilder builder;
-  builder["indentation"] = "";
-  return Json::writeString(builder, value);
-}
-
 std::string bodyText(const Json::Value &b, const char *key) {
   if (!b.isMember(key))
     return std::string();

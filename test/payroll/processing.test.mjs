@@ -434,7 +434,11 @@ test('a blocking checklist refuses interactive runs but not opted-out schedules'
   // No pay-calendar days is never bypassable: the maths would divide by zero.
   assert.match(service, /checklist\.daysInPeriod <= 0/)
   const schedules = read('domain_services/payroll/PayrollSchedules.cc')
-  assert.match(schedules, /row\["require_checklist"\]\.asBool\(\)\)/)
+  // drogon::orm::Field has no asBool(); booleans go through as<bool>().
+  assert.match(schedules, /row\["require_checklist"\]\.as<bool>\(\)\)/)
+  assert.ok(!/\.asBool\(\)/.test(schedules.split('parseInput')[0]), 'no asBool() on database fields')
+  // A Field must never be assigned straight into a Json::Value.
+  assert.ok(!/\]\s*=\s*\w+\[\d+\]\["[a-z_]+"\]\s*;/.test(schedules))
 })
 
 test('a month with paid salaries cannot be recalculated away', () => {

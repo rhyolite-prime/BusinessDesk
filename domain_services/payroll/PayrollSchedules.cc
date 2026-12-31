@@ -67,10 +67,6 @@ std::string jsonText(const Json::Value &value) {
   return Json::writeString(builder, value);
 }
 
-Json::Value moneyValue(double value) {
-  return Json::Value(std::round(value * 100.0) / 100.0);
-}
-
 template <typename Db, std::size_t... I>
 drogon::Task<Result> execPack(Db db, const std::string &sql,
                               const std::vector<std::string> &p,
@@ -683,7 +679,7 @@ trigger(const std::string &scheduleId, const utils::AuditIdentity &identity,
   auto processed = co_await payroll_internal::processRun(
       tenant, unit, actor, month, year,
       source == "manual" ? "manual" : "scheduled", scheduleId, std::string(),
-      row["require_checklist"].asBool());
+      row["require_checklist"].as<bool>());
 
   std::string message;
   int httpStatus = 200;
@@ -691,7 +687,7 @@ trigger(const std::string &scheduleId, const utils::AuditIdentity &identity,
   if (processed.success) {
     runId = processed.result["run"]["id"].asString();
     message = "Processed " + period + " payroll.";
-    if (row["auto_payout"].asBool() && !runId.empty()) {
+    if (row["auto_payout"].as<bool>() && !runId.empty()) {
       // Salaries can only leave the float once the payroll journal created the
       // net-pay liability, so an unattended payout posts the journal first.
       utils::AuditIdentity who;
@@ -962,12 +958,18 @@ execute(std::string /*resource*/, std::string action, std::string id,
       current["ends_on"] = column(currentRows[0], "ends_on");
       current["run_time"] = column(currentRows[0], "run_time");
       current["notify_email"] = column(currentRows[0], "notify_email");
-      current["interval_count"] = currentRows[0]["interval_count"];
-      current["day_of_month"] = currentRows[0]["day_of_month"];
-      current["weekday"] = currentRows[0]["weekday"];
-      current["period_offset"] = currentRows[0]["period_offset"];
-      current["require_checklist"] = currentRows[0]["require_checklist"];
-      current["auto_payout"] = currentRows[0]["auto_payout"];
+      current["interval_count"] = currentRows[0]["interval_count"].as<int>();
+      current["day_of_month"] =
+          currentRows[0]["day_of_month"].isNull()
+              ? Json::Value()
+              : Json::Value(currentRows[0]["day_of_month"].as<int>());
+      current["weekday"] = currentRows[0]["weekday"].isNull()
+                               ? Json::Value()
+                               : Json::Value(currentRows[0]["weekday"].as<int>());
+      current["period_offset"] = currentRows[0]["period_offset"].as<int>();
+      current["require_checklist"] =
+          currentRows[0]["require_checklist"].as<bool>();
+      current["auto_payout"] = currentRows[0]["auto_payout"].as<bool>();
       current["status"] = column(currentRows[0], "status");
       current["mode"] = column(currentRows[0], "mode");
       current["frequency"] = column(currentRows[0], "frequency");
