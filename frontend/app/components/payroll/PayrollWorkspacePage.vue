@@ -6,6 +6,9 @@ import type { PayrollPageDefinition } from '../../features/payroll/catalog'
 import { sectionLabel } from '../../features/payroll/catalog'
 import { getPayrollSetupConfig } from '../../features/payroll/setup-config'
 import PayrollSalaryIncreasePage from './PayrollSalaryIncreasePage.vue'
+import PayrollProcessWizard from './PayrollProcessWizard.vue'
+import PayrollSchedulerPage from './PayrollSchedulerPage.vue'
+import PayrollFloatAccountPage from './PayrollFloatAccountPage.vue'
 
 interface PayrollColumn {
   key: string
@@ -63,6 +66,8 @@ const isEmailPayslips = computed(() => props.page.id === 'process-email-payslips
 const isEmailTemplate = computed(() => props.page.id === 'process-payslip-email-template')
 const isInitialization = computed(() => props.page.id === 'setup-initialize-pay-month')
 const isSalaryIncrease = computed(() => props.page.kind === 'salary-increase')
+const isPayrollScheduler = computed(() => props.page.id === 'process-payroll-schedule')
+const isPayrollFloat = computed(() => props.page.id === 'process-payroll-float')
 const isSpecialEarnings = computed(() => props.page.id === 'process-special-earnings')
 const isEditable = computed(() => ['resource', 'setup', 'entry'].includes(props.page.kind) || isSpecialEarnings.value)
 const tableRecords = computed(() => payroll.recordsByPage.value[props.page.id] ?? [])
@@ -515,6 +520,9 @@ function openFilePicker() {
 <template>
   <PayrollSetupPage v-if="liveSetupConfig" :config="liveSetupConfig" />
   <PayrollSalaryIncreasePage v-else-if="isSalaryIncrease" :page="page" />
+  <PayrollProcessWizard v-else-if="isRunPayroll" />
+  <PayrollSchedulerPage v-else-if="isPayrollScheduler" />
+  <PayrollFloatAccountPage v-else-if="isPayrollFloat" />
   <div v-else class="space-y-6">
     <PageHeader :title="page.title" :subtitle="page.description" :icon="page.icon">
       <BaseButton to="/payroll" variant="secondary" size="sm"><ArrowRight :size="14" class="rotate-180" /> Dashboard</BaseButton>
@@ -545,16 +553,6 @@ function openFilePicker() {
         <p v-if="actionMessage" class="mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">{{ actionMessage }}</p>
       </article>
       <article class="rounded-xl border border-line bg-surface p-5 shadow-sm sm:p-6"><h2 class="text-sm font-semibold text-ink">Before you initialize</h2><ul class="mt-4 space-y-3 text-xs leading-5 text-ink-soft"><li class="flex gap-2"><Check :size="15" class="mt-0.5 shrink-0 text-emerald-600" />Confirm payroll setup tables and statutory rates are current.</li><li class="flex gap-2"><Check :size="15" class="mt-0.5 shrink-0 text-emerald-600" />Check employee status and effective-dated salary records.</li><li class="flex gap-2"><AlertTriangle :size="15" class="mt-0.5 shrink-0 text-amber-600" />This action changes only the local preview period; no live payroll is opened.</li></ul></article>
-    </section>
-
-    <section v-if="isRunPayroll" class="space-y-5">
-      <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <article class="rounded-xl border border-line bg-surface p-4 shadow-sm"><div class="flex items-center gap-3"><span class="grid h-9 w-9 place-items-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-300"><Users :size="17" /></span><div><p class="text-[10px] font-semibold uppercase tracking-wide text-ink-faint">Employees included</p><p class="mt-1 text-lg font-bold text-ink">{{ tableRecords.filter((record) => record.status !== 'Excluded').length }}</p></div></div></article>
-        <article class="rounded-xl border border-line bg-surface p-4 shadow-sm"><div class="flex items-center gap-3"><span class="grid h-9 w-9 place-items-center rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950/35 dark:text-blue-300"><Banknote :size="17" /></span><div><p class="text-[10px] font-semibold uppercase tracking-wide text-ink-faint">Gross pay preview</p><p class="mt-1 text-lg font-bold text-ink">{{ formatGhs(payrollGross) }}</p></div></div></article>
-        <article class="rounded-xl border border-line bg-surface p-4 shadow-sm"><div class="flex items-center gap-3"><span class="grid h-9 w-9 place-items-center rounded-lg bg-violet-50 text-violet-700 dark:bg-violet-950/35 dark:text-violet-300"><Wallet :size="17" /></span><div><p class="text-[10px] font-semibold uppercase tracking-wide text-ink-faint">Net pay preview</p><p class="mt-1 text-lg font-bold text-ink">{{ formatGhs(payrollNet) }}</p></div></div></article>
-      </div>
-      <div class="flex flex-col justify-between gap-4 rounded-xl border border-primary/15 bg-primary-soft/40 p-4 sm:flex-row sm:items-center sm:p-5"><div><p class="text-sm font-semibold text-ink">Calculate {{ reportPeriodLabel }} payroll</p><p class="mt-1 text-xs leading-5 text-ink-faint">Run local preview calculations and review employee-level results before posting.</p></div><div class="flex flex-wrap gap-2"><BaseButton variant="secondary" @click="periodFilter = payroll.cycle.value.period"><RefreshCw :size="14" /> Reset period</BaseButton><BaseButton @click="calculatePayroll"><Calculator :size="15" /> Calculate payroll</BaseButton></div></div>
-      <p v-if="actionMessage" class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">{{ actionMessage }}</p>
     </section>
 
     <section v-if="isPostPayroll" class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">

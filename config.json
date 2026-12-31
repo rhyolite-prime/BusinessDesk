@@ -335,7 +335,13 @@
         "TOTP_KEY": "bcba79368fd13483d2b9e93e3c88071f3d2f722776573fc199869711fdea3a70",
         "QuartzSchedulerApi": {
             "BaseUrl": "https://scheduler.richcreationsdevelopment.com",
-            "CallBackUrl": "https://erp-api.rhyoliteprime.com/api/v1/run-scheduled-activity"
+            "CallBackUrl": "https://erp-api.rhyoliteprime.com/api/v1/run-scheduled-activity",
+            // Shared secret the scheduler must send as X-Scheduler-Key when it
+            // calls CallBackUrl. Leave empty (and set PAYROLL_SCHEDULER_SECRET
+            // in the environment, or this value in config.local.json) until the
+            // scheduler is wired up; scheduled runs are refused while it is
+            // empty. Never commit a production secret here.
+            "WebhookSecret": ""
         },
         "HostPermissions": [
             {

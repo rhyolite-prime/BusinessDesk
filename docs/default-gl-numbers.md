@@ -161,6 +161,13 @@ screens read real defaults for the selected unit, without restoring demo default
 when unavailable. Their separate transaction/demo workflows are not replaced by
 this change.
 
+The page body lives in the shared `DefaultGlNumbersCatalog` component, which the
+Payroll module also surfaces under **Shared resources** at
+`/payroll/resources/default-gl-numbers` (`admin-payroll` layout, breadcrumb
+`Payroll / Shared resources`). Both workspaces call the same
+`/api/ledger/default-gl-numbers` Nuxt routes against the same backend feature and
+share the `ledger-accounting-unit` state; only the layout and breadcrumb differ.
+
 ## Verification
 
 - Frontend typecheck and production build.
