@@ -1,6 +1,7 @@
 #include "domain_services/dm/DmService.h"
 #include "domain_services/dm/DmInternal.h"
 #include "domain_services/dm/DmEnterprise.h"
+#include "domain_services/shared/AccountingUnitGuard.h"
 #include "utils/TransactionUtil.h"
 
 namespace business_desk::domain_services {
@@ -90,6 +91,14 @@ DmService::execute(std::string op, std::string id, std::string subId, Json::Valu
     co_return authz;
 
   const std::string tenantId = who.tenantId;
+
+  // Multi-business scope: a supplied business context must be one of this
+  // tenant's live units, never another tenant's books. An empty unit stays
+  // accepted for the tenant-wide views covered by the DM regression tests;
+  // the frontend always sends the globally selected business.
+  if (!unitId.empty() &&
+      !(co_await unit_guard::activeUnitOwned(db, tenantId, unitId, who.userId)))
+    co_return fail("not_found", "Accounting unit not found or inactive.");
 
   // Reads: executed directly on db connection
   if (!isWrite) {

@@ -23,6 +23,8 @@ export default defineNuxtConfig({
 
   devServer: { host: '0.0.0.0', port: 3000 },
   vite: {
+    // Preview tunnels reach the dev server under a forwarded host name.
+    server: { allowedHosts: true },
     optimizeDeps: {
       include: [
         '@lucide/vue',
@@ -38,6 +40,11 @@ export default defineNuxtConfig({
   // Server-only upstream URLs. Browser requests stay same-origin under /api.
   nitro: {
     experimental: { websocket: true },
+  },
+
+  // Initialize Data now lives in Preferences ("Initialize tenant business data").
+  routeRules: {
+    '/payroll/setup/initialize': { redirect: { to: '/preferences', statusCode: 302 } },
   },
 
   runtimeConfig: {

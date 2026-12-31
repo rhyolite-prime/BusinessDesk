@@ -41,7 +41,7 @@ const { data } = await useAsyncData('roles', () => $fetch<any>('/api/system/role
             <tr v-for="g in data?.groups ?? []" :key="g.group" class="border-b border-line/50">
               <td class="py-2.5 pr-4">
                 <p class="font-semibold text-ink">{{ g.group }}</p>
-                <p class="text-[10px] text-ink-faint">{{ g.perms.map(p => p.split('.')[1]).join(' · ') }}</p>
+                <p class="text-[10px] text-ink-faint">{{ g.perms.map((p: string) => p.split('.')[1]).join(' · ') }}</p>
               </td>
               <td v-for="r in data?.roles ?? []" :key="r.id" class="px-2 text-center">
                 <AppIcon v-if="r.wildcard || r.permissions.some((p: string) => g.perms.includes(p))" name="check" :size="16" class="text-emerald-600 inline" />

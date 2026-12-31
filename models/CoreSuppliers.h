@@ -86,6 +86,7 @@ class CoreSuppliers
         static const std::string _deleted_at;
         static const std::string _deleted_by_user_id;
         static const std::string _version;
+        static const std::string _accounting_unit_id;
 
     };
 
@@ -423,9 +424,18 @@ class CoreSuppliers
     ///Set the value of the column version
     void setVersion(const int32_t &pVersion) noexcept;
 
+    /**  For column accounting_unit_id  */
+    ///Get the value of the column accounting_unit_id, returns the default value if the column is null
+    const std::string &getValueOfAccountingUnitId() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getAccountingUnitId() const noexcept;
+    ///Set the value of the column accounting_unit_id
+    void setAccountingUnitId(const std::string &pAccountingUnitId) noexcept;
+    void setAccountingUnitId(std::string &&pAccountingUnitId) noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 31;  }
+
+    static size_t getColumnNumber() noexcept {  return 32;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -514,6 +524,7 @@ class CoreSuppliers
     std::shared_ptr<::trantor::Date> deletedAt_;
     std::shared_ptr<std::string> deletedByUserId_;
     std::shared_ptr<int32_t> version_;
+    std::shared_ptr<std::string> accountingUnitId_;
 
     struct MetaData
     {
@@ -526,7 +537,7 @@ class CoreSuppliers
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[31]={ false };
+    bool dirtyFlag_[32]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -740,6 +751,12 @@ class CoreSuppliers
         if(!dirtyFlag_[30])
         {
             needSelection=true;
+        }
+
+        if(dirtyFlag_[31])
+        {
+            sql += "accounting_unit_id,";
+            ++parametersCount;
         }
 
         if(parametersCount > 0)
@@ -1026,6 +1043,14 @@ class CoreSuppliers
         else
         {
             sql +="default,";
+        }
+
+        if(dirtyFlag_[31])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
         }
 
         if(parametersCount > 0)

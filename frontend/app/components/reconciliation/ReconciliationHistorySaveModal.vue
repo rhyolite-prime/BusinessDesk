@@ -10,6 +10,7 @@ const emit = defineEmits<{
   saved: []
 }>()
 
+const { businessId } = useActiveBusiness()
 const name = ref('')
 const saving = ref(false)
 const errorMessage = ref('')
@@ -26,7 +27,12 @@ async function save() {
 
   saving.value = true
   try {
-    const payload: ReconciliationHistorySaveInput = { name: activityName, result: props.result }
+    const payload: ReconciliationHistorySaveInput = {
+      name: activityName,
+      result: props.result,
+      // Stamp the snapshot with the active business (multi-business workspace).
+      ...(businessId.value ? { accountingUnitId: businessId.value } : {}),
+    }
     await $fetch('/api/reconciliation/history', {
       method: 'POST',
       body: payload,

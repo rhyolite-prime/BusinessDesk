@@ -121,14 +121,6 @@ export const fleetNavigationGroups: ModuleNavGroup[] = [
       { label: 'GL setup & handoffs', to: '/fleet-workshop/settings', icon: 'building-library' },
     ],
   },
-  {
-    title: 'Account',
-    icon: 'user',
-    links: [
-      { label: 'Preferences', to: '/preferences', icon: 'cog-6-tooth' },
-      { label: 'Account & subscription', to: '/account', icon: 'building-office' },
-    ],
-  },
 ]
 
 export function fleetPageByPath(path: string): ModulePageDefinition | undefined {

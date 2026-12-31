@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { withVoucherAccountingUnit } from '../../frontend/app/features/ledger/voucher-data.ts'
+
+const legacyVoucher = { id: 'legacy-voucher' }
+const scopedLegacy = withVoucherAccountingUnit(legacyVoucher, 'unit-a')
+assert.equal(scopedLegacy.accountingUnitId, 'unit-a', 'scoped reads restore legacy unit metadata')
+assert.equal(legacyVoucher.accountingUnitId, undefined, 'normalization does not mutate the upstream record')
+const foreignVoucher = { id: 'foreign-voucher', accountingUnitId: 'unit-b' }
+assert.strictEqual(withVoucherAccountingUnit(foreignVoucher, 'unit-a'), foreignVoucher, 'explicit cross-unit metadata is never overwritten')
+assert.equal(withVoucherAccountingUnit(null, 'unit-a'), null, 'null voucher responses remain null')
 
 // Test 1: Verify VoucherRegister.vue has the 4 tax columns on history
 const registerSrc = await readFile('frontend/app/features/ledger/components/VoucherRegister.vue', 'utf8')
@@ -42,7 +51,7 @@ const newTypeSrc = await readFile('frontend/app/pages/ledger/vouchers/new/[type]
 assert.ok(newTypeSrc.includes("editing && existingVoucher?.status === 'Draft'"), 'new/[type].vue has delete button condition')
 assert.ok(newTypeSrc.includes('showDeleteConfirmation'), 'new/[type].vue has confirmation modal')
 assert.ok(newTypeSrc.includes('deleteDraft'), 'new/[type].vue has deleteDraft function')
-assert.ok(newTypeSrc.includes('voucherApi.remove(editingId.value, existingVoucher.value.version)'), 'deleteDraft calls voucherApi.remove')
+assert.ok(newTypeSrc.includes('voucherApi.remove(editingId.value, existingVoucher.value.version, scope)'), 'deleteDraft calls voucherApi.remove with the captured accounting-unit scope')
 
 // Test 9: Verify redirect helper [id]/edit.vue exists
 const editSrc = await readFile('frontend/app/pages/ledger/vouchers/[id]/edit.vue', 'utf8')

@@ -369,6 +369,7 @@ int main() {
   input["description"] = "Supplier tax payment";
   input["periodId"] = period;
   input["requestId"] = "a0000000-0000-4000-8000-000000000001";
+  input["withholdingTaxType"] = "Goods (3%)";
   input["lines"] = Json::arrayValue;
   input["retentions"] = Json::arrayValue;
   input["taxes"] = business_desk::voucher_math::defaults();
@@ -441,6 +442,10 @@ int main() {
             c["vatWithholding"] == "7.000000" && c["retained"] == "10.800000" &&
             c["net"] == "97.200000",
         "all taxes and retention exact");
+  auto unspecifiedOther = input;
+  unspecifiedOther["withholdingTaxType"] = "Other (Specify)";
+  check(!call("preview", "", unspecifiedOther).success,
+        "Other classification requires custom text at the API boundary");
   check(count("gl_journal_batches") == 0 && count("gl_account_balances") == 0,
         "preview does not persist");
   check(JournalService::execute("validate", "", unit,
@@ -471,6 +476,10 @@ int main() {
   check(v["taxSummary"] == c &&
             v["proposedJournal"] == preview.result["proposedJournal"],
         "saved proposal agrees with preview");
+  check(v["withholdingTaxType"] == "Goods (3%)" &&
+            sql("SELECT withholding_tax_type FROM gl_payment_vouchers WHERE id=$1",
+                {id})[0].value["withholding_tax_type"] == "Goods (3%)",
+        "supplier withholding classification round trips through the API and column");
   check(count("gl_payment_voucher_lines") == 1 &&
             count("gl_payment_voucher_retentions") == 1,
         "normalized children persisted");
@@ -720,6 +729,7 @@ int main() {
   emp["type"] = "employee-payment";
   emp["payeeId"] = employee;
   emp["taxType"] = "Professional services";
+  emp["withholdingTaxType"] = "General services (7.5%)";
   emp["requestId"] = "a0000000-0000-4000-8000-000000000011";
   emp["lines"][0]["isImprest"] = true;
   check(!call("create", "", emp).success,
@@ -736,8 +746,16 @@ int main() {
             ec.result["payeeName"] == "Ama Mensah",
         "create employee voucher with server-derived payee");
   check(ec.result["taxType"] == "Professional services" &&
+            ec.result["withholdingTaxType"] == "General services (7.5%)" &&
             ec.result["proposedJournal"] == ep.result["proposedJournal"],
-        "employee tax classification round trips and saved proposal matches preview");
+        "employee settlement taxType and withholding classification remain separate and round trip");
+  const auto employeeTaxColumns = sql(
+      "SELECT tax_type,withholding_tax_type FROM gl_payment_vouchers WHERE id=$1",
+      {ec.result["id"].asString()})[0].value;
+  check(employeeTaxColumns["tax_type"] == "Professional services" &&
+            employeeTaxColumns["withholding_tax_type"] ==
+                "General services (7.5%)",
+        "employee taxType and withholding_tax_type persist independently");
   Json::Value employeeFilter;
   employeeFilter["type"] = "employee-payment";
   check(call("list", "", employeeFilter).result["items"].size() == 1,
@@ -892,6 +910,7 @@ int main() {
         "cross-tenant catalog actor rejected");
   Json::Value cr = input;
   cr["type"] = "customer-receipt";
+  cr.removeMember("withholdingTaxType");
   cr["payeeId"] = customerId;
   cr.removeMember("paymentDate");
   cr["receiptDate"] = "2026-10-22";
@@ -923,6 +942,10 @@ int main() {
   tampered = cr;
   tampered["taxes"]["vat"]["enabled"] = true;
   check(!call("create", "", tampered).success, "receipt taxes rejected");
+  tampered = cr;
+  tampered["withholdingTaxType"] = "Goods (3%)";
+  check(!call("create", "", tampered).success,
+        "receipt withholding classification rejected");
   tampered = cr;
   tampered["retentions"].append(retention);
   check(!call("create", "", tampered).success, "receipt retentions rejected");

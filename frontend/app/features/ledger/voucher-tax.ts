@@ -19,7 +19,7 @@ export const taxLabels: Record<TaxKey, string> = {
   vat: 'VAT',
   cst: 'CST',
   covid: 'COVID levy',
-  incomeWithholding: 'Income withholding',
+  incomeWithholding: 'Withholding Tax',
   vatWithholding: 'VAT withholding',
 }
 export interface VoucherTaxSummary extends Record<

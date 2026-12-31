@@ -2,6 +2,7 @@ export interface LedgerOrganizationalUnit {
   id: string
   name: string
   path: string
+  parentId?: string | null
   allowedUserIds?: string[]
 }
 

@@ -192,13 +192,27 @@ const configuredBankMappingCount = computed(() => {
 
 function sourceOptions(field: DefaultGlField): MappingOption[] { return [...choices.value[field.source]] }
 
-function optionsFor(field: DefaultGlField): MappingOption[] {
-  const options = sourceOptions(field)
+type DefaultGlPickerKind = 'accounts' | 'banks' | 'categories'
+interface DefaultGlPickerOption {
+  id: string
+  label: string
+  type: string
+}
+
+function pickerKind(field: DefaultGlField): DefaultGlPickerKind {
+  return field.source === 'bank' ? 'banks' : field.source === 'category' ? 'categories' : 'accounts'
+}
+
+function pickerOptions(field: DefaultGlField): DefaultGlPickerOption[] {
+  const type = field.source === 'bank' ? 'Bank accounts' : field.source === 'category' ? 'Imprest categories' : 'GL accounts'
+  return sourceOptions(field).map((option) => ({ id: option.value, label: option.label, type }))
+}
+
+function unavailableText(field: DefaultGlField): string | undefined {
   const currentValue = form[field.key]
-  if (currentValue && !options.some((option) => option.value === currentValue)) {
-    options.unshift({ value: currentValue, label: `Unavailable reference · ${currentValue}` })
-  }
-  return options
+  return currentValue && !sourceOptions(field).some((option) => option.value === currentValue)
+    ? `Unavailable reference · ${currentValue}`
+    : undefined
 }
 
 function mappingLabel(setting: LedgerDefaultGlNumbers | null, field: DefaultGlField) {
@@ -358,13 +372,9 @@ async function removeDefaults() {
             <section v-for="section in mappingSections" :key="section.title" class="rounded-xl border border-slate-200/80 p-4 dark:border-slate-800">
               <div class="mb-3"><h3 class="text-xs font-semibold text-slate-800 dark:text-slate-100">{{ section.title }}</h3><p class="mt-1 text-[10px] text-slate-400">{{ section.description }}</p></div>
               <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                <label v-for="field in section.fields" :key="field.key" class="block min-w-0">
-                  <span class="mb-1.5 block truncate text-[10px] font-semibold text-slate-600 dark:text-slate-300">{{ field.label }}</span>
-                  <select v-model="form[field.key]" class="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:focus:ring-brand-900/30">
-                    <option value="">Not configured</option>
-                    <option v-for="option in optionsFor(field)" :key="option.value" :value="option.value">{{ option.label }}</option>
-                  </select>
-                </label>
+                <div v-for="field in section.fields" :key="field.key" class="min-w-0">
+                  <AccountControlPicker show-label portal class="min-w-0" :label="field.label" :kind="pickerKind(field)" :model-value="form[field.key]" :options="pickerOptions(field)" :disabled="saving" empty-label="Not configured" :unavailable-text="unavailableText(field)" @update:model-value="value => { form[field.key] = value }" />
+                </div>
               </div>
               <div v-if="section.includesVatRate" class="mt-3 max-w-[calc(33.333%-0.5rem)] min-w-[210px]">
                 <label class="block">

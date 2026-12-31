@@ -79,6 +79,10 @@ class GlPettyCashTransactions
         static const std::string _is_deleted;
         static const std::string _deleted_at;
         static const std::string _deleted_by_user_id;
+        static const std::string _version;
+        static const std::string _journal_mode;
+        static const std::string _posted_at;
+        static const std::string _posted_by_user_id;
 
     };
 
@@ -356,9 +360,45 @@ class GlPettyCashTransactions
     void setDeletedByUserId(std::string &&pDeletedByUserId) noexcept;
     void setDeletedByUserIdToNull() noexcept;
 
+    /**  For column version  */
+    ///Get the value of the column version, returns the default value if the column is null
+    const int32_t &getValueOfVersion() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<int32_t> &getVersion() const noexcept;
+    ///Set the value of the column version
+    void setVersion(const int32_t &pVersion) noexcept;
+
+    /**  For column journal_mode  */
+    ///Get the value of the column journal_mode, returns the default value if the column is null
+    const std::string &getValueOfJournalMode() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getJournalMode() const noexcept;
+    ///Set the value of the column journal_mode
+    void setJournalMode(const std::string &pJournalMode) noexcept;
+    void setJournalMode(std::string &&pJournalMode) noexcept;
+
+    /**  For column posted_at  */
+    ///Get the value of the column posted_at, returns the default value if the column is null
+    const ::trantor::Date &getValueOfPostedAt() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<::trantor::Date> &getPostedAt() const noexcept;
+    ///Set the value of the column posted_at
+    void setPostedAt(const ::trantor::Date &pPostedAt) noexcept;
+    void setPostedAtToNull() noexcept;
+
+    /**  For column posted_by_user_id  */
+    ///Get the value of the column posted_by_user_id, returns the default value if the column is null
+    const std::string &getValueOfPostedByUserId() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getPostedByUserId() const noexcept;
+    ///Set the value of the column posted_by_user_id
+    void setPostedByUserId(const std::string &pPostedByUserId) noexcept;
+    void setPostedByUserId(std::string &&pPostedByUserId) noexcept;
+    void setPostedByUserIdToNull() noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 24;  }
+
+    static size_t getColumnNumber() noexcept {  return 28;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -425,6 +465,10 @@ class GlPettyCashTransactions
     std::shared_ptr<bool> isDeleted_;
     std::shared_ptr<::trantor::Date> deletedAt_;
     std::shared_ptr<std::string> deletedByUserId_;
+    std::shared_ptr<int32_t> version_;
+    std::shared_ptr<std::string> journalMode_;
+    std::shared_ptr<::trantor::Date> postedAt_;
+    std::shared_ptr<std::string> postedByUserId_;
 
     struct MetaData
     {
@@ -437,7 +481,7 @@ class GlPettyCashTransactions
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[24]={ false };
+    bool dirtyFlag_[28]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -610,6 +654,32 @@ class GlPettyCashTransactions
         if(dirtyFlag_[23])
         {
             sql += "deleted_by_user_id,";
+            ++parametersCount;
+        }
+        sql += "version,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[24])
+        {
+            needSelection=true;
+        }
+        sql += "journal_mode,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[25])
+        {
+            needSelection=true;
+        }
+
+        if(dirtyFlag_[26])
+        {
+            sql += "posted_at,";
+            ++parametersCount;
+        }
+
+        if(dirtyFlag_[27])
+        {
+            sql += "posted_by_user_id,";
             ++parametersCount;
         }
 
@@ -846,6 +916,48 @@ class GlPettyCashTransactions
         }
 
         if(dirtyFlag_[23])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[24])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
+        }
+
+        if(dirtyFlag_[25])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
+        }
+
+        if(dirtyFlag_[26])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[27])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);

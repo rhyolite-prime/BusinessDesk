@@ -7,6 +7,7 @@
 #include "domain_services/reconciliation/ReconciliationJobService.h"
 #include "domain_services/reconciliation/ReconciliationHistoryService.h"
 #include "domain_services/reconciliation/XlsxReader.h"
+#include "domain_services/shared/AccountingUnitGuard.h"
 #include "utils/AuditUtil.h"
 
 namespace {
@@ -89,6 +90,19 @@ std::string fileContents(const drogon::HttpFile &file) {
     return std::string(file.fileContent());
 }
 
+std::string trimmedName(const std::string &value) {
+    const auto first = value.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return {};
+    const auto last = value.find_last_not_of(" \t\r\n");
+    return value.substr(first, last - first + 1);
+}
+
+std::string lowerName(std::string value) {
+    for (auto &character : value)
+        character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+    return value;
+}
+
 } // namespace
 
 drogon::Task<drogon::HttpResponsePtr> ReconciliationController::preview(drogon::HttpRequestPtr req) {
@@ -137,6 +151,21 @@ drogon::Task<drogon::HttpResponsePtr> ReconciliationController::createJob(drogon
         if (mode == "excel-journal" && metadata.isMember("right") && !validSheet(metadata["right"]))
             co_return errorResponse(drogon::k400BadRequest, "validation_error", "The journal source does not accept a worksheet upload.");
 
+        // Preferred Dataset A/B labels are optional, but when supplied they
+        // must be usable names (1-120 chars) and must not collide.
+        for (const char *key : {"leftDatasetName", "rightDatasetName"}) {
+            if (!metadata.isMember(key)) continue;
+            if (!metadata[key].isString())
+                co_return errorResponse(drogon::k400BadRequest, "validation_error", "Dataset names must be text.");
+            const auto name = trimmedName(metadata[key].asString());
+            if (name.empty() || name.size() > 120 || name.find('\0') != std::string::npos)
+                co_return errorResponse(drogon::k400BadRequest, "validation_error", "Dataset names must contain between 1 and 120 characters.");
+            metadata[key] = name;
+        }
+        if (metadata.isMember("leftDatasetName") && metadata.isMember("rightDatasetName") &&
+            lowerName(metadata["leftDatasetName"].asString()) == lowerName(metadata["rightDatasetName"].asString()))
+            co_return errorResponse(drogon::k400BadRequest, "validation_error", "Dataset A and Dataset B names must be different.");
+
         if (!metadata["pairs"].isArray() || metadata["pairs"].empty() || metadata["pairs"].size() > 50)
             co_return errorResponse(drogon::k400BadRequest, "validation_error", "Provide between 1 and 50 field comparison pairs.");
         for (const auto &pair : metadata["pairs"]) {
@@ -156,6 +185,13 @@ drogon::Task<drogon::HttpResponsePtr> ReconciliationController::createJob(drogon
                 !validDate(metadata["dateFrom"].asString()) || !validDate(metadata["dateTo"].asString()) ||
                 metadata["dateFrom"].asString() > metadata["dateTo"].asString())
                 co_return errorResponse(drogon::k400BadRequest, "validation_error", "Valid journal account and date filters are required.");
+            // Multi-business scope: never start a job against another tenant's books.
+            if (!(co_await business_desk::domain_services::unit_guard::activeUnitOwned(
+                    drogon::app().getDbClient(), identity.tenantId,
+                    metadata["accountingUnitId"].asString(),
+                    identity.userId)))
+                co_return errorResponse(drogon::k404NotFound, "not_found",
+                    "Accounting unit not found or inactive.");
         }
 
         std::string leftFile, rightFile, leftName, rightName;
@@ -210,7 +246,8 @@ drogon::Task<drogon::HttpResponsePtr> ReconciliationController::saveHistory(drog
     const auto body = req->getJsonObject();
     if (!body || !body->isObject() || !(*body)["name"].isString())
         co_return errorResponse(drogon::k400BadRequest, "validation_error", "A reconciliation activity name and result are required.");
-    auto response = co_await ReconciliationHistoryService::save(identity, (*body)["name"].asString(), (*body)["result"]);
+    const auto unitId = (*body)["accountingUnitId"].isString() ? (*body)["accountingUnitId"].asString() : "";
+    auto response = co_await ReconciliationHistoryService::save(identity, (*body)["name"].asString(), (*body)["result"], unitId);
     co_return historyResponse(response, drogon::k201Created);
 }
 
@@ -219,12 +256,18 @@ drogon::Task<drogon::HttpResponsePtr> ReconciliationController::listHistory(drog
     if (!pageParameter(req, "pageNo", 1, pageNo) || !pageParameter(req, "pageSize", 20, pageSize))
         co_return errorResponse(drogon::k400BadRequest, "validation_error", "pageNo and pageSize must be positive integers.");
     const auto identity = business_desk::utils::extractAuditIdentity(req);
-    auto response = co_await ReconciliationHistoryService::list(identity, pageNo, pageSize);
+    auto response = co_await ReconciliationHistoryService::list(identity, pageNo, pageSize, req->getParameter("accountingUnitId"));
     co_return historyResponse(response);
 }
 
 drogon::Task<drogon::HttpResponsePtr> ReconciliationController::getHistory(drogon::HttpRequestPtr req, std::string id) {
     const auto identity = business_desk::utils::extractAuditIdentity(req);
     auto response = co_await ReconciliationHistoryService::get(identity, id);
+    co_return historyResponse(response);
+}
+
+drogon::Task<drogon::HttpResponsePtr> ReconciliationController::deleteHistory(drogon::HttpRequestPtr req, std::string id) {
+    const auto identity = business_desk::utils::extractAuditIdentity(req);
+    auto response = co_await ReconciliationHistoryService::remove(identity, id);
     co_return historyResponse(response);
 }

@@ -21,6 +21,7 @@ import type { Component } from 'vue'
 import type { EChartsOption } from 'echarts'
 import { dashboardSourceLabel, dashboardStatuses } from '../../features/ledger/dashboard-filters'
 import { useLedgerDashboard } from '../../features/ledger/useLedgerDashboard'
+import LedgerModuleInsights from '../../components/ledger/LedgerModuleInsights.vue'
 
 definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'Dashboard' })
@@ -251,10 +252,10 @@ const quickActions: Array<{ label: string; description: string; to: string; icon
           <div class="flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/70">
             <span>Operations console</span>
             <span class="text-white/40">·</span>
-            <span>Live ledger reporting</span>
+            <span>Live cross-module reporting</span>
           </div>
           <h1 class="mt-2 text-2xl font-bold leading-snug tracking-tight sm:text-[28px]">{{ data?.accountingUnit.name ?? 'General Ledger' }}</h1>
-          <p class="mt-2 max-w-xl text-sm leading-relaxed text-white/75">Your accounting position, cash balances, and journal activity at a glance.</p>
+          <p class="mt-2 max-w-xl text-sm leading-relaxed text-white/75">Your accounting position, cash, module activity, and pending actions at a glance.</p>
         </div>
         <div class="flex flex-wrap gap-2">
           <button type="button" :disabled="pending || optionsPending || !!validation || !filters.accountingUnitId" class="inline-flex h-9 items-center gap-2 rounded-lg border border-white/25 bg-white/10 px-3.5 text-xs font-semibold text-white transition hover:bg-white/20 disabled:opacity-60" @click="refresh()">
@@ -311,7 +312,6 @@ const quickActions: Array<{ label: string; description: string; to: string; icon
         </label>
       </form>
       <p v-if="validation" role="alert" class="mt-3 text-xs font-semibold text-rose-700 dark:text-rose-300">{{ validation }}</p>
-      <p class="mt-4 border-t border-slate-100 pt-3 text-[10px] leading-relaxed text-slate-500 dark:border-slate-800">Assets, liabilities and linked-bank balances include posted history through the end date. Revenue and expenditure use the selected date range, excluding opening entries. Other filters apply to every section; journal status applies only to activity. Financial indicators and matched journal debits use the unit's base currency; bank balances retain their recorded transaction currencies.</p>
     </section>
 
     <div v-if="error" role="alert" class="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">
@@ -342,6 +342,13 @@ const quickActions: Array<{ label: string; description: string; to: string; icon
         </div>
       </article>
     </section>
+
+    <LedgerModuleInsights
+      v-if="data.moduleInsights"
+      :insights="data.moduleInsights"
+      :currency="baseCurrency"
+      :period="periodText"
+    />
 
     <section class="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(310px,1fr)]">
       <article class="rounded-xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-[#15201e]">

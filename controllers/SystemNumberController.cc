@@ -5,7 +5,7 @@ int number(const std::string &s,int fallback){if(s.empty())return fallback;try{s
 drogon::Task<drogon::HttpResponsePtr> handle(drogon::HttpRequestPtr req,std::string op,bool host,std::string id){
     if(req->getMethod()==drogon::Options){auto r=drogon::HttpResponse::newHttpResponse();r->setStatusCode(drogon::k204NoContent);co_return r;}
     Json::Value body;if(req->getJsonObject())body=*req->getJsonObject();
-    const auto result=co_await business_desk::domain_services::SystemNumberService::execute(op,id,body,number(req->getParameter("pageNo"),1),number(req->getParameter("pageSize"),20),req->getParameter("query"),business_desk::utils::extractAuditIdentity(req),host);
+    const auto result=co_await business_desk::domain_services::SystemNumberService::execute(op,id,body,number(req->getParameter("pageNo"),1),number(req->getParameter("pageSize"),20),req->getParameter("query"),req->getParameter("accountingUnitId"),business_desk::utils::extractAuditIdentity(req),host);
     auto r=drogon::HttpResponse::newHttpJsonResponse(result.toJson());r->addHeader("Cache-Control","no-store");const auto code=result.error["code"].asString();
     r->setStatusCode(result.success?(op=="create"?drogon::k201Created:drogon::k200OK):code=="validation_error"?drogon::k400BadRequest:code=="unauthorized"?drogon::k401Unauthorized:code=="forbidden"?drogon::k403Forbidden:code=="not_found"?drogon::k404NotFound:code=="conflict"?drogon::k409Conflict:drogon::k503ServiceUnavailable);co_return r;
 }

@@ -17,6 +17,11 @@ drogon::Task<drogon::HttpResponsePtr> handle(drogon::HttpRequestPtr req,
   Json::Value body;
   if (req->getJsonObject())
     body = *req->getJsonObject();
+  if (!body.isMember("accountingUnitId")) {
+    const auto unit = req->getParameter("accountingUnitId");
+    if (!unit.empty())
+      body["accountingUnitId"] = unit;
+  }
   const auto result =
       co_await business_desk::domain_services::EmployeeService::execute(
           op, id, body, number(req->getParameter("pageNo"), 1),
@@ -30,8 +35,9 @@ drogon::Task<drogon::HttpResponsePtr> handle(drogon::HttpRequestPtr req,
       : code == "validation_error" ? drogon::k400BadRequest
       : code == "unauthorized"     ? drogon::k401Unauthorized
       : code == "forbidden"        ? drogon::k403Forbidden
-      : code == "not_found"        ? drogon::k404NotFound
+      : code == "not_found"       ? drogon::k404NotFound
       : code == "conflict"         ? drogon::k409Conflict
+      : code == "employee_numbering" ? drogon::k400BadRequest
                                    : drogon::k503ServiceUnavailable);
   co_return response;
 }
@@ -43,6 +49,10 @@ EmployeeController::list(drogon::HttpRequestPtr req) {
 drogon::Task<drogon::HttpResponsePtr>
 EmployeeController::options(drogon::HttpRequestPtr req) {
   co_return co_await handle(req, "options", std::string{});
+}
+drogon::Task<drogon::HttpResponsePtr>
+EmployeeController::nextNumber(drogon::HttpRequestPtr req) {
+  co_return co_await handle(req, "next-number", std::string{});
 }
 drogon::Task<drogon::HttpResponsePtr>
 EmployeeController::get(drogon::HttpRequestPtr req, std::string id) {

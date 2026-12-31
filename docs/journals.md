@@ -341,6 +341,12 @@ multi-currency workflow, not the Razor/Bootstrap page or its placeholder actions
   currencies, sum unlike currencies, or use floating-point balance tolerances.
   A missing/invalid rate pauses suggestions; a nonrepresentable six-place amount
   produces a rounding warning rather than a silently fabricated balance.
+- The reverse direction mirrors a typed row 2 into row 1: when the user enters
+  the amount on row 2 first — for example after selecting a foreign account
+  there — row 1's missing side is set to the local equivalent of row 2's
+  balance, converted through row 1's rate (rate 1 for company-local accounts).
+  A missing/invalid rate pauses the equivalent without assuming a rate, and a
+  hand-typed amount on row 1 is never overwritten.
 - Manually editing row 2's amount immediately stops fresh-pair suggestions for
   that row. Existing saved drafts and posted journals are never auto-rebalanced.
   Adding a third row uses the established Add line deficit suggestion instead.
@@ -415,6 +421,7 @@ node --experimental-strip-types test/ledger/journal_descriptions_test.mjs
 node --experimental-strip-types test/ledger/currency_rate_test.mjs
 node --experimental-strip-types test/ledger/journal_rate_display_test.mjs
 node --experimental-strip-types test/ledger/journal_multi_currency_test.mjs
+node --experimental-strip-types test/journals/double_entry_reactive_test.mjs
 JOURNAL_TEST_DATABASE_URL='...' JSONCPP_SOURCE_DIR='...' LIBPQ_LIB_DIR='...' \
   bash test/journals/run_pg.sh
 JOURNAL_BROWSER_DEPS='path-to-playwright-core-and-@sparticuz/chromium' \

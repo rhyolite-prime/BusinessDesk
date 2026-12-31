@@ -45,7 +45,10 @@ export interface LedgerVoucher {
   version?: number
   requestId?: string
   periodId?: string | null
+  /** Settlement component; independent of the withholding classification. */
   taxType?: string
+  /** Goods/Works/services classification for supplier and employee payments. */
+  withholdingTaxType?: string
   taxes?: VoucherTaxes
   baseCurrencyCode?: string
   taxSummary?: VoucherTaxSummary
@@ -121,7 +124,10 @@ export interface CreateLedgerVoucherInput {
   version?: number
   requestId?: string
   periodId?: string | null
+  /** Settlement component; independent of the withholding classification. */
   taxType?: string
+  /** Goods/Works/services classification for supplier and employee payments. */
+  withholdingTaxType?: string
   sourceVoucherId?: string | null
   taxes?: VoucherTaxes
 
@@ -150,6 +156,20 @@ export interface CreateLedgerVoucherInput {
 export interface LedgerVouchersResponse {
   items: LedgerVoucher[]
   total: number
+}
+
+/**
+ * Older ledger responses did not include the unit on every voucher. A scoped
+ * read is authoritative, so fill only missing metadata; never overwrite an
+ * explicit unit and accidentally make a cross-unit record look current-scope.
+ */
+export function withVoucherAccountingUnit(
+  voucher: LedgerVoucher,
+  accountingUnitId: string,
+): LedgerVoucher {
+  return voucher && !voucher.accountingUnitId && accountingUnitId
+    ? { ...voucher, accountingUnitId }
+    : voucher
 }
 
 export interface VoucherTypeMetadata {

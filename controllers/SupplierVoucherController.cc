@@ -20,7 +20,8 @@ drogon::Task<drogon::HttpResponsePtr> handle(drogon::HttpRequestPtr req,
   }
   auto result =
       co_await business_desk::domain_services::SupplierVoucherService::execute(
-          op, id, body, business_desk::utils::extractAuditIdentity(req));
+          op, id, body, business_desk::utils::extractAuditIdentity(req),
+          req->getParameter("accountingUnitId"));
   auto r = drogon::HttpResponse::newHttpJsonResponse(result.toJson());
   r->addHeader("Cache-Control", "no-store");
   auto code = result.error["code"].asString();

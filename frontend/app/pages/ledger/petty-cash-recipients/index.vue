@@ -6,16 +6,19 @@ import { useLedgerSetup } from '../../../features/ledger/setup-data'
 definePageMeta({ layout: 'admin-ledger' })
 
 const setup = useLedgerSetup()
+const recipients = setup.pettyCashRecipients
 const search = ref('')
 const showForm = ref(false)
 const editingId = ref<string | null>(null)
+const editingVersion = ref(1)
 const deleteTarget = ref<LedgerPettyCashRecipient | null>(null)
 const saveError = ref('')
+const busy = computed(() => setup.pettyCashRecipientsSaving.value)
 const form = reactive({ recipient: '', phoneNo: '', email: '' })
 
 const visibleRecipients = computed(() => {
   const term = search.value.trim().toLowerCase()
-  return [...setup.pettyCashRecipients.value]
+  return [...recipients.value]
     .sort((a, b) => a.recipient.localeCompare(b.recipient))
     .filter((recipient) => !term || `${recipient.recipient} ${recipient.phoneNo} ${recipient.email}`.toLowerCase().includes(term))
 })
@@ -29,12 +32,13 @@ function openCreate() {
 
 function openEdit(recipient: LedgerPettyCashRecipient) {
   editingId.value = recipient.id
+  editingVersion.value = recipient.version ?? 1
   saveError.value = ''
   Object.assign(form, { recipient: recipient.recipient, phoneNo: recipient.phoneNo, email: recipient.email })
   showForm.value = true
 }
 
-function saveRecipient() {
+async function saveRecipient() {
   saveError.value = ''
   const recipient = form.recipient.trim()
   const phoneNo = form.phoneNo.trim()
@@ -55,14 +59,32 @@ function saveRecipient() {
     saveError.value = 'A petty cash recipient with this phone number already exists.'
     return
   }
-  setup.savePettyCashRecipient({ id: editingId.value || undefined, recipient, phoneNo, email })
-  showForm.value = false
+  try {
+    await setup.savePettyCashRecipient({
+      id: editingId.value || undefined,
+      version: editingId.value ? editingVersion.value : undefined,
+      recipient,
+      phoneNo,
+      email,
+    })
+    showForm.value = false
+  } catch (error: any) {
+    // The service owns the directory's rules, including names, emails and phone
+    // numbers already used by another recipient in this business.
+    saveError.value = error?.message || 'This recipient could not be saved.'
+  }
 }
 
-function removeRecipient() {
+async function removeRecipient() {
   if (!deleteTarget.value) return
-  setup.removePettyCashRecipient(deleteTarget.value.id)
-  deleteTarget.value = null
+  try {
+    // A recipient used by a draft petty cash batch is refused by the service.
+    await setup.removePettyCashRecipient(deleteTarget.value.id, deleteTarget.value.version)
+    deleteTarget.value = null
+  } catch (error: any) {
+    saveError.value = error?.message || 'This recipient could not be deleted.'
+    deleteTarget.value = null
+  }
 }
 
 function initials(name: string) {
@@ -83,7 +105,8 @@ function initials(name: string) {
 
     <div class="flex items-start gap-3 rounded-xl border border-brand-200 bg-brand-50/70 px-4 py-3 text-xs text-brand-900 dark:border-brand-900/60 dark:bg-brand-950/30 dark:text-brand-200">
       <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-100 text-[10px] font-bold dark:bg-brand-900/60">i</span>
-      <p><span class="font-semibold">Preview mode:</span> recipient changes are held in local workspace demo data until the setup API is connected.</p>
+      <p><span class="font-semibold">{{ setup.pettyCashRecipientsLoading.value ? 'Loading recipients…' : 'Saved to this business' }}</span>
+        <span v-if="setup.pettyCashRecipientsError.value" class="mt-1 block text-rose-700 dark:text-rose-300">{{ setup.pettyCashRecipientsError.value }}</span></p>
     </div>
 
     <section class="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-[#15201e]">
@@ -166,7 +189,7 @@ function initials(name: string) {
     <div v-if="deleteTarget" class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]" role="presentation" @click.self="deleteTarget = null">
       <section role="dialog" aria-modal="true" aria-labelledby="petty-recipient-delete-title" class="w-full max-w-[420px] rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#172321]">
         <h2 id="petty-recipient-delete-title" class="text-base font-semibold text-slate-900 dark:text-white">Delete recipient?</h2>
-        <p class="mt-2 text-sm text-slate-500">“{{ deleteTarget.recipient }}” will be removed from the local recipient directory.</p>
+        <p class="mt-2 text-sm text-slate-500">“{{ deleteTarget.recipient }}” will be removed from this business’s petty cash recipient directory.</p>
         <div class="mt-5 flex justify-end gap-2">
           <button type="button" class="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300" @click="deleteTarget = null">Cancel</button>
           <button type="button" class="h-9 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-700" @click="removeRecipient">Delete recipient</button>

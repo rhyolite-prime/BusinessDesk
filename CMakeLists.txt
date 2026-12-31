@@ -24,7 +24,9 @@ add_executable(${PROJECT_NAME} main.${DEFAULT_SOURCE_EXTENSION}
         domain_services/gl/GlService.cc
         domain_services/preferences/PreferencesService.cc
         domain_services/gl/AccountingPeriodService.cc
+        domain_services/gl/PeriodClosingService.cc
         domain_services/reports/FinancialReportService.cc
+        domain_services/reports/GlTransactionReportService.cc
         domain_services/gl/JournalService.cc
         domain_services/gl/LedgerDashboardService.cc
         domain_services/gl/SupplierVoucherService.cc
@@ -32,25 +34,34 @@ add_executable(${PROJECT_NAME} main.${DEFAULT_SOURCE_EXTENSION}
         domain_services/gl/BudgetService.cc
         domain_services/gl/BankAccountService.cc
         domain_services/gl/ImprestCategoryService.cc
+        domain_services/gl/PettyCashRecipientService.h
+        domain_services/gl/PettyCashRecipientService.cc
+        domain_services/gl/PettyCashService.h
+        domain_services/gl/PettyCashService.cc
         domain_services/gl/DefaultGlNumberService.cc
         domain_services/shared/CompanyProfileService.cc
         domain_services/shared/CostCenterService.cc
+        domain_services/shared/DepartmentService.cc
         domain_services/shared/SystemNumberService.cc
         domain_services/hr/EmployeeService.cc
         domain_services/shared/CustomerService.cc
         domain_services/shared/SupplierService.cc
         domain_services/shared/BankService.cc
         domain_services/shared/CurrencyService.cc
+        domain_services/shared/AccountingUnitGuard.cc
         domain_services/gl/AccountDetailService.cc
         domain_services/gl/AccountControlService.cc
         domain_services/gl/AccountHeadService.cc
         domain_services/gl/AccountingUnitService.cc
+        domain_services/gl/BusinessProvisioningService.cc
         domain_services/hr/HrService.h
         domain_services/hr/HrService.cc
         domain_services/hr/HrWorkflowService.cc
         domain_services/hr/HrProfileService.cc
         domain_services/payroll/PayrollService.h
         domain_services/payroll/PayrollService.cc
+        domain_services/payroll/PayrollSalaryIncrementInternal.h
+        domain_services/payroll/PayrollSalaryIncrements.cc
         domain_services/sm/SchoolService.h
         domain_services/sm/SchoolService.cc
         dto/BaseGlDto.h

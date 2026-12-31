@@ -135,7 +135,7 @@ bool validate(Json::Value &b, bool group, bool update) {
          b["statusId"] == "inactive";
 }
 // Preview never reserves a number. Allocation calls this under the supplier transaction.
-drogon::Task<dto::BaseApiResponse> nextSupplierNumber(DbClientPtr db, const utils::AuditIdentity &who, bool lock) {
+drogon::Task<dto::BaseApiResponse> nextSupplierNumber(DbClientPtr db, const utils::AuditIdentity &who, const std::string &unit, bool lock) {
   auto ready = co_await db->execSqlCoro("SELECT to_regclass('core_system_numbers') IS NOT NULL AS ready");
   if (!ready[0]["ready"].as<bool>()) co_return fail("supplier_numbering", "Configure supplier-account-id in tenant System numbers.");
   auto numbers = co_await db->execSqlCoro(
@@ -143,7 +143,18 @@ drogon::Task<dto::BaseApiResponse> nextSupplierNumber(DbClientPtr db, const util
       "WHERE tenant_id=$1 AND lower(key)='supplier-account-id' AND is_deleted=false ORDER BY id" + std::string(lock ? " FOR UPDATE" : ""), who.tenantId);
   if (numbers.size() != 1) co_return fail("supplier_numbering", "Configure exactly one live supplier-account-id in tenant System numbers.");
   const auto &number = numbers[0];
-  const auto last = number["last_no"].as<int64_t>();
+  // Per-business sequence: seed the unit counter from the tenant high-water
+  // mark once, then continue from the unit's own last issued number.
+  co_await db->execSqlCoro(
+      "INSERT INTO core_unit_system_counters (tenant_id,accounting_unit_id,system_number_id,last_no,created_by,updated_by) "
+      "SELECT $1::uuid,$2::uuid,id,last_no,$3::uuid,$3::uuid FROM core_system_numbers WHERE id=$4::uuid "
+      "ON CONFLICT (tenant_id,accounting_unit_id,system_number_id) DO NOTHING",
+      who.tenantId, unit, who.userId, number["id"].as<std::string>());
+  auto counters = co_await db->execSqlCoro(
+      "SELECT last_no FROM core_unit_system_counters WHERE tenant_id=$1 AND accounting_unit_id=$2 AND system_number_id=$3",
+      who.tenantId, unit, number["id"].as<std::string>());
+  const auto last = counters.empty() ? number["last_no"].as<int64_t>()
+                                     : counters[0]["last_no"].as<int64_t>();
   const auto padding = number["padding"].as<int>();
   if (last < 0 || last >= 2147483647 || padding < 0 || padding > 18)
     co_return fail("supplier_numbering", "Supplier numbering is exhausted or invalid.");
@@ -175,7 +186,7 @@ drogon::Task<dto::BaseApiResponse> nextSupplierNumber(DbClientPtr db, const util
       co_return fail("supplier_numbering", "Supplier account number must fit 80 characters.");
 
     auto reserved = co_await db->execSqlCoro(
-        "SELECT id FROM core_suppliers WHERE tenant_id=$1 AND lower(btrim(account_number))=lower($2) LIMIT 1", who.tenantId, formatted);
+        "SELECT id FROM core_suppliers WHERE tenant_id=$1 AND accounting_unit_id=$3 AND lower(btrim(account_number))=lower($2) LIMIT 1", who.tenantId, formatted, unit);
     if (!reserved.empty()) continue;
     dto::BaseApiResponse result; result.success = true;
     result.result["accountNumber"] = formatted;
@@ -208,10 +219,8 @@ const std::string supplierSelect =
     "END,'currencyName',coalesce(c.name,''),'currencyCode',coalesce(c.code,''),"
     "'vatAccountName',coalesce(v.account_name,''),'creditAccountName',coalesce("
     "a.account_name,''),'debitAccountName',coalesce(d.account_name,''),'"
-    "irsAccountName',coalesce(i.account_name,''),'accountingUnitId',coalesce("
-    "coalesce(a."
-    "accounting_unit_id,d.accounting_unit_id,v.accounting_unit_id,i.accounting_"
-    "unit_id)::text,''),'accountingUnitName',coalesce(u.name,''))::text AS "
+    "irsAccountName',coalesce(i.account_name,''),'accountingUnitId',"
+    "s.accounting_unit_id::text,'accountingUnitName',coalesce(u.name,''))::text AS "
     "record  FROM core_suppliers s LEFT JOIN core_supplier_groups g ON "
     "g.id=s.supplier_group_id AND g.tenant_id=s.tenant_id AND "
     "g.is_deleted=false LEFT JOIN core_currencies c ON c.id=s.currency_id AND "
@@ -222,14 +231,14 @@ const std::string supplierSelect =
     "d.tenant_id=s.tenant_id AND d.is_deleted=false LEFT JOIN gl_accounts i ON "
     "i.id=s.irs_account_id AND i.tenant_id=s.tenant_id AND i.is_deleted=false "
     "LEFT JOIN core_accounting_units u ON "
-    "u.id=coalesce(a.accounting_unit_id,d.accounting_unit_id,v.accounting_unit_"
-    "id,i.accounting_unit_id) AND "
+    "u.id=s.accounting_unit_id AND "
     "u.tenant_id=s.tenant_id AND u.is_deleted=false";
 const std::string groupSelect =
     "SELECT "
     "jsonb_build_object('id',s.id,'name',s.name,'version',s.version,'createdAt'"
     ",s.created_at,'createdByUserId',s.created_by_user_id,'lastModifiedAt',s."
-    "last_modified_at,'lastModifiedByUserId',s.last_modified_by_user_id)::text "
+    "last_modified_at,'lastModifiedByUserId',s.last_modified_by_user_id,"
+    "'accountingUnitId',s.accounting_unit_id::text)::text "
     "AS record FROM core_supplier_groups s";
 drogon::Task<dto::BaseApiResponse>
 run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
@@ -250,7 +259,7 @@ run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
   if (actor.empty())
     co_return fail("forbidden", "A live tenant user is required.");
   if (op == "next-number") {
-    auto preview = co_await nextSupplierNumber(db, who, false);
+    auto preview = co_await nextSupplierNumber(db, who, unit, false);
     if (preview.success) { preview.result.removeMember("sequenceId"); preview.result.removeMember("nextNo"); }
     co_return preview;
   }
@@ -260,7 +269,7 @@ run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
     std::string source, where, label;
     if (kind == "groups") {
       source = "core_supplier_groups x";
-      where = "x.tenant_id=$1 AND x.is_deleted=false AND $3::text IS NOT NULL";
+      where = "x.tenant_id=$1 AND x.is_deleted=false AND x.accounting_unit_id::text=$3";
       label = "x.name";
     } else if (kind == "currencies") {
       source = "core_currencies x";
@@ -272,7 +281,7 @@ run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
                "u.id=x.accounting_unit_id AND u.tenant_id=x.tenant_id AND "
                "u.is_deleted=false AND u.is_active=true";
       where = "x.tenant_id=$1 AND x.is_deleted=false AND x.status='active' AND "
-              "($3::text='' OR x.accounting_unit_id::text=$3)";
+              "x.accounting_unit_id::text=$3";
       if (kind == "credits")
         where += " AND x.standard_account_type=1";
       label = "u.name||' · '||x.account_number||' — '||x.account_name";
@@ -304,7 +313,7 @@ run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
                       base = group ? groupSelect : supplierSelect;
     if (op == "list") {
       const std::string filter =
-          " WHERE s.tenant_id=$1 AND s.is_deleted=false AND "
+          " WHERE s.tenant_id=$1 AND s.accounting_unit_id=$3 AND s.is_deleted=false AND "
           "(strpos(lower(s.name),lower($2))>0" +
           std::string(group ? ""
                             : " OR strpos(lower(s.account_number),lower($2))>0 "
@@ -312,19 +321,19 @@ run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
           ")";
       auto total = co_await db->execSqlCoro("SELECT count(*) AS total FROM " +
                                                 table + " s" + filter,
-                                            who.tenantId, query);
+                                            who.tenantId, query, unit);
       auto rows = co_await db->execSqlCoro(
           base + filter +
-              " ORDER BY lower(s.name),s.id LIMIT $3::bigint OFFSET $4::bigint",
-          who.tenantId, query, limit, offset);
+              " ORDER BY lower(s.name),s.id LIMIT $4::bigint OFFSET $5::bigint",
+          who.tenantId, query, unit, limit, offset);
       r.result["data"] = Json::arrayValue;
       for (const auto &row : rows)
         r.result["data"].append(parse(row["record"].as<std::string>()));
       r.result["totalCount"] = Json::Int64(total[0]["total"].as<int64_t>());
     } else if (op == "get") {
       auto rows = co_await db->execSqlCoro(
-          base + " WHERE s.tenant_id=$1 AND s.id=$2 AND s.is_deleted=false",
-          who.tenantId, id);
+          base + " WHERE s.tenant_id=$1 AND s.id=$2 AND s.accounting_unit_id=$3 AND s.is_deleted=false",
+          who.tenantId, id, unit);
       if (rows.empty())
         co_return fail("not_found", "Record not found.");
       r.result = parse(rows[0]["record"].as<std::string>());
@@ -342,8 +351,8 @@ run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
       if (!group && (op == "create" || op == "update")) {
         auto groups = co_await db->execSqlCoro(
             "SELECT id FROM core_supplier_groups WHERE tenant_id=$1 AND id=$2 "
-            "AND is_deleted=false FOR SHARE",
-            who.tenantId, b["supplierGroupId"].asString());
+            "AND accounting_unit_id=$3 AND is_deleted=false FOR SHARE",
+            who.tenantId, b["supplierGroupId"].asString(), unit);
         // Any supplied default can establish unit scope; no default is
         // required.
         std::string anchor, selectedUnitId;
@@ -423,8 +432,8 @@ run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
                                     "coalesce(irs_account_id::text,'') AS "
                                     "irs_account_id") +
                 " FROM " + table +
-                " WHERE tenant_id=$1 AND id=$2 AND is_deleted=false FOR UPDATE",
-            who.tenantId, id);
+                " WHERE tenant_id=$1 AND id=$2 AND accounting_unit_id=$3 AND is_deleted=false FOR UPDATE",
+            who.tenantId, id, unit);
         if (rows.empty())
           co_return fail("not_found", "Record not found.");
         if ((op == "update" || (op == "delete" && b.isMember("version"))) &&
@@ -458,8 +467,8 @@ run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
         if (group) {
           auto used = co_await db->execSqlCoro(
               "SELECT id FROM core_suppliers WHERE tenant_id=$1 AND "
-              "supplier_group_id=$2 AND is_deleted=false LIMIT 1",
-              who.tenantId, id);
+              "supplier_group_id=$2 AND accounting_unit_id=$3 AND is_deleted=false LIMIT 1",
+              who.tenantId, id, unit);
           if (!used.empty())
             co_return fail("conflict",
                            "Move or delete the group's suppliers first.");
@@ -503,20 +512,27 @@ run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
           for (int attempt = 0; attempt < 100; ++attempt) {
             dto::BaseApiResponse number;
             if (automatic) {
-              number = co_await nextSupplierNumber(db, who, true);
+              number = co_await nextSupplierNumber(db, who, unit, true);
               if (!number.success) co_return number;
               b["accountNumber"] = number.result["accountNumber"];
             }
             auto rows = co_await db->execSqlCoro(
                 "INSERT INTO " + table + "(tenant_id,created_by_user_id," + cols +
-                    ") VALUES($1,$2," + values + ")" +
-                    std::string(automatic ? " ON CONFLICT (tenant_id,lower(btrim(account_number))) DO NOTHING" : "") + " RETURNING id",
-                who.tenantId, who.userId, Json::FastWriter().write(b));
+                    ",accounting_unit_id) VALUES($1,$2," + values + ",$4::uuid)" +
+                    std::string(automatic ? " ON CONFLICT (tenant_id,accounting_unit_id,lower(btrim(account_number))) DO NOTHING" : "") + " RETURNING id",
+                who.tenantId, who.userId, Json::FastWriter().write(b), unit);
             if (rows.empty()) continue;
             id = rows[0]["id"].as<std::string>();
-            if (automatic) co_await db->execSqlCoro(
-                "UPDATE core_system_numbers SET last_no=$2,last_modified_at=now(),last_modified_by_user_id=$3 WHERE id=$1 AND tenant_id=$4",
-                number.result["sequenceId"].asString(), number.result["nextNo"].asInt(), who.userId, who.tenantId);
+            if (automatic) {
+              co_await db->execSqlCoro(
+                  "INSERT INTO core_unit_system_counters (tenant_id,accounting_unit_id,system_number_id,last_no,created_by,updated_by) "
+                  "VALUES ($1,$2,$3,$4,$5,$5) ON CONFLICT (tenant_id,accounting_unit_id,system_number_id) "
+                  "DO UPDATE SET last_no=GREATEST(core_unit_system_counters.last_no,$4),updated_at=now(),updated_by=$5",
+                  who.tenantId, unit, number.result["sequenceId"].asString(), number.result["nextNo"].asInt(), who.userId);
+              co_await db->execSqlCoro(
+                  "UPDATE core_system_numbers SET last_no=GREATEST(last_no,$2),last_modified_at=now(),last_modified_by_user_id=$3 WHERE id=$1 AND tenant_id=$4",
+                  number.result["sequenceId"].asString(), number.result["nextNo"].asInt(), who.userId, who.tenantId);
+            }
             break;
           }
           if (id.empty()) co_return fail("supplier_numbering", "Supplier number allocation is busy. Retry saving.");
@@ -524,11 +540,11 @@ run(DbClientPtr db, std::string op, bool group, std::string id, Json::Value b,
           co_await db->execSqlCoro(
               "UPDATE " + table + " SET " + assign +
                   ",last_modified_at=now(),last_modified_by_user_id=$4,version="
-                  "version+1 WHERE tenant_id=$1 AND id=$2 AND is_deleted=false",
-              who.tenantId, id, Json::FastWriter().write(b), who.userId);
+                  "version+1 WHERE tenant_id=$1 AND id=$2 AND accounting_unit_id=$5 AND is_deleted=false",
+              who.tenantId, id, Json::FastWriter().write(b), who.userId, unit);
         auto saved = co_await db->execSqlCoro(
-            base + " WHERE s.tenant_id=$1 AND s.id=$2 AND s.is_deleted=false",
-            who.tenantId, id);
+            base + " WHERE s.tenant_id=$1 AND s.id=$2 AND s.accounting_unit_id=$3 AND s.is_deleted=false",
+            who.tenantId, id, unit);
         r.result = parse(saved[0]["record"].as<std::string>());
       }
     }
@@ -559,6 +575,9 @@ SupplierService::execute(std::string op, bool group, std::string id,
       query.size() > 200 || query.find('\0') != std::string::npos ||
       (!unit.empty() && !uuid(unit)))
     co_return fail("validation_error", "Invalid record or list parameters.");
+  // Currency lookups are tenant-global; everything else is business-scoped.
+  if (!(op == "options" && kind == "currencies") && !uuid(unit))
+    co_return fail("validation_error", "Accounting unit scope is required.");
   if (op == "options" && (kind != "groups" && kind != "currencies" &&
                           kind != "accounts" && kind != "credits"))
     co_return fail("validation_error", "Invalid lookup kind.");
@@ -579,14 +598,17 @@ SupplierService::execute(std::string op, bool group, std::string id,
     auto db = drogon::app().getDbClient();
     auto ready = co_await db->execSqlCoro(
         "SELECT to_regclass('core_suppliers') IS NOT NULL AND "
-        "to_regclass('core_supplier_groups') IS NOT NULL AND NOT EXISTS("
+        "to_regclass('core_supplier_groups') IS NOT NULL AND "
+        "to_regclass('core_unit_system_counters') IS NOT NULL AND "
+        "EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('core_suppliers') "
+        "AND attname='accounting_unit_id' AND NOT attisdropped) AND NOT EXISTS("
         "SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('core_suppliers') "
         "AND attname IN ('buying_rate','selling_rate') "
         "AND NOT attisdropped) AS ready");
     if (!ready[0]["ready"].as<bool>())
       co_return fail("schema_not_ready",
                      "Apply migrations through "
-                     "023_drop_customer_supplier_rates.sql.");
+                     "052_shared_config_units.sql.");
     auto optionalReady = co_await db->execSqlCoro(
         "SELECT NOT EXISTS(SELECT 1 FROM pg_attribute WHERE "
         "attrelid=to_regclass('core_suppliers') "

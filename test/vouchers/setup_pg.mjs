@@ -17,4 +17,5 @@ try {
   for (const suffix of ['.sql', '.down.sql', '.sql']) await db.query(readFileSync(new URL('../../database/migrations/023_drop_customer_supplier_rates' + suffix, import.meta.url), 'utf8'))
   for (const suffix of ['.sql', '.down.sql', '.sql']) await db.query(readFileSync(new URL('../../database/migrations/043_customer_receipt_system_number' + suffix, import.meta.url), 'utf8'))
   for (const suffix of ['.sql', '.down.sql', '.sql']) await db.query(readFileSync(new URL('../../database/migrations/044_voucher_source_voucher_id' + suffix, import.meta.url), 'utf8'))
+  for (const suffix of ['.sql', '.down.sql', '.sql']) await db.query(readFileSync(new URL('../../database/migrations/055_voucher_withholding_tax_type' + suffix, import.meta.url), 'utf8'))
 } finally { await db.end() }

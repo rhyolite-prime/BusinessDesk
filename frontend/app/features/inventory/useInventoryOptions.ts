@@ -30,7 +30,7 @@ export function useInventoryOptions() {
       api.categories.options(),
       api.warehouses.list(unit, '', 1, 100),
       api.binLocations.list({ accountingUnitId: unit, size: 200 }),
-      api.request<{ data: { id: string; name: string }[] }>('/api/shared/suppliers', { query: { pageNo: 1, pageSize: 200 } }),
+      api.request<{ data: { id: string; name: string }[] }>('/api/shared/suppliers', { query: { pageNo: 1, pageSize: 200, accountingUnitId: unit } }),
     ])
     items.value = i.items.map((r) => ({ value: r.id, label: `${r.itemCode} — ${r.name}` }))
     itemBaseUom.value = Object.fromEntries(i.items.map((r) => [r.id, r.baseUomId || '']))

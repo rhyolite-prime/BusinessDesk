@@ -1,8 +1,59 @@
-// Mirrors the backend's editable EmployeeFields contract. Numeric amounts stay strings.
+// Editable employee fields shared by the payroll, ledger and HR directory.
+// Derived catalog names and the internal HR user link are server-owned and are
+// intentionally absent from this public, client-editable contract.
+export const employeeOptionLists = {
+  titles: ['Mr', 'Mrs', 'Ms', 'Miss', 'Dr', 'Prof', 'Mx', 'Manager', 'Director'],
+  genders: ['Female', 'Male', 'Other', 'Non-binary', 'Prefer not to say'],
+  maritalStatuses: [
+    'Single',
+    'Married',
+    'Divorced',
+    'Widowed',
+    'Separated',
+    'Cohabiting',
+    'Prefer not to say',
+  ],
+  religions: [
+    'Christian',
+    'Islam',
+    'Traditional',
+    'Hindu',
+    'None',
+    'Other',
+    'Prefer not to say',
+  ],
+  nationalities: [
+    'Ghanaian',
+    'Nigerian',
+    'British',
+    'American',
+    'Canadian',
+    'Indian',
+    'Chinese',
+    'German',
+    'French',
+    'Other',
+  ],
+} as const
+
+export type EmployeeStaticOptionsKey = keyof typeof employeeOptionLists
+export type EmployeeDynamicOptionsKey =
+  | 'departments'
+  | 'categories'
+  | 'statuses'
+  | 'salaryGrades'
+  | 'salaryNotches'
+  | 'ranks'
+export type EmployeeOptionsKey = EmployeeStaticOptionsKey | EmployeeDynamicOptionsKey
+export interface EmployeeOption {
+  value: string
+  label: string
+}
+
 export const employeeFields = [
   {
     key: 'employeeIdentifier',
-    label: 'Employee identifier',
+    label: 'Employee ID',
     group: 'Employment',
     kind: 'text',
     max: 20,
@@ -49,28 +100,31 @@ export const employeeFields = [
     key: 'title',
     label: 'Title',
     group: 'Employment',
-    kind: 'text',
+    kind: 'select',
     max: 50,
     required: false,
     nullable: false,
+    optionsKey: 'titles',
   },
   {
     key: 'gender',
     label: 'Gender',
     group: 'Personal',
-    kind: 'text',
+    kind: 'select',
     max: 10,
     required: false,
     nullable: false,
+    optionsKey: 'genders',
   },
   {
     key: 'status',
-    label: 'Employee status code',
+    label: 'Employee status',
     group: 'Employment',
-    kind: 'int',
+    kind: 'select',
     max: 0,
     required: false,
-    nullable: false,
+    nullable: true,
+    optionsKey: 'statuses',
   },
   {
     key: 'cityOrLocation',
@@ -92,39 +146,23 @@ export const employeeFields = [
   },
   {
     key: 'departmentId',
-    label: 'Department reference UUID',
+    label: 'Department',
     group: 'Classifications',
-    kind: 'uuid',
+    kind: 'select',
     max: 0,
     required: false,
     nullable: true,
-  },
-  {
-    key: 'departmentName',
-    label: 'Department name',
-    group: 'Classifications',
-    kind: 'text',
-    max: 150,
-    required: false,
-    nullable: false,
+    optionsKey: 'departments',
   },
   {
     key: 'categoryId',
-    label: 'Category reference UUID',
+    label: 'Category',
     group: 'Classifications',
-    kind: 'uuid',
+    kind: 'select',
     max: 0,
     required: false,
     nullable: true,
-  },
-  {
-    key: 'categoryName',
-    label: 'Category name',
-    group: 'Classifications',
-    kind: 'text',
-    max: 150,
-    required: false,
-    nullable: false,
+    optionsKey: 'categories',
   },
   {
     key: 'dateAppointed',
@@ -137,66 +175,33 @@ export const employeeFields = [
   },
   {
     key: 'salaryGradeId',
-    label: 'Salary grade reference UUID',
+    label: 'Salary grade',
     group: 'Classifications',
-    kind: 'uuid',
+    kind: 'select',
     max: 0,
     required: false,
     nullable: true,
-  },
-  {
-    key: 'salaryGradeName',
-    label: 'Salary grade name',
-    group: 'Classifications',
-    kind: 'text',
-    max: 150,
-    required: false,
-    nullable: false,
+    optionsKey: 'salaryGrades',
   },
   {
     key: 'salaryNotchId',
-    label: 'Salary notch reference UUID',
+    label: 'Salary grade / notch',
     group: 'Classifications',
-    kind: 'uuid',
+    kind: 'select',
     max: 0,
     required: false,
     nullable: true,
-  },
-  {
-    key: 'salaryNotchName',
-    label: 'Salary notch name',
-    group: 'Classifications',
-    kind: 'text',
-    max: 150,
-    required: false,
-    nullable: false,
+    optionsKey: 'salaryNotches',
   },
   {
     key: 'rankId',
-    label: 'Rank reference UUID',
+    label: 'Rank',
     group: 'Classifications',
-    kind: 'uuid',
+    kind: 'select',
     max: 0,
     required: false,
     nullable: true,
-  },
-  {
-    key: 'rankName',
-    label: 'Rank name',
-    group: 'Classifications',
-    kind: 'text',
-    max: 150,
-    required: false,
-    nullable: false,
-  },
-  {
-    key: 'taxIdentificationNo',
-    label: 'Tax identification number',
-    group: 'Identity',
-    kind: 'text',
-    max: 20,
-    required: false,
-    nullable: false,
+    optionsKey: 'ranks',
   },
   {
     key: 'dateOfBirth',
@@ -220,28 +225,31 @@ export const employeeFields = [
     key: 'maritalStatus',
     label: 'Marital status',
     group: 'Personal',
-    kind: 'text',
+    kind: 'select',
     max: 20,
     required: false,
     nullable: false,
+    optionsKey: 'maritalStatuses',
   },
   {
     key: 'religion',
     label: 'Religion',
     group: 'Personal',
-    kind: 'text',
+    kind: 'select',
     max: 100,
     required: false,
     nullable: false,
+    optionsKey: 'religions',
   },
   {
     key: 'nationality',
     label: 'Nationality',
     group: 'Personal',
-    kind: 'text',
+    kind: 'select',
     max: 100,
     required: false,
     nullable: false,
+    optionsKey: 'nationalities',
   },
   {
     key: 'hometown',
@@ -276,69 +284,6 @@ export const employeeFields = [
     group: 'Contact',
     kind: 'text',
     max: 100,
-    required: false,
-    nullable: false,
-  },
-  {
-    key: 'nationalIdentificationNo',
-    label: 'National identification number',
-    group: 'Identity',
-    kind: 'text',
-    max: 20,
-    required: false,
-    nullable: false,
-  },
-  {
-    key: 'nationalHealthInsuranceNo',
-    label: 'National health insurance number',
-    group: 'Identity',
-    kind: 'text',
-    max: 20,
-    required: false,
-    nullable: false,
-  },
-  {
-    key: 'driverLicenseNo',
-    label: 'Driver licence number',
-    group: 'Identity',
-    kind: 'text',
-    max: 20,
-    required: false,
-    nullable: false,
-  },
-  {
-    key: 'driverLicenseIssueDate',
-    label: 'Driver licence issue date',
-    group: 'Identity',
-    kind: 'date',
-    max: 0,
-    required: false,
-    nullable: true,
-  },
-  {
-    key: 'driverLicenseExpiryDate',
-    label: 'Driver licence expiry date',
-    group: 'Identity',
-    kind: 'date',
-    max: 0,
-    required: false,
-    nullable: true,
-  },
-  {
-    key: 'identityType',
-    label: 'Identity type',
-    group: 'Identity',
-    kind: 'text',
-    max: 50,
-    required: false,
-    nullable: false,
-  },
-  {
-    key: 'identityNo',
-    label: 'Identity number',
-    group: 'Identity',
-    kind: 'text',
-    max: 20,
     required: false,
     nullable: false,
   },
@@ -405,21 +350,13 @@ export const employeeFields = [
     required: false,
     nullable: false,
   },
-  {
-    key: 'userId',
-    label: 'Linked user UUID',
-    group: 'Employment',
-    kind: 'uuid',
-    max: 0,
-    required: false,
-    nullable: true,
-  },
 ] as const
-export type EmployeeKey = (typeof employeeFields)[number]['key']
-export type EmployeeForm = Record<
-  EmployeeKey,
-  string | number | string[] | null
->
+
+export type EmployeeField = (typeof employeeFields)[number]
+export type EmployeeKey = EmployeeField['key']
+export type EmployeeValue = string | number | string[] | null
+export type EmployeeForm = Record<EmployeeKey, EmployeeValue>
+
 export interface EmployeeSummary {
   id: string
   version: number
@@ -429,26 +366,38 @@ export interface EmployeeSummary {
   lastName: string
   departmentName: string
   categoryName: string
-  status: number
+  status: string | null
+  statusName: string
 }
+
 export type EmployeeRecord = EmployeeForm &
-  EmployeeSummary & { createdAt: string; lastModifiedAt: string | null }
+  EmployeeSummary & {
+    createdAt: string
+    createdByUserId?: string | null
+    lastModifiedAt: string | null
+    lastModifiedByUserId?: string | null
+    salaryGradeName: string
+    salaryNotchName: string
+    rankName: string
+  }
+
 export function blankEmployee(): EmployeeForm {
   return Object.fromEntries(
-    employeeFields.map((f) => [
-      f.key,
-      f.kind === 'array'
+    employeeFields.map((field) => [
+      field.key,
+      field.kind === 'array'
         ? []
-        : f.kind === 'int'
+        : field.kind === 'int'
           ? 0
-          : f.kind === 'decimal'
+          : field.kind === 'decimal'
             ? '0'
-            : f.nullable
+            : field.nullable
               ? null
               : '',
     ]),
-  ) as EmployeeForm
+  ) as unknown as EmployeeForm
 }
+
 export function employeePayload(
   form: EmployeeForm,
   arrays: Record<string, string>,
@@ -457,22 +406,25 @@ export function employeePayload(
   const result: Record<string, unknown> = {}
   for (const field of employeeFields) {
     const value = form[field.key]
-    result[field.key] =
-      field.kind === 'array'
-        ? (arrays[field.key] || '')
-            .split('\n')
-            .map((v) => v.trim())
-            .filter(Boolean)
-        : field.kind === 'int'
-          ? String(value).trim()
-            ? Number(value)
-            : null
-          : field.nullable && !value
-            ? null
-            : value
+    if (field.kind === 'array') {
+      result[field.key] = (arrays[field.key] || '')
+        .split('\n')
+        .map((item) => item.trim())
+        .filter(Boolean)
+    } else if (field.kind === 'int') {
+      result[field.key] =
+        value === null || !String(value).trim() ? null : Number(value)
+    } else if (field.kind === 'select' && field.nullable && !value) {
+      result[field.key] = null
+    } else {
+      result[field.key] = value
+    }
   }
   if (version !== undefined) result.version = version
   return result
 }
-export const employeeName = (e: EmployeeSummary) =>
-  [e.firstName, e.otherName, e.lastName].filter(Boolean).join(' ')
+
+export const employeeName = (employee: EmployeeSummary) =>
+  [employee.firstName, employee.otherName, employee.lastName]
+    .filter(Boolean)
+    .join(' ')

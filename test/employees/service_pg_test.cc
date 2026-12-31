@@ -3,6 +3,7 @@
 #include "Roles.h"
 #include "Tenants.h"
 #include "Users.h"
+#include "CoreAccountingUnits.h"
 #include "domain_services/hr/EmployeeFields.h"
 #include "domain_services/hr/EmployeeService.h"
 
@@ -14,6 +15,9 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+
+using namespace drogon_model::BusinessDesk;
+using drogon::orm::CoroMapper;
 // Stable libpq C ABI subset: avoids requiring distro libpq development headers.
 extern "C" {
 struct pg_conn;
@@ -40,6 +44,10 @@ const std::string tenant = "c6988bed-87d6-4058-ab95-5a833c27d513",
                   actor = "20000000-0000-4000-8000-000000000001";
 const std::string other = "10000000-0000-4000-8000-000000000002",
                   actor2 = "20000000-0000-4000-8000-000000000002";
+const std::string unit = "30000000-0000-4000-8000-000000000001",
+                  otherUnit = "30000000-0000-4000-8000-000000000002",
+                  secondUnit = "30000000-0000-4000-8000-000000000003",
+                  payrollStatus = "60000000-0000-4000-8000-000000000001";
 int checks = 0;
 void check(bool value, const char *label) {
   if (!value)
@@ -51,6 +59,8 @@ business_desk::dto::BaseApiResponse call(std::string op, std::string id = "",
                                          AuditIdentity who = {tenant, actor},
                                          int page = 1, int size = 20,
                                          std::string query = "") {
+  if (!body.isMember("accountingUnitId"))
+    body["accountingUnitId"] = who.tenantId == other ? otherUnit : unit;
   return EmployeeService::execute(op, id, body, page, size, query, who).get();
 }
 Json::Value editable(const Json::Value &result) {
@@ -127,6 +137,17 @@ int main() {
   };
   sql("SET search_path TO employees_test");
   drogon::app().getDbClient()->execute = sql;
+  // AccountingUnitGuard uses the ORM seam; keep its rows in sync with the
+  // disposable SQL schema used by the rest of this integration test.
+  CoreAccountingUnits currentUnit, foreignUnit;
+  currentUnit.setId(unit); currentUnit.setTenantId(tenant);
+  currentUnit.setIsActive(true); currentUnit.setIsDeleted(false);
+  foreignUnit.setId(otherUnit); foreignUnit.setTenantId(other);
+  foreignUnit.setIsActive(true); foreignUnit.setIsDeleted(false);
+  CoreAccountingUnits secondUnitRow;
+  secondUnitRow.setId(secondUnit); secondUnitRow.setTenantId(tenant);
+  secondUnitRow.setIsActive(true); secondUnitRow.setIsDeleted(false);
+  CoroMapper<CoreAccountingUnits>::rows = {currentUnit, foreignUnit, secondUnitRow};
   auto list = call("list");
   check(list.success && list.result["totalCount"].asInt() == 5,
         "five seeded employee records visible");
@@ -143,6 +164,42 @@ int main() {
         "cross-tenant directory isolation");
   const std::string seedId = "e0190000-0000-4000-8000-000000000001",
                     regular = "20000000-0000-4000-8000-000000000003";
+  auto refs = sql("SELECT department_id,category_id,salary_grade_id,salary_notch_id,rank_id "
+                  "FROM hr_employee_biodata WHERE id=$1", {seedId});
+  const std::string departmentId = refs[0]["department_id"].as<std::string>(),
+                    categoryId = refs[0]["category_id"].as<std::string>(),
+                    gradeId = refs[0]["salary_grade_id"].as<std::string>(),
+                    notchId = refs[0]["salary_notch_id"].as<std::string>(),
+                    rankId = refs[0]["rank_id"].as<std::string>();
+  const std::string secondDepartment = "40000000-0000-4000-8000-000000000004",
+                    secondCategory = "40000000-0000-4000-8000-000000000005",
+                    secondRank = "40000000-0000-4000-8000-000000000006",
+                    secondGrade = "50000000-0000-4000-8000-000000000002",
+                    secondNotch = "50000000-0000-4000-8000-000000000003";
+  sql("INSERT INTO core_departments(id,tenant_id,accounting_unit_id,name,created_by_user_id) "
+      "VALUES($1,$2,$3,'Finance',$4)",
+      {secondDepartment, tenant, secondUnit, actor});
+  sql("INSERT INTO pay_employee_categories(id,tenant_id,accounting_unit_id,name) "
+      "VALUES($1,$2,$3,'Permanent')",
+      {secondCategory, tenant, secondUnit});
+  sql("INSERT INTO pay_employee_ranks(id,tenant_id,accounting_unit_id,name) "
+      "VALUES($1,$2,$3,'Staff')",
+      {secondRank, tenant, secondUnit});
+  sql("INSERT INTO pay_salary_grades(id,tenant_id,accounting_unit_id,name) "
+      "VALUES($1,$2,$3,'General')",
+      {secondGrade, tenant, secondUnit});
+  sql("INSERT INTO pay_salary_notches(id,tenant_id,accounting_unit_id,salary_grade_id,notch) "
+      "VALUES($1,$2,$3,$4,'Step 1')",
+      {secondNotch, tenant, secondUnit, secondGrade});
+  sql("INSERT INTO pay_employee_statuses(id,tenant_id,accounting_unit_id,name,is_default) "
+      "VALUES($1,$2,$3,'Active',true)", {payrollStatus, tenant, unit});
+  sql("INSERT INTO pay_salary_grades(id,tenant_id,accounting_unit_id,name) "
+      "VALUES('70000000-0000-4000-8000-000000000001',$1,$2,'Other grade')",
+      {tenant, unit});
+  sql("INSERT INTO pay_salary_notches(id,tenant_id,accounting_unit_id,salary_grade_id,notch) "
+      "VALUES('80000000-0000-4000-8000-000000000001',$1,$2,"
+      "'70000000-0000-4000-8000-000000000001','Other notch')",
+      {tenant, unit});
   check(call("get", seedId, {}, {other, actor2}).error["code"] == "not_found",
         "cross-tenant detail denied");
   check(call("get", seedId, {}, {tenant, regular}).error["code"] == "forbidden",
@@ -150,12 +207,13 @@ int main() {
   auto options = call("options", "", {}, {tenant, regular});
   check(options.success && options.result["data"].size() == 5,
         "ordinary tenant user may load minimal payee identities");
-  check(options.result["data"][0].size() == 4 &&
-            !options.result["data"][0].isMember("personalEmail"),
-        "payee options contain no personal/health data");
+  check(options.result["data"][0].size() == 6 &&
+            !options.result["data"][0].isMember("personalEmail") &&
+            !options.result["data"][0].isMember("userId") &&
+            (options.result["data"][0]["status"].isNull() ||
+             options.result["data"][0]["status"].isString()),
+        "payee options contain only scoped UUID/null-status identities");
   // Explicit employee-read role, resolved through production PermissionService.
-  using namespace drogon_model::BusinessDesk;
-  using drogon::orm::CoroMapper;
   Users u;
   u.setId(regular);
   u.setTenantId(tenant);
@@ -186,9 +244,12 @@ int main() {
   b["languages"].append("English");
   b["healthIssues"] = Json::arrayValue;
   b["healthIssues"].append("Synthetic test fixture");
-  b["userId"] = regular;
-  b["departmentName"] = "Finance";
-  b["departmentId"] = "40000000-0000-4000-8000-000000000001";
+  b["departmentId"] = departmentId;
+  b["categoryId"] = categoryId;
+  b["salaryGradeId"] = gradeId;
+  b["salaryNotchId"] = notchId;
+  b["rankId"] = rankId;
+  b["status"] = payrollStatus;
   check(call("create", "", b, {tenant, regular}).error["code"] == "forbidden",
         "read-only role cannot create");
   auto created = call("create", "", b);
@@ -203,15 +264,23 @@ int main() {
   check(created.result["languages"][0] == "English" &&
             created.result["healthIssues"][0] == "Synthetic test fixture",
         "JSONB collections round-trip");
-  check(created.result["userId"] == regular &&
-            created.result["departmentId"] == b["departmentId"],
-        "UUID references round-trip");
+  check(!created.result.isMember("userId") &&
+            created.result["departmentId"] == b["departmentId"] &&
+            created.result["status"] == payrollStatus &&
+            created.result["accountingUnitId"] == unit,
+        "scoped UUID references round-trip without exposing userId");
+  // The link is internal/server-owned, not an editable public field. Assign it
+  // directly as an HR/auth integration would, then prove updates preserve it.
+  sql("UPDATE hr_employee_biodata SET user_id=$1 WHERE id=$2", {regular, id});
   auto update = editable(created.result);
   update["otherName"] = "Updated";
   auto changed = call("update", id, update);
   check(changed.success && changed.result["version"] == 2,
         "update with optimistic version");
   check(changed.result["lastModifiedByUserId"] == actor, "server update audit");
+  auto linked = sql("SELECT user_id FROM hr_employee_biodata WHERE id=$1", {id});
+  check(linked[0]["user_id"].as<std::string>() == regular,
+        "update preserves the internal user link");
   check(call("update", id, update).error["code"] == "conflict",
         "stale update rejected");
   auto forged = b;
@@ -235,10 +304,19 @@ int main() {
            {"medicalExpensesLimit", 1.2},
            {"personalEmail", "bad-email"},
            {"status", -1},
-           {"status", "0"},
+           {"status", "not-a-uuid"},
+           {"status", "10000000-0000-4000-8000-000000000099"},
            {"leaveDaysEntitled", 367},
            {"userId", actor2},
            {"userId", "not-a-uuid"},
+           {"taxIdentificationNo", "legacy"},
+           {"nationalIdentificationNo", "legacy"},
+           {"nationalHealthInsuranceNo", "legacy"},
+           {"driverLicenseNo", "legacy"},
+           {"driverLicenseIssueDate", "2025-01-01"},
+           {"driverLicenseExpiryDate", "2024-01-01"},
+           {"identityType", "legacy"},
+           {"identityNo", "legacy"},
            {"languages", "English"},
            {"employeePhoto", "javascript:alert(1)"}}) {
     auto bad = b;
@@ -246,20 +324,20 @@ int main() {
     check(call("create", "", bad).error["code"] == "validation_error",
           "invalid field rejected");
   }
-  auto dates = b;
-  dates["driverLicenseIssueDate"] = "2025-01-01";
-  dates["driverLicenseExpiryDate"] = "2024-01-01";
-  check(call("create", "", dates).error["code"] == "validation_error",
-        "licence chronology enforced");
+  auto wrongNotch = b;
+  wrongNotch["employeeIdentifier"] = "WRONG-NOTCH";
+  wrongNotch["salaryNotchId"] = "80000000-0000-4000-8000-000000000001";
+  check(call("create", "", wrongNotch).error["code"] == "validation_error",
+        "a notch must belong to the selected salary grade");
+  auto wrongBusiness = b;
+  wrongBusiness["employeeIdentifier"] = "WRONG-BUSINESS";
+  wrongBusiness["accountingUnitId"] = secondUnit;
+  check(call("create", "", wrongBusiness).error["code"] == "validation_error",
+        "setup references cannot cross businesses in the same tenant");
   auto duplicate = b;
   duplicate["employeeIdentifier"] = "emp-crud-001";
-  duplicate["userId"] = Json::nullValue;
   check(call("create", "", duplicate).error["code"] == "conflict",
         "case-insensitive identifier conflict");
-  duplicate = b;
-  duplicate["employeeIdentifier"] = "DIFFERENT";
-  check(call("create", "", duplicate).error["code"] == "conflict",
-        "linked-user uniqueness");
   Json::Value del;
   del["version"] = 2;
   check(call("delete", id, del, {other, actor2}).error["code"] == "not_found",
@@ -315,7 +393,6 @@ int main() {
   check(deletedDenied, "database rejects new deleted-employee imprest links");
   auto pending = b;
   pending["employeeIdentifier"] = "ROLLBACK-EMP";
-  pending["userId"] = Json::nullValue;
   drogon::TestTransaction::failCommit = true;
   auto uncommitted = call("create", "", pending);
   drogon::TestTransaction::failCommit = false;
@@ -374,7 +451,6 @@ int main() {
   CoroMapper<Roles>::rows[0] = role;
   auto writer = b;
   writer["employeeIdentifier"] = "WRITE-PERM-EMP";
-  writer["userId"] = Json::nullValue;
   check(call("create", "", writer, {tenant, regular}).success,
         "employee-write role grants mutation access");
   check(call("list", "", {}, {tenant, regular}).success,
@@ -388,6 +464,125 @@ int main() {
   CoroMapper<Roles>::rows[0] = role;
   check(call("get", seedId, {}, {tenant, regular}).error["code"] == "forbidden",
         "role revocation takes effect immediately");
+
+  // Preview is side-effect free. Allocation happens only in the create
+  // transaction, and a failed commit must not consume the previewed sequence.
+  auto numbering = sql("SELECT id,last_no FROM core_system_numbers "
+                       "WHERE tenant_id=$1 AND module_id=9 "
+                       "AND lower(key)='employee-id'", {tenant});
+  const std::string numberingId = numbering[0]["id"].as<std::string>();
+  auto counterLast = [&]() -> int {
+    auto rows = sql("SELECT last_no FROM core_unit_system_counters "
+                    "WHERE tenant_id=$1 AND accounting_unit_id=$2 "
+                    "AND system_number_id=$3", {tenant, unit, numberingId});
+    return rows.empty() ? -1 : rows[0]["last_no"].as<int>();
+  };
+  auto secondCounterLast = [&]() -> int {
+    auto rows = sql("SELECT last_no FROM core_unit_system_counters "
+                    "WHERE tenant_id=$1 AND accounting_unit_id=$2 "
+                    "AND system_number_id=$3", {tenant, secondUnit, numberingId});
+    return rows.empty() ? -1 : rows[0]["last_no"].as<int>();
+  };
+  const int initialLast = counterLast();
+  auto firstPreview = call("next-number");
+  auto repeatedPreview = call("next-number");
+  check(firstPreview.success && repeatedPreview.success &&
+            firstPreview.result["employeeIdentifier"] ==
+                repeatedPreview.result["employeeIdentifier"] &&
+            counterLast() == initialLast,
+        "Employee ID preview is repeatable and does not consume a number");
+  auto automatic = b;
+  automatic["employeeIdentifier"] = "";
+  automatic["firstName"] = "Automatic";
+  automatic["status"] = Json::nullValue;
+  auto allocated = call("create", "", automatic);
+  const int allocatedLast = counterLast();
+  check(allocated.success &&
+            allocated.result["employeeIdentifier"] ==
+                firstPreview.result["employeeIdentifier"] &&
+            allocated.result["status"].isNull() && allocatedLast > initialLast,
+        "successful creation allocates the previewed UUID-status employee atomically");
+  auto nextPreview = call("next-number");
+  check(nextPreview.success &&
+            nextPreview.result["employeeIdentifier"] !=
+                allocated.result["employeeIdentifier"] &&
+            counterLast() == allocatedLast,
+        "the next preview advances without another allocation");
+
+  // A second business in the same tenant has an independent counter and must
+  // use its own setup references. Pre-existing counters in the first business
+  // are not consumed by either preview or by the second business's allocation.
+  Json::Value secondScope;
+  secondScope["accountingUnitId"] = secondUnit;
+  auto secondPreview = call("next-number", "", secondScope);
+  check(secondPreview.success && secondCounterLast() == -1 &&
+            counterLast() == allocatedLast,
+        "a second-business preview is side-effect free and scoped");
+  auto secondAutomatic = automatic;
+  secondAutomatic["accountingUnitId"] = secondUnit;
+  secondAutomatic["firstName"] = "Second business";
+  secondAutomatic["departmentId"] = secondDepartment;
+  secondAutomatic["categoryId"] = secondCategory;
+  secondAutomatic["salaryGradeId"] = secondGrade;
+  secondAutomatic["salaryNotchId"] = secondNotch;
+  secondAutomatic["rankId"] = secondRank;
+  auto secondAllocated = call("create", "", secondAutomatic);
+  const int secondAllocatedLast = secondCounterLast();
+  check(secondAllocated.success &&
+            secondAllocated.result["employeeIdentifier"] ==
+                secondPreview.result["employeeIdentifier"] &&
+            secondAllocatedLast > -1 && counterLast() == allocatedLast,
+        "each business allocates from its own counter without touching the other");
+  auto firstAfterSecond = call("next-number");
+  auto secondAfterSecond = call("next-number", "", secondScope);
+  check(firstAfterSecond.success && secondAfterSecond.success &&
+            firstAfterSecond.result["employeeIdentifier"] ==
+                nextPreview.result["employeeIdentifier"] &&
+            secondAfterSecond.result["employeeIdentifier"] !=
+                secondAllocated.result["employeeIdentifier"] &&
+            counterLast() == allocatedLast &&
+            secondCounterLast() == secondAllocatedLast,
+        "previews retain independent per-business positions");
+
+  auto failed = automatic;
+  failed["employeeIdentifier"] = "";
+  failed["firstName"] = "Rolled back";
+  const int beforeFailed = counterLast();
+  drogon::TestTransaction::failCommit = true;
+  auto failedCreate = call("create", "", failed);
+  drogon::TestTransaction::failCommit = false;
+  auto rollbackPreview = call("next-number");
+  check(!failedCreate.success && counterLast() == beforeFailed &&
+            rollbackPreview.result["employeeIdentifier"] ==
+                nextPreview.result["employeeIdentifier"],
+        "failed creation rolls back its allocated Employee ID");
+
+  auto optional = b;
+  optional["employeeIdentifier"] = "OPTIONAL-CLASSIFICATIONS";
+  optional["firstName"] = "Optional";
+  for (const auto *key :
+       {"departmentId", "categoryId", "salaryGradeId", "salaryNotchId",
+        "rankId"})
+    optional[key] = Json::nullValue;
+  auto optionalCreated = call("create", "", optional);
+  check(optionalCreated.success &&
+            optionalCreated.result["departmentId"].isNull() &&
+            optionalCreated.result["categoryId"].isNull() &&
+            optionalCreated.result["salaryGradeId"].isNull() &&
+            optionalCreated.result["salaryNotchId"].isNull() &&
+            optionalCreated.result["rankId"].isNull() &&
+            optionalCreated.result["departmentName"] == "" &&
+            optionalCreated.result["categoryName"] == "" &&
+            optionalCreated.result["salaryGradeName"] == "" &&
+            optionalCreated.result["salaryNotchName"] == "" &&
+            optionalCreated.result["rankName"] == "",
+        "classification references are optional and round-trip as NULL");
+  Json::Value optionalDelete;
+  optionalDelete["version"] = optionalCreated.result["version"];
+  check(call("delete", optionalCreated.result["id"].asString(), optionalDelete)
+            .success,
+        "employee with unassigned classifications can be deleted");
+
   sql("UPDATE users SET is_deleted=true WHERE id=$1", {actor});
   check(call("list").error["code"] == "forbidden",
         "deleted actor cannot access employee records");

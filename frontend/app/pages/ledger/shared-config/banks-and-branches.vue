@@ -13,13 +13,16 @@ const form = reactive({ name: '', bankCode: '', contactPerson: '', contactNo: ''
 const versions = [0, 0]
 const fields = [{ key: 'name', label: 'Name', max: 160 }, { key: 'bankCode', label: 'Bank code', max: 40 }, { key: 'contactPerson', label: 'Contact person', max: 160 }, { key: 'contactNo', label: 'Contact number', max: 50 }, { key: 'email', label: 'Email', max: 254 }] as const
 const message = (e: any) => e?.data?.statusMessage || 'Request failed. Please retry.'
+// Banks and branches are listed and written for the active business only.
+const { businessId, ensureBusiness } = useActiveBusiness()
+const unitQuery = () => ({ accountingUnitId: businessId.value })
 const endpoint = (level: number, bankId = selected.value?.id) => level ? `/api/shared/banks/${bankId}/branches` : '/api/shared/banks'
 async function load(level: number) {
   const table = tables[level]!, version = ++versions[level]!, selectedId = selected.value?.id
   if (level && !selected.value) { table.rows = []; table.total = 0; table.pages = 0; return }
   table.loading = true; table.error = ''
   try {
-    const r = await request<{ data: BankRow[]; totalPages: number; totalCount: number }>(endpoint(level), { query: { pageNo: table.page, pageSize: 20, query: table.query } })
+    const r = await request<{ data: BankRow[]; totalPages: number; totalCount: number }>(endpoint(level), { query: { pageNo: table.page, pageSize: 20, query: table.query, accountingUnitId: businessId.value } })
     if (versions[level] !== version) return
     table.rows = r.data; table.pages = r.totalPages; table.total = r.totalCount
     if (table.page > Math.max(1, table.pages)) { table.page = Math.max(1, table.pages); void load(level) }
@@ -54,7 +57,7 @@ async function open(level: number, row?: BankRow) {
   saving.value = true; formError.value = ''; tables[level]!.error = ''
   const bankId = selected.value?.id
   try {
-    const data = row ? await request<BankRow>(`${endpoint(level, bankId)}/${row.id}`) : null
+    const data = row ? await request<BankRow>(`${endpoint(level, bankId)}/${row.id}`, { query: unitQuery() }) : null
     Object.assign(form, { name: '', bankCode: '', contactPerson: '', contactNo: '', email: '' }, data ? { name: data.name, bankCode: data.bankCode || '', contactPerson: data.contactPerson, contactNo: data.contactNo, email: data.email } : {})
     dialog.value = { level, id: row?.id, bankId }
   } catch (e) { tables[level]!.error = message(e) }
@@ -66,7 +69,7 @@ async function save() {
   const body: Record<string, string> = { name: form.name.trim(), contactPerson: form.contactPerson.trim(), contactNo: form.contactNo.trim(), email: form.email.trim() }
   if (!d.level) body.bankCode = form.bankCode.trim()
   try {
-    const row = await request<BankRow>(`${endpoint(d.level, d.bankId)}${d.id ? `/${d.id}` : ''}`, { method: d.id ? 'PUT' : 'POST', body })
+    const row = await request<BankRow>(`${endpoint(d.level, d.bankId)}${d.id ? `/${d.id}` : ''}`, { method: d.id ? 'PUT' : 'POST', body, query: unitQuery() })
     dialog.value = null
     if (!d.level) { selected.value = row; selectedBranch.value = null; tables[1]!.page = 1; tables[1]!.query = ''; await load(1) }
     await load(d.level)
@@ -77,13 +80,14 @@ async function remove() {
   if (!deletion.value || saving.value) return
   const d = deletion.value; saving.value = true; formError.value = ''
   try {
-    await request(`${endpoint(d.level, d.bankId)}/${d.row.id}`, { method: 'DELETE' })
+    await request(`${endpoint(d.level, d.bankId)}/${d.row.id}`, { method: 'DELETE', query: unitQuery() })
     if (!d.level && selected.value?.id === d.row.id) collapse()
     deletion.value = null; await load(d.level)
   } catch (e) { formError.value = message(e) }
   finally { saving.value = false }
 }
-onMounted(() => load(0))
+onMounted(async () => { await ensureBusiness(); await load(0) })
+watch(businessId, () => { collapse(); void load(0) })
 onUnmounted(() => { versions[0]!++; versions[1]!++ })
 </script>
 <template>

@@ -213,7 +213,7 @@ async function showHistory(period: Period) {
     <PageHeader
       title="Accounting Periods"
       icon="calendar-days"
-      subtitle="Create, open and close accounting periods for journal posting."
+      subtitle="Create and open accounting periods, and close them through the guided 3-step period-close wizard."
     >
       <BaseButton to="/ledger/journals" variant="secondary" icon="book-open">
         Journal posting →
@@ -437,9 +437,19 @@ async function showHistory(period: Period) {
                     v-if="p.status === 'open'"
                     variant="ghost"
                     size="sm"
+                    icon="shield-check"
                     :disabled="saving"
-                    @click="confirm(p, 'close')"
-                    >Close</BaseButton
+                    :to="`/ledger/accounting-periods/close?periodId=${p.id}&unitId=${unitId}`"
+                    >Close period</BaseButton
+                  >
+                  <BaseButton
+                    v-if="p.status === 'closed'"
+                    variant="ghost"
+                    size="sm"
+                    icon="shield-check"
+                    :disabled="saving"
+                    :to="`/ledger/accounting-periods/close?periodId=${p.id}&unitId=${unitId}`"
+                    >Close evidence</BaseButton
                   >
                   <BaseButton
                     variant="ghost"
@@ -466,8 +476,9 @@ async function showHistory(period: Period) {
       </div>
       <template #footer
         ><p class="text-xs text-ink-faint">
-          Open periods accept postings. Closed and locked periods remain
-          available for review.
+          Open periods accept postings. Use <strong>Close period</strong> for
+          the guided close (checks, trial-balance review, closing policy,
+          then lock). Closed and locked periods remain available for review.
         </p></template
       >
     </BaseCard>

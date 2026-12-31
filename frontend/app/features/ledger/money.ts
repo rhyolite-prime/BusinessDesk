@@ -26,9 +26,12 @@ export function parseLedgerRate(value: string): bigint | null {
 }
 
 export function formatLedgerAmount(units: bigint): string {
-  const whole = units / LEDGER_AMOUNT_SCALE
-  const fraction = String(units % LEDGER_AMOUNT_SCALE).padStart(6, '0')
-  return `${whole}.${fraction}`
+  // BigInt division and remainder both keep the sign, so format the magnitude.
+  const negative = units < BigInt(0)
+  const magnitude = negative ? -units : units
+  const whole = magnitude / LEDGER_AMOUNT_SCALE
+  const fraction = String(magnitude % LEDGER_AMOUNT_SCALE).padStart(6, '0')
+  return `${negative ? '-' : ''}${whole}.${fraction}`
 }
 
 export function convertLedgerAmount(amountUnits: bigint, rateUnits: bigint): bigint {

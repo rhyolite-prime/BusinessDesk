@@ -23,6 +23,7 @@ const upstream=http.createServer(async(req,res)=>{
  if(req.headers.authorization!=='Bearer tenant-token')return send(401,null,{code:'unauthorized'})
  seen.push({path,body,method:req.method,token:req.headers.authorization})
  if(path==='/api/v1/ledger/account-head-units')return send(200,[{id:unit,name:'Head office',code:'HQ'}])
+ if(path==='/api/v1/ledger/accounting-units')return send(200,{data:[{id:unit,code:'HQ',name:'Head office',isActive:true}],totalPages:1})
  if(path==='/api/v1/ledger/accounting-unit-currencies')return send(200,[{id:uuid(5000),code:'GHS',name:'Ghana cedi'}])
  if(path==='/api/v1/ledger/accounts')return send(200,{data:accounts,totalCount:accounts.length,totalPages:1})
  const controlBase='/api/v1/ledger/account-controls'

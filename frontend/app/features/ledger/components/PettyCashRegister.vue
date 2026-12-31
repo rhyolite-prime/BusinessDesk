@@ -33,7 +33,28 @@ const emit = defineEmits<{
 
 const api = useLedgerApi()
 const pettyCash = useLedgerPettyCash()
+const { businessId, ensureBusiness } = useActiveBusiness()
 const batches = pettyCash.batches
+
+async function loadBatchesForActiveBusiness() {
+  if (!businessId.value) await ensureBusiness()
+  if (!businessId.value) return []
+  return await pettyCash.loadBatches().catch(() => [])
+}
+
+await useAsyncData(
+  `ledger-petty-cash-register-batches-${props.history ? 'history' : 'register'}`,
+  loadBatchesForActiveBusiness,
+)
+
+onMounted(() => {
+  void loadBatchesForActiveBusiness()
+})
+
+// Batches belong to the selected business; switching businesses reloads them.
+watch(businessId, (unit, previous) => {
+  if (unit && unit !== previous) void pettyCash.loadBatches().catch(() => [])
+})
 
 const { data: accountResponse } = await useAsyncData<AccountsResponse>(
   'ledger-petty-cash-register-accounts',
@@ -54,6 +75,15 @@ const actionConfirmation = ref<{
 const actionPending = ref(false)
 const actionError = ref('')
 const actionSuccess = ref('')
+
+async function openDetail(batch: LedgerPettyCashBatch) {
+  actionError.value = ''
+  selectedBatch.value = batch
+  // The row already shows the list projection; re-read the stored batch so the
+  // detail panel, including its journal link, comes from the ledger service.
+  const stored = await pettyCash.fetchBatch(batch.id)
+  if (stored && selectedBatch.value?.id === batch.id) selectedBatch.value = stored
+}
 
 function accountLabel(accountId: string) {
   const account = accounts.value.find((item) => item.id === accountId)
@@ -97,7 +127,6 @@ const visibleBatches = computed(() => {
   const query = search.value.trim().toLowerCase()
   return batches.value
     .filter((batch) => {
-      if (props.history && batch.status !== 'posted') return false
       if (statusFilter.value && batch.status !== statusFilter.value) return false
       if (!query) return true
       const fields = [
@@ -179,7 +208,7 @@ function requestBatchAction(batch: LedgerPettyCashBatch, action: 'post' | 'delet
   requestAction(action, [batch.id], `${descriptions[action]} ${batch.batchNumber}`)
 }
 
-function executeAction() {
+async function executeAction() {
   if (!actionConfirmation.value || actionPending.value) return
   actionPending.value = true
   actionError.value = ''
@@ -187,18 +216,21 @@ function executeAction() {
 
   try {
     for (const id of ids) {
+      const batch = batches.value.find((item) => item.id === id)
       if (action === 'delete') {
-        const ok = pettyCash.deleteBatch(id)
-        if (!ok) throw new Error('Posted batches cannot be deleted.')
+        if (!(await pettyCash.deleteBatch(id, batch?.version)))
+          throw new Error('Posted batches cannot be deleted.')
       } else {
-        const ok = pettyCash.postBatch(id)
-        if (!ok) throw new Error('This draft batch could not be posted.')
+        // Posting writes the batch's journal in the same service call, so a
+        // successful post always leaves a posted journal entry behind.
+        if (!(await pettyCash.postBatch(id, batch?.version)))
+          throw new Error(pettyCash.error.value || 'This draft batch could not be posted.')
       }
     }
     actionSuccess.value =
       action === 'delete'
         ? `${ids.length} draft ${ids.length === 1 ? 'batch' : 'batches'} deleted.`
-        : `${ids.length} petty cash ${ids.length === 1 ? 'batch' : 'batches'} posted.`
+        : `${ids.length} petty cash ${ids.length === 1 ? 'batch' : 'batches'} posted to the General Ledger.`
     selectedIds.value = new Set()
     if (selectedBatch.value && ids.includes(selectedBatch.value.id)) {
       if (action === 'delete') selectedBatch.value = null
@@ -305,7 +337,7 @@ function exportCsv() {
           {{ history ? 'Petty Cash History' : 'Petty Cash Transactions' }}
         </h1>
         <p class="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-          {{ history ? 'Review posted petty cash batches and their ledger impact.' : 'Review petty cash expense batches, receipts, and their posting status.' }}
+          {{ history ? 'Review petty cash batches and their posting status.' : 'Review petty cash expense batches, receipts, and their posting status.' }}
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -346,6 +378,14 @@ function exportCsv() {
     >
       <span class="flex items-center gap-2"><Check :size="14" />{{ actionSuccess }}</span>
       <button type="button" aria-label="Dismiss" @click="actionSuccess = ''"><X :size="14" /></button>
+    </div>
+
+    <div
+      v-if="pettyCash.error.value"
+      class="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200"
+    >
+      <span>{{ pettyCash.error.value }}</span>
+      <button type="button" class="font-semibold underline" @click="loadBatchesForActiveBusiness">Retry</button>
     </div>
 
     <section class="grid gap-3 sm:grid-cols-3">
@@ -538,12 +578,12 @@ function exportCsv() {
                     class="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
                     :aria-label="`View ${batch.batchNumber}`"
                     title="View details"
-                    @click="selectedBatch = batch"
+                    @click="openDetail(batch)"
                   >
                     <Eye :size="14" />
                   </button>
                   <NuxtLink
-                    v-if="!history && batch.status === 'draft'"
+                    v-if="batch.status === 'draft'"
                     :to="`/ledger/petty-cash/new?id=${encodeURIComponent(batch.id)}`"
                     class="rounded-md p-2 text-slate-400 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-950/30 dark:hover:text-brand-300"
                     :aria-label="`Edit ${batch.batchNumber}`"
@@ -553,7 +593,7 @@ function exportCsv() {
                     <FilePenLine :size="14" />
                   </NuxtLink>
                   <button
-                    v-if="!history && batch.status === 'draft'"
+                    v-if="batch.status === 'draft'"
                     type="button"
                     class="rounded-md p-2 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
                     :aria-label="`Post ${batch.batchNumber}`"
@@ -563,7 +603,7 @@ function exportCsv() {
                     <ShieldCheck :size="14" />
                   </button>
                   <button
-                    v-if="!history && batch.status === 'draft'"
+                    v-if="batch.status === 'draft'"
                     type="button"
                     class="rounded-md p-2 text-rose-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30"
                     :aria-label="`Delete ${batch.batchNumber}`"
@@ -577,8 +617,11 @@ function exportCsv() {
             </tr>
             <tr v-if="!visibleBatches.length">
               <td :colspan="history ? 8 : 9" class="px-5 py-12 text-center">
-                <p class="text-sm font-semibold text-slate-700 dark:text-slate-200">No petty cash batches match</p>
-                <p class="mt-1 text-xs text-slate-400">Adjust the search filter or record a new batch.</p>
+                <p v-if="pettyCash.loading.value" class="text-sm font-semibold text-slate-700 dark:text-slate-200">Loading petty cash batches…</p>
+                <template v-else>
+                  <p class="text-sm font-semibold text-slate-700 dark:text-slate-200">No petty cash batches match</p>
+                  <p class="mt-1 text-xs text-slate-400">Adjust the search filter or record a new batch.</p>
+                </template>
               </td>
             </tr>
           </tbody>
@@ -637,6 +680,15 @@ function exportCsv() {
             <div>
               <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Presentation mode</span>
               <span class="mt-1 block text-xs capitalize text-slate-700 dark:text-slate-300">{{ selectedBatch.journalMode }}</span>
+            </div>
+            <div v-if="selectedBatch.journalNumber || selectedBatch.journalBatchId">
+              <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Posted journal</span>
+              <NuxtLink
+                :to="`/ledger/journals?search=${encodeURIComponent(selectedBatch.journalNumber || selectedBatch.journalBatchId || '')}&status=Posted`"
+                class="mt-1 block text-xs font-semibold text-emerald-700 underline dark:text-emerald-300"
+              >
+                {{ selectedBatch.journalNumber || 'View journal' }}
+              </NuxtLink>
             </div>
             <div>
               <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Batch total</span>

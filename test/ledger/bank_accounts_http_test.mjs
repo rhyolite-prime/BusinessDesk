@@ -70,7 +70,7 @@ try{
   const browser=await chromium.launch({args:binary.args,executablePath:await binary.executablePath(),headless:true});rows=[]
   try{
    const context=await browser.newContext({viewport:{width:1280,height:800}});await context.addCookies([{name:'bd_access',value:'tenant-token',url:base,httpOnly:true}]);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message))
-   await page.goto(base+'/ledger/bank-accounts');await page.getByLabel('Accounting unit',{exact:false}).selectOption(unit)
+   await page.goto(base+'/ledger/bank-accounts')
    const add=page.getByRole('button',{name:'Add bank account',exact:true});await add.waitFor();await add.click();const modal=page.getByRole('dialog');await modal.waitFor()
    await modal.getByLabel('Bank name',{exact:false}).selectOption(bank);await modal.getByLabel('Bank branch',{exact:false}).selectOption(branch);await modal.getByLabel('GL account',{exact:false}).selectOption(account)
    const currencySelect=modal.getByLabel('Currency',{exact:false})
@@ -83,8 +83,8 @@ try{
    await modal.getByRole('button',{name:'Save bank account',exact:true}).click();await modal.waitFor({state:'hidden'});check(rows[0].accountNumber==='BROWSER-001'&&rows[0].accountType==='Savings Account'&&rows[0].bankId===bank&&rows[0].bankBranchId===branch,'browser persisted create with Savings Account, no demo data')
    await page.setViewportSize({width:1280,height:800});await page.getByRole('button',{name:'Edit bank account',exact:true}).click();await modal.getByLabel('Location',{exact:true}).fill('Tema');await modal.getByRole('button',{name:'Save changes',exact:true}).click();await modal.waitFor({state:'hidden'});check(rows[0].location==='Tema','browser edit')
    await page.getByRole('button',{name:'Edit bank account',exact:true}).click();await modal.getByLabel('Location',{exact:true}).fill('Discard');await modal.getByRole('button',{name:'Cancel',exact:true}).click();check(rows[0].location==='Tema','cancel does not write')
-   await page.getByLabel('Accounting unit',{exact:false}).selectOption(unit2);await page.getByText('No bank accounts found',{exact:true}).waitFor();check(await page.getByRole('button',{name:'Edit bank account',exact:true}).count()===0,'unit switch clears old records')
-   await page.getByLabel('Accounting unit',{exact:false}).selectOption(unit);await page.getByRole('button',{name:'Edit bank account',exact:true}).waitFor();await page.getByRole('button',{name:'Delete bank account',exact:true}).click();await page.getByRole('button',{name:'Remove account',exact:true}).click();await page.getByText('No bank accounts found',{exact:true}).waitFor();check(rows.length===0,'browser delete')
+   await page.getByRole('button',{name:/^Active business:/}).click();await page.getByRole('menuitem',{name:/Branch/}).click();await page.getByText('No bank accounts found',{exact:true}).waitFor();check(await page.getByRole('button',{name:'Edit bank account',exact:true}).count()===0,'unit switch clears old records')
+   await page.getByRole('button',{name:/^Active business:/}).click();await page.getByRole('menuitem',{name:/Head Office/}).click();await page.getByRole('button',{name:'Edit bank account',exact:true}).waitFor();await page.getByRole('button',{name:'Delete bank account',exact:true}).click();await page.getByRole('button',{name:'Remove account',exact:true}).click();await page.getByText('No bank accounts found',{exact:true}).waitFor();check(rows.length===0,'browser delete')
    check(errors.length===0,'no browser runtime errors')
   }finally{await browser.close()}
  }

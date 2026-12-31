@@ -27,7 +27,8 @@ version when downgrading. It is not a repair script.
 
 ## Preferences
 
-Open **Configuration → Preferences** (`/preferences`). Every live tenant user
+Open **Account & subscription → Preferences** in the top-right user menu
+(`/preferences`). Every live tenant user
 can read tenant preferences; only a live, active, unlocked **tenant
 administrator** can save settings, preview/execute initialization or view its
 history. Host administrators do not gain tenant reset access through this API.

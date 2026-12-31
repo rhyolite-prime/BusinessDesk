@@ -11,7 +11,9 @@ export async function systemNumberRequest(event: H3Event, host: boolean, method:
   if (detail && (!id || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))) throw createError({ statusCode: 400, statusMessage: 'Invalid system number ID.' })
   const config = useRuntimeConfig(event), base = String(config.ledgerApiBaseUrl || config.authApiBaseUrl || '').replace(/\/$/, '')
   if (!base) throw createError({ statusCode: 503, statusMessage: 'System number API is not configured.' })
-  const q = getQuery(event), query = method === 'GET' && !detail ? { pageNo: q.pageNo || 1, pageSize: q.pageSize || 20, query: typeof q.query === 'string' ? q.query : '' } : undefined
+  const q = getQuery(event)
+  const unit = typeof q.accountingUnitId === 'string' ? q.accountingUnitId : ''
+  const query = { ...(method === 'GET' && !detail ? { pageNo: q.pageNo || 1, pageSize: q.pageSize || 20, query: typeof q.query === 'string' ? q.query : '' } : {}), ...(unit ? { accountingUnitId: unit } : {}) }
   const body = method === 'POST' || method === 'PUT' ? await readBody(event) : undefined
   try {
     const r = await $fetch<{ success: boolean; result: any; error?: { code: string } }>(`${base}/api/v1/${host ? 'host' : 'shared'}/system-numbers${sync ? '/sync' : detail ? `/${id}` : ''}`, { method, body, query, retry: 0, timeout: 15000, headers: { authorization: `Bearer ${token}` } })

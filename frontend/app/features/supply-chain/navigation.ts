@@ -24,14 +24,6 @@ export const supplyChainNavigationGroups: ModuleNavGroup[] = [
     icon: 'cube',
     links: [{ label: 'Inventory items', to: '/inventory/items', icon: 'cube' }],
   },
-  {
-    title: 'Account',
-    icon: 'user',
-    links: [
-      { label: 'Preferences', to: '/preferences', icon: 'cog-6-tooth' },
-      { label: 'Account & subscription', to: '/account', icon: 'building-office' },
-    ],
-  },
 ]
 
 export function supplyChainPageByPath(path: string, tab?: unknown): ModulePageDefinition | undefined {

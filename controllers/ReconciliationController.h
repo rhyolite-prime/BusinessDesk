@@ -12,6 +12,7 @@ public:
     ADD_METHOD_TO(ReconciliationController::saveHistory, "/api/v1/ledger/reconciliation/history", drogon::Post, "TenantJwtAuthFilter");
     ADD_METHOD_TO(ReconciliationController::listHistory, "/api/v1/ledger/reconciliation/history", drogon::Get, "TenantJwtAuthFilter");
     ADD_METHOD_TO(ReconciliationController::getHistory, "/api/v1/ledger/reconciliation/history/{1}", drogon::Get, "TenantJwtAuthFilter");
+    ADD_METHOD_TO(ReconciliationController::deleteHistory, "/api/v1/ledger/reconciliation/history/{1}", drogon::Delete, "TenantJwtAuthFilter");
     METHOD_LIST_END
 
     drogon::Task<drogon::HttpResponsePtr> preview(drogon::HttpRequestPtr req);
@@ -21,4 +22,5 @@ public:
     drogon::Task<drogon::HttpResponsePtr> saveHistory(drogon::HttpRequestPtr req);
     drogon::Task<drogon::HttpResponsePtr> listHistory(drogon::HttpRequestPtr req);
     drogon::Task<drogon::HttpResponsePtr> getHistory(drogon::HttpRequestPtr req, std::string id);
+    drogon::Task<drogon::HttpResponsePtr> deleteHistory(drogon::HttpRequestPtr req, std::string id);
 };

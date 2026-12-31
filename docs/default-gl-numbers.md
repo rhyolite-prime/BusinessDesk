@@ -143,8 +143,9 @@ concurrency or automatically repair those configurations.
 
 `/ledger/default-gl-numbers` now uses live APIs, not `useLedgerSetup` demo writes.
 Select an accounting unit explicitly (shared with the existing ledger unit state),
-then view/create/edit/delete its configuration. It includes grouped selectors,
-percentage VAT editing, unavailable-reference labels, loading/error/retry states,
+then view/create/edit/delete its configuration. It includes searchable grouped
+account, bank-account, and imprest-category pickers (the journal-entry
+`AccountControlPicker`), percentage VAT editing, unavailable-reference labels, loading/error/retry states,
 mutation disabling, cancel, deletion confirmation, and recreation. Switching units
 clears old data and rejects late results. Failed loads do not enable blind writes.
 

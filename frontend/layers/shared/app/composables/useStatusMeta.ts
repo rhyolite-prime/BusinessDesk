@@ -36,8 +36,8 @@ export function useStatusMeta() {
   const meta = (status: string | null | undefined) =>
     MAP[status ?? ''] ?? { label: (status ?? '—').replace(/^\w/, c => c.toUpperCase()), tone: 'gray' as StatusTone }
 
-  /** Loan-aware: active + overdue amount → overdue badge. */
-  const loanStatus = (loan: { status: string; overdueAmount: number }) => {
+  /** Loan-aware: active + overdue amount → overdue badge. Accepts loosely typed rows from table slots. */
+  const loanStatus = (loan: { status?: any; overdueAmount?: any }) => {
     if (loan.status === 'active' && loan.overdueAmount > 0) return { label: 'Overdue', tone: 'red' as StatusTone }
     return meta(loan.status)
   }

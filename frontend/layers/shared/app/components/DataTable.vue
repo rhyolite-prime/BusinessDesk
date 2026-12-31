@@ -5,6 +5,8 @@ export interface Column {
   sortable?: boolean
   class?: string
   align?: 'left' | 'right' | 'center'
+  /** Render the cell through the shared money formatter. */
+  money?: boolean
 }
 const props = withDefaults(defineProps<{
   columns: Column[]

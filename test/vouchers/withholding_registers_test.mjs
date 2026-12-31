@@ -154,7 +154,7 @@ assert.equal(journalRows(report).at(-1).cells[2].text, '7,500.00')
 const settlementRows = report.voucherRows.slice(0, report.voucherRows.findIndex(row => row.journalSection))
 assert.equal(settlementRows.length, 18, '5 header + 1 allocation + 10 totals + retention heading and row')
 assert.ok(settlementRows.every(row => row.cells.reduce((n, c) => n + (c.span || 1), 0) === 7))
-assert.ok(settlementRows.some(row => row.cells.some(c => c.text === 'Income withheld (5%)')))
+assert.ok(settlementRows.some(row => row.cells.some(c => c.text === 'Withholding Tax (5%)')))
 
 // 4. PDF: the journal starts on its own page, repeats its own header and shows
 // account names rather than IDs.
@@ -642,7 +642,7 @@ assert.ok(componentEntryPage.includes('WithholdingPaymentForm'), 'the component 
 const entryPage = await readFile('frontend/app/features/ledger/components/WithholdingPaymentForm.vue', 'utf8')
 assert.ok(entryPage.includes('withholdingPaymentTitle'), 'the entry page is titled for its component')
 assert.ok(entryPage.includes('VAT Withhold rate') && entryPage.includes('VAT Withhold amount'), 'the entry form exposes VAT Withhold rate and amount details')
-assert.ok(entryPage.includes('voucherApi.create(buildInput())'), 'the entry page saves a regular voucher')
+assert.ok(entryPage.includes('voucherApi.create(input)'), 'the entry page saves a regular voucher with its captured scope')
 assert.ok(entryPage.includes('withholdingPaymentJournal'), 'the entry page previews the proposed journal')
 assert.ok(entryPage.includes('Save &amp; submit') || entryPage.includes('Save & submit'), 'the entry page supports Save & submit')
 assert.ok(entryPage.includes("path: '/ledger/vouchers'") && entryPage.includes("type: 'supplier-payment'"), 'saving navigates to supplier vouchers')

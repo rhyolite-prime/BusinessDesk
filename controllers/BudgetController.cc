@@ -3,7 +3,7 @@
 namespace {
 drogon::Task<drogon::HttpResponsePtr> handle(drogon::HttpRequestPtr req,std::string op,std::string id){
     if(req->getMethod()==drogon::Options){auto r=drogon::HttpResponse::newHttpResponse();r->setStatusCode(drogon::k204NoContent);co_return r;}
-    Json::Value body;if(req->getJsonObject())body=*req->getJsonObject();
+    Json::Value body(Json::objectValue);if(req->getJsonObject())body=*req->getJsonObject();
     std::string unit=req->getParameter("accountingUnitId");
     if((op=="create"||op=="update")&&body.isObject()&&body["accountingUnitId"].isString()){if(!unit.empty()&&unit!=body["accountingUnitId"].asString())body["scopeMismatch"]=true;unit=body["accountingUnitId"].asString();}
     const auto result=co_await business_desk::domain_services::BudgetService::execute(op,id,unit,body,business_desk::utils::extractAuditIdentity(req));
@@ -19,3 +19,7 @@ drogon::Task<drogon::HttpResponsePtr> BudgetController::update(drogon::HttpReque
 drogon::Task<drogon::HttpResponsePtr> BudgetController::remove(drogon::HttpRequestPtr req, std::string id) { co_return co_await handle(req,"delete",id); }
 
 drogon::Task<drogon::HttpResponsePtr> BudgetController::options(drogon::HttpRequestPtr req){co_return co_await handle(req,"options",std::string{});}
+drogon::Task<drogon::HttpResponsePtr> BudgetController::submit(drogon::HttpRequestPtr req,std::string id){co_return co_await handle(req,"submit",id);}
+drogon::Task<drogon::HttpResponsePtr> BudgetController::approve(drogon::HttpRequestPtr req,std::string id){co_return co_await handle(req,"approve",id);}
+drogon::Task<drogon::HttpResponsePtr> BudgetController::reject(drogon::HttpRequestPtr req,std::string id){co_return co_await handle(req,"reject",id);}
+drogon::Task<drogon::HttpResponsePtr> BudgetController::close(drogon::HttpRequestPtr req,std::string id){co_return co_await handle(req,"close",id);}

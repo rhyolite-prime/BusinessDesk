@@ -8,6 +8,7 @@ export function useJournals() {
       code: string
       name: string
       isActive: boolean
+      allowedUserIds?: string[]
     }[] = []
     for (let pageNo = 1; ; pageNo++) {
       if (pageNo > 50) throw new Error('Too many accounting units')

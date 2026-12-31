@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, Check, Save, ShieldCheck } from '@lucide/vue'
+import { useActiveBusiness } from '../../../composables/useActiveBusiness'
 import { useVoucherLookups } from '../useVoucherLookups'
 import { voucherBankGlOptions } from '../voucher-bank-options'
 import { formatLedgerAmount, parseLedgerAmount } from '../money'
@@ -39,6 +40,7 @@ const props = defineProps<{
 const route = useRoute()
 const request = useRequestFetch()
 const voucherApi = useLedgerVoucherApi()
+const { ensureBusiness } = useActiveBusiness()
 
 const resolvedComponent: VoucherWithholdingComponent = props.component
 // Opened from a register row the source is known; opened from the menu the user
@@ -60,6 +62,29 @@ const {
   error: accountError,
   load: refreshAccounts,
 } = useVoucherLookups()
+
+// All voucher lists on this page, including the withholding candidate chooser,
+// are scoped to the same global business as the rest of the voucher workspace.
+async function listSupplierVouchers() {
+  if (!unitId.value) await ensureBusiness()
+  const scope = unitId.value
+  if (!scope)
+    return {
+      items: [] as LedgerVoucher[],
+      total: 0,
+      accountingUnitId: '',
+    }
+  const response = await voucherApi.list({
+    type: 'supplier-payment',
+    accountingUnitId: scope,
+  })
+  // Ignore a late response from a business selected before this request.
+  return {
+    ...response,
+    accountingUnitId: scope,
+    items: response.items.filter((voucher) => voucher.accountingUnitId === scope),
+  }
+}
 
 function localDateString(date = new Date()) {
   const year = date.getFullYear()
@@ -94,6 +119,19 @@ const form = reactive<
 const sourceVoucher = shallowRef<LedgerVoucher | null>(null)
 const sourcePending = ref(true)
 const sourceError = ref('')
+// Each asynchronous loader owns a generation so a response for an earlier
+// business or source voucher can never overwrite the current global scope.
+let sourceGeneration = 0
+let paymentGeneration = 0
+const voucherScopeError = computed(() => {
+  const voucher = sourceVoucher.value
+  if (!voucher || !unitId.value) return ''
+  if (!voucher.accountingUnitId)
+    return 'This voucher has no readable accounting-unit scope. Reload it from its withholding register before remitting.'
+  return voucher.accountingUnitId === unitId.value
+    ? ''
+    : 'This voucher belongs to a different accounting unit. Select that business in the global switcher to remit its withholding.'
+})
 const source = computed<WithholdingPaymentSource | null>(() => {
   const voucher = sourceVoucher.value
   if (!voucher) return null
@@ -105,7 +143,10 @@ const source = computed<WithholdingPaymentSource | null>(() => {
  * the main supplier payment voucher, prefilled with the source voucher's payee. */
 const payeeChoices = computed(() =>
   suppliers.value
-    .filter((supplier) => !supplier.accountingUnitId || supplier.accountingUnitId === unitId.value)
+    .filter(
+      (supplier) =>
+        !supplier.accountingUnitId || supplier.accountingUnitId === unitId.value,
+    )
     .map((supplier) => ({
       id: supplier.id,
       label: `${supplier.name} · ${supplier.accountNumber}`,
@@ -115,7 +156,11 @@ const payeeChoices = computed(() =>
 const selectedPayeeName = computed(() => {
   const id = form.payeeId || source.value?.voucher.payeeId
   return (
-    suppliers.value.find((supplier) => supplier.id === id)?.name ||
+    suppliers.value.find(
+      (supplier) =>
+        supplier.id === id &&
+        (!supplier.accountingUnitId || supplier.accountingUnitId === unitId.value),
+    )?.name ||
     source.value?.voucher.payeeName ||
     ''
   )
@@ -180,9 +225,15 @@ const inWorkflowPayment = computed(() =>
     : null,
 )
 async function loadExistingPayment() {
+  const generation = ++paymentGeneration
   paymentCandidates.value = []
   try {
-    const response = await voucherApi.list({ type: 'supplier-payment' })
+    const response = await listSupplierVouchers()
+    if (
+      generation !== paymentGeneration ||
+      response.accountingUnitId !== unitId.value
+    )
+      return
     paymentCandidates.value = response.items
     const existing = pendingPayment.value
     if (!existing) return
@@ -206,13 +257,26 @@ async function loadExistingPayment() {
   }
 }
 
-let hydrating = false
 async function loadSource() {
   if (!sourceId.value) return
+  const generation = ++sourceGeneration
+  const requestedSource = sourceId.value
   sourcePending.value = true
   sourceError.value = ''
   try {
-    const voucher = await voucherApi.get(sourceId.value)
+    if (!unitId.value) await ensureBusiness()
+    const scope = unitId.value
+    if (generation !== sourceGeneration || requestedSource !== sourceId.value)
+      return
+    if (!scope)
+      throw new Error('Select an active accounting unit in the global switcher.')
+    const voucher = await voucherApi.get(requestedSource, scope)
+    if (
+      generation !== sourceGeneration ||
+      requestedSource !== sourceId.value ||
+      scope !== unitId.value
+    )
+      return
     if (voucher.type !== 'supplier-payment') {
       sourceError.value =
         'Only supplier payment vouchers carry a statutory withholding to remit. Receipts and employee payments are excluded.'
@@ -223,11 +287,7 @@ async function loadSource() {
       return
     }
     sourceVoucher.value = voucher
-    if (voucher.accountingUnitId) {
-      hydrating = true
-      unitId.value = voucher.accountingUnitId
-      hydrating = false
-    }
+    if (voucherScopeError.value) return
     form.entryDate = localDateString()
     form.paymentDate = voucher.paymentDate ?? voucher.entryDate
     form.bankGlAccountId = voucher.bankGlAccountId
@@ -240,8 +300,17 @@ async function loadSource() {
     // Resolve the withholding GL, the bank catalog and any payment voucher that
     // already exists for this withholding before the page renders.
     await refreshAccounts()
+    if (
+      generation !== sourceGeneration ||
+      requestedSource !== sourceId.value ||
+      scope !== unitId.value ||
+      sourceVoucher.value?.id !== voucher.id
+    )
+      return
     await loadExistingPayment()
   } catch (e: unknown) {
+    if (generation !== sourceGeneration || requestedSource !== sourceId.value)
+      return
     const fetchError = e as {
       statusMessage?: string
       data?: { statusMessage?: string }
@@ -251,7 +320,7 @@ async function loadSource() {
       fetchError.statusMessage ||
       'The withholding voucher could not be loaded.'
   } finally {
-    sourcePending.value = false
+    if (generation === sourceGeneration) sourcePending.value = false
   }
 }
 
@@ -333,7 +402,7 @@ const matchingBanks = computed(() =>
   banks.value.filter(
     (b) =>
       b.isActive &&
-      b.accountingUnitId === unitId.value &&
+      (!b.accountingUnitId || b.accountingUnitId === unitId.value) &&
       b.accountId === form.bankGlAccountId,
   ),
 )
@@ -440,6 +509,8 @@ function isValidDate(value: string) {
 const validationErrors = computed(() => {
   if (sourceError.value) return []
   const errors: string[] = []
+  if (!unitId.value) errors.push('Select an active accounting unit in the global switcher.')
+  if (voucherScopeError.value) errors.push(voucherScopeError.value)
   if (!source.value) return ['The withholding voucher could not be loaded.']
   if (amountUnits.value <= BigInt(0))
     errors.push('The source voucher carries no withholding amount to pay.')
@@ -497,6 +568,8 @@ const canSave = computed(
     !alreadyPaid.value &&
     !inWorkflowPayment.value &&
     !sourceError.value &&
+    !voucherScopeError.value &&
+    !!unitId.value &&
     validationErrors.value.length === 0 &&
     !saving.value &&
     !savedVoucher.value &&
@@ -504,11 +577,11 @@ const canSave = computed(
     !sourcePending.value,
 )
 
-function buildInput(): CreateLedgerVoucherInput {
+function buildInput(scope = unitId.value): CreateLedgerVoucherInput {
   return withholdingPaymentInput(source.value!, form, {
     requestId: requestId.value,
     periodId: periodId.value,
-    accountingUnitId: unitId.value,
+    accountingUnitId: scope,
     currencyCode: baseCurrency.value,
     description: form.description,
     payeeName: selectedPayeeName.value,
@@ -518,20 +591,23 @@ function buildInput(): CreateLedgerVoucherInput {
 async function savePayment(submit = false) {
   saveError.value = ''
   if (!canSave.value || saving.value) return
+  const scope = unitId.value
+  if (!scope || voucherScopeError.value) return
   saving.value = true
   try {
     // Resuming a payment that already exists updates that draft rather than
     // raising a second payment voucher for the same withholding.
     const existing = pendingPayment.value
+    const input = buildInput(scope)
     let voucher = existing
       ? await voucherApi.update(existing.id, {
-          ...buildInput(),
+          ...input,
           version: existing.version,
         })
-      : await voucherApi.create(buildInput())
+      : await voucherApi.create(input)
     if (submit) {
       try {
-        voucher = await voucherApi.submit(voucher.id, voucher.version ?? 1)
+        voucher = await voucherApi.submit(voucher.id, voucher.version ?? 1, scope)
       } catch (submitError) {
         paymentCandidates.value = [
           voucher,
@@ -569,12 +645,19 @@ const registerRoute = `/ledger/vouchers/${withholdingViewSlug({
 const candidates = shallowRef<LedgerVoucher[]>([])
 const candidatesPending = ref(false)
 const candidatesError = ref('')
+let candidateGeneration = 0
 
 async function loadCandidates() {
+  const generation = ++candidateGeneration
   candidatesPending.value = true
   candidatesError.value = ''
   try {
-    const response = await voucherApi.list({ type: 'supplier-payment' })
+    const response = await listSupplierVouchers()
+    if (
+      generation !== candidateGeneration ||
+      response.accountingUnitId !== unitId.value
+    )
+      return
     const items = response.items
     candidates.value = items.filter(
       (voucher) =>
@@ -585,6 +668,7 @@ async function loadCandidates() {
         !withholdingIsPaid(voucher, resolvedComponent, items),
     )
   } catch (e: unknown) {
+    if (generation !== candidateGeneration) return
     const fetchError = e as {
       statusMessage?: string
       data?: { statusMessage?: string }
@@ -594,7 +678,7 @@ async function loadCandidates() {
       fetchError.statusMessage ||
       'Vouchers could not be loaded.'
   } finally {
-    candidatesPending.value = false
+    if (generation === candidateGeneration) candidatesPending.value = false
   }
 }
 
@@ -604,10 +688,30 @@ if (sourceId.value) await loadSource()
 else await loadCandidates()
 watch(sourceId, async (id, previous) => {
   if (id === previous) return
+  sourceGeneration++
+  paymentGeneration++
   sourceVoucher.value = null
   sourceError.value = ''
   if (id) await loadSource()
   else sourcePending.value = false
+})
+watch(unitId, async (value, previous) => {
+  if (value === previous) return
+  sourceGeneration++
+  paymentGeneration++
+  candidateGeneration++
+  paymentCandidates.value = []
+  candidates.value = []
+  candidatesError.value = ''
+  sourceVoucher.value = null
+  sourceError.value = ''
+  if (!value) {
+    sourcePending.value = false
+    candidatesPending.value = false
+    return
+  }
+  if (sourceId.value) await loadSource()
+  else await loadCandidates()
 })
 
 function withholdingAmountOf(voucher: LedgerVoucher) {
@@ -635,6 +739,7 @@ function withholdingRateOf(voucher: LedgerVoucher) {
 
     <div v-if="accountError" class="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200"><span>Voucher configuration could not be loaded: {{ accountError }}</span><button type="button" class="font-semibold underline" @click="refreshAccounts()">Retry</button></div>
     <div v-if="sourceError" class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">{{ sourceError }} <NuxtLink :to="registerRoute" class="font-semibold underline">Back to the unpaid register</NuxtLink></div>
+    <div v-if="voucherScopeError" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">{{ voucherScopeError }}</div>
 
     <section v-if="!sourceId" class="overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-[#15201e]">
       <div class="border-b border-slate-100 px-5 py-4 dark:border-slate-800"><h2 class="text-sm font-semibold text-slate-900 dark:text-white">Choose the voucher to remit</h2><p class="mt-1 text-[11px] text-slate-500">Only supplier payment vouchers that actually withheld {{ withholdingDescription(resolvedComponent) }} and are approved or posted can be paid. The payment voucher is prefilled from the one you pick.</p></div>
@@ -658,7 +763,7 @@ function withholdingRateOf(voucher: LedgerVoucher) {
 
     <p v-if="sourcePending" role="status" class="text-xs text-slate-500">Loading the withholding voucher…</p>
 
-    <template v-if="sourceVoucher && source">
+    <template v-if="sourceVoucher && source && !voucherScopeError">
       <div v-if="alreadyPaid" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[11px] text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
         <template v-if="settledPayment">Payment voucher <strong>{{ settledPayment.voucherNumber }}</strong> was posted for this withholding, so the withholding is already remitted. This voucher no longer appears in the unpaid register and does not need another payment voucher.</template>
         <template v-else>This withholding has already been marked paid, so it no longer appears in the unpaid register and does not need another payment voucher.</template>

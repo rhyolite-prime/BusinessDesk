@@ -6,6 +6,8 @@ balance({debit:'2',credit:'0',exchangeRate:'12.5'},'10',['0.000000','2.500000'])
 balance({debit:'25',credit:'0',exchangeRate:'1'},'12.5',['0.000000','2.000000'])
 balance({debit:'0',credit:'2',exchangeRate:'12.5'},'1',['25.000000','0.000000'])
 balance({debit:'2.000001',credit:'0',exchangeRate:'12.5'},'10',['0.000000','2.500001'],false)
+balance({debit:'100',credit:'0',exchangeRate:'12.5'},'1',['0.000000','1250.000000'])
+balance({debit:'0',credit:'100',exchangeRate:'12.5'},'1',['1250.000000','0.000000'])
 assert.equal(journalDeficit([{debit:'2',credit:'0',exchangeRate:''}]),null);checks++
 assert.equal(journalBalancingAmounts(25000000n,''),null);checks++
 assert.equal(journalDeficit([{debit:'1',credit:'1',exchangeRate:'12.5'}]),null);checks++

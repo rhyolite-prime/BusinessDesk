@@ -67,6 +67,7 @@ class CoreBankBranches
         static const std::string _is_deleted;
         static const std::string _deleted_at;
         static const std::string _deleted_by_user_id;
+        static const std::string _accounting_unit_id;
 
     };
 
@@ -249,9 +250,18 @@ class CoreBankBranches
     void setDeletedByUserId(std::string &&pDeletedByUserId) noexcept;
     void setDeletedByUserIdToNull() noexcept;
 
+    /**  For column accounting_unit_id  */
+    ///Get the value of the column accounting_unit_id, returns the default value if the column is null
+    const std::string &getValueOfAccountingUnitId() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getAccountingUnitId() const noexcept;
+    ///Set the value of the column accounting_unit_id
+    void setAccountingUnitId(const std::string &pAccountingUnitId) noexcept;
+    void setAccountingUnitId(std::string &&pAccountingUnitId) noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 14;  }
+
+    static size_t getColumnNumber() noexcept {  return 15;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -318,6 +328,7 @@ class CoreBankBranches
     std::shared_ptr<bool> isDeleted_;
     std::shared_ptr<::trantor::Date> deletedAt_;
     std::shared_ptr<std::string> deletedByUserId_;
+    std::shared_ptr<std::string> accountingUnitId_;
 
     struct MetaData
     {
@@ -330,7 +341,7 @@ class CoreBankBranches
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[14]={ false };
+    bool dirtyFlag_[15]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -442,6 +453,12 @@ class CoreBankBranches
         if(dirtyFlag_[13])
         {
             sql += "deleted_by_user_id,";
+            ++parametersCount;
+        }
+
+        if(dirtyFlag_[14])
+        {
+            sql += "accounting_unit_id,";
             ++parametersCount;
         }
 
@@ -593,6 +610,14 @@ class CoreBankBranches
         }
 
         if(dirtyFlag_[13])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[14])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);

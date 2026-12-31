@@ -31,6 +31,7 @@ void checkAccountControls();
 void checkRoleAndUserGroupManagement();
 void checkAccountDetails();
 void checkAccountingUnits();
+void checkUnitGuard();
 void checkGlSoftDeletes();
 void checkUserRoutes();
 void checkCurrencies();
@@ -40,6 +41,7 @@ int main() {
  checkAccountControls();
  checkAccountDetails();
  checkAccountingUnits();
+ checkUnitGuard();
  checkCurrencies();
  checkUserRoutes();
  domain_services::UserService service;

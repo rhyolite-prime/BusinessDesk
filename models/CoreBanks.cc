@@ -51,6 +51,8 @@ const std::string CoreBanks::Cols::_deleted_at = "\"deleted_at\"";
 
 const std::string CoreBanks::Cols::_deleted_by_user_id = "\"deleted_by_user_id\"";
 
+const std::string CoreBanks::Cols::_accounting_unit_id = "\"accounting_unit_id\"";
+
 
 const std::string CoreBanks::primaryKeyName = "id";
 
@@ -73,7 +75,8 @@ const std::vector<typename CoreBanks::MetaData> CoreBanks::metaData_={
 {"last_modified_by_user_id","std::string","uuid",0,0,0,0},
 {"is_deleted","bool","boolean",1,0,0,1},
 {"deleted_at","::trantor::Date","timestamp with time zone",0,0,0,0},
-{"deleted_by_user_id","std::string","uuid",0,0,0,0}
+{"deleted_by_user_id","std::string","uuid",0,0,0,0},
+{"accounting_unit_id","std::string","uuid",0,0,0,1}
 
 };
 const std::string &CoreBanks::getColumnName(size_t index) noexcept(false)
@@ -235,11 +238,18 @@ CoreBanks::CoreBanks(const Row &r, const ssize_t indexOffset) noexcept
 
         }
 
+        if(!r["accounting_unit_id"].isNull())
+        {
+
+            accountingUnitId_=std::make_shared<std::string>(r["accounting_unit_id"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 14 > r.size())
+        if(offset + 15 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -409,13 +419,21 @@ CoreBanks::CoreBanks(const Row &r, const ssize_t indexOffset) noexcept
 
         }
 
+        index = offset + 14;
+        if(!r[index].isNull())
+        {
+
+            accountingUnitId_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 CoreBanks::CoreBanks(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -601,6 +619,15 @@ CoreBanks::CoreBanks(const Json::Value &pJson, const std::vector<std::string> &p
         if(!pJson[pMasqueradingVector[13]].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[13]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson[pMasqueradingVector[14]].isNull())
+        {
+            accountingUnitId_=std::make_shared<std::string>(pJson[pMasqueradingVector[14]].asString());
         }
     }
 
@@ -792,12 +819,21 @@ CoreBanks::CoreBanks(const Json::Value &pJson) noexcept(false)
         }
     }
 
+    if(pJson.isMember("accounting_unit_id"))
+    {
+        dirtyFlag_[14]=true;
+        if(!pJson["accounting_unit_id"].isNull())
+        {
+            accountingUnitId_=std::make_shared<std::string>(pJson["accounting_unit_id"].asString());
+        }
+    }
+
 }
 
 void CoreBanks::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -985,6 +1021,15 @@ void CoreBanks::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson[pMasqueradingVector[14]].isNull())
+        {
+            accountingUnitId_=std::make_shared<std::string>(pJson[pMasqueradingVector[14]].asString());
+        }
+    }
+
 }
 
 void CoreBanks::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -1169,6 +1214,15 @@ void CoreBanks::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["deleted_by_user_id"].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson["deleted_by_user_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("accounting_unit_id"))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson["accounting_unit_id"].isNull())
+        {
+            accountingUnitId_=std::make_shared<std::string>(pJson["accounting_unit_id"].asString());
         }
     }
 
@@ -1487,6 +1541,28 @@ void CoreBanks::setDeletedByUserIdToNull() noexcept
     dirtyFlag_[13] = true;
 }
 
+const std::string &CoreBanks::getValueOfAccountingUnitId() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(accountingUnitId_)
+        return *accountingUnitId_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &CoreBanks::getAccountingUnitId() const noexcept
+{
+    return accountingUnitId_;
+}
+void CoreBanks::setAccountingUnitId(const std::string &pAccountingUnitId) noexcept
+{
+    accountingUnitId_ = std::make_shared<std::string>(pAccountingUnitId);
+    dirtyFlag_[14] = true;
+}
+void CoreBanks::setAccountingUnitId(std::string &&pAccountingUnitId) noexcept
+{
+    accountingUnitId_ = std::make_shared<std::string>(std::move(pAccountingUnitId));
+    dirtyFlag_[14] = true;
+}
+
 void CoreBanks::updateId(const uint64_t id)
 {
 }
@@ -1508,7 +1584,8 @@ const std::vector<std::string> &CoreBanks::insertColumns() noexcept
         "last_modified_by_user_id",
         "is_deleted",
         "deleted_at",
-        "deleted_by_user_id"
+        "deleted_by_user_id",
+        "accounting_unit_id"
 
     };
     return inCols;
@@ -1685,6 +1762,18 @@ void CoreBanks::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
+    if(dirtyFlag_[14])
+    {
+        if(getAccountingUnitId())
+        {
+            binder << getValueOfAccountingUnitId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> CoreBanks::updateColumns() const
@@ -1759,6 +1848,11 @@ const std::vector<std::string> CoreBanks::updateColumns() const
     if(dirtyFlag_[13])
     {
         ret.push_back(getColumnName(13));
+    }
+
+    if(dirtyFlag_[14])
+    {
+        ret.push_back(getColumnName(14));
     }
 
     return ret;
@@ -1935,6 +2029,18 @@ void CoreBanks::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
+    if(dirtyFlag_[14])
+    {
+        if(getAccountingUnitId())
+        {
+            binder << getValueOfAccountingUnitId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value CoreBanks::toJson() const
 {
@@ -2094,6 +2200,17 @@ Json::Value CoreBanks::toJson() const
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getAccountingUnitId())
+    {
+
+        ret["accounting_unit_id"]=getValueOfAccountingUnitId();
+
+    }
+    else
+    {
+        ret["accounting_unit_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2106,7 +2223,7 @@ Json::Value CoreBanks::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 14)
+    if(pMasqueradingVector.size() == 15)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -2305,6 +2422,20 @@ Json::Value CoreBanks::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[14].empty())
+        {
+            if(getAccountingUnitId())
+            {
+
+                ret[pMasqueradingVector[14]]=getValueOfAccountingUnitId();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[14]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -2463,6 +2594,17 @@ Json::Value CoreBanks::toMasqueradedJson(
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getAccountingUnitId())
+    {
+
+        ret["accounting_unit_id"]=getValueOfAccountingUnitId();
+
+    }
+    else
+    {
+        ret["accounting_unit_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2577,13 +2719,25 @@ bool CoreBanks::validateJsonForCreation(const Json::Value &pJson, std::string &e
             return false;
     }
 
+    if(pJson.isMember("accounting_unit_id"))
+    {
+        if(!validJsonOfField(14, "accounting_unit_id", pJson["accounting_unit_id"], err, true))
+            return false;
+    }
+
+    else
+    {
+        err="The accounting_unit_id column cannot be null";
+        return false;
+    }
+
     return true;
 }
 bool CoreBanks::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                    const std::vector<std::string> &pMasqueradingVector,
                                                    std::string &err)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2754,6 +2908,22 @@ bool CoreBanks::validateMasqueradedJsonForCreation(const Json::Value &pJson,
 
       }
 
+      if(!pMasqueradingVector[14].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[14]))
+          {
+              if(!validJsonOfField(14, pMasqueradingVector[14], pJson[pMasqueradingVector[14]], err, true))
+                  return false;
+          }
+
+        else
+        {
+            err="The " + pMasqueradingVector[14] + " column cannot be null";
+            return false;
+        }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -2855,13 +3025,19 @@ bool CoreBanks::validateJsonForUpdate(const Json::Value &pJson, std::string &err
             return false;
     }
 
+    if(pJson.isMember("accounting_unit_id"))
+    {
+        if(!validJsonOfField(14, "accounting_unit_id", pJson["accounting_unit_id"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool CoreBanks::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                  const std::vector<std::string> &pMasqueradingVector,
                                                  std::string &err)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2955,6 +3131,12 @@ bool CoreBanks::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
       if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
       {
           if(!validJsonOfField(13, pMasqueradingVector[13], pJson[pMasqueradingVector[13]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+      {
+          if(!validJsonOfField(14, pMasqueradingVector[14], pJson[pMasqueradingVector[14]], err, false))
               return false;
       }
 
@@ -3225,6 +3407,22 @@ bool CoreBanks::validJsonOfField(size_t index,
             if(pJson.isNull())
             {
                 return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 14:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
             }
 
             if(!pJson.isString())

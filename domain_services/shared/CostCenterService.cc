@@ -8,7 +8,7 @@ dto::BaseApiResponse fail(const char* code,const char* message){dto::BaseApiResp
 bool uuid(const std::string& s){static const std::regex p("^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$");return std::regex_match(s,p);}
 bool validate(Json::Value& b){
  if(!b.isObject()||!b["name"].isString())return false;
- for(const auto& key:b.getMemberNames())if(key!="name"&&key!="parentId"&&key!="allowedUserIds")return false;
+ for(const auto& key:b.getMemberNames())if(key!="name"&&key!="parentId"&&key!="allowedUserIds"&&key!="accountingUnitId")return false;
  auto name=b["name"].asString();auto a=name.find_first_not_of(" \t\r\n"),z=name.find_last_not_of(" \t\r\n");
  if(a==std::string::npos)return false;name=name.substr(a,z-a+1);
  if(name.size()>160||name.find('\0')!=std::string::npos)return false;b["name"]=name;
@@ -25,6 +25,7 @@ bool validate(Json::Value& b){
 Json::Value record(const Row& row){
  Json::Value r;
  r["id"]=row["id"].as<std::string>();
+ r["accountingUnitId"]=row["accounting_unit_id"].as<std::string>();
  r["name"]=row["name"].as<std::string>();
  const auto parent=row["parent_id"].as<std::string>();
  r["parentId"]=parent.empty()?Json::Value{}:Json::Value(parent);
@@ -40,6 +41,8 @@ Json::Value record(const Row& row){
  return r;
 }
 drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string id,Json::Value body,utils::AuditIdentity who){
+ const std::string unit=body.get("accountingUnitId","").asString();
+ if(op!="users"&&!uuid(unit))co_return fail("validation_error","Accounting unit scope is required.");
  const bool write=op!="list"&&op!="get"&&op!="users"&&op!="get_permissions";
  if(write){
   // Serialize all hierarchy mutations for this tenant: cycle checks and leaf
@@ -49,7 +52,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
  }
  dto::BaseApiResponse r;
  if(op=="list"){
-  auto rows=co_await db->execSqlCoro("SELECT * FROM core_cost_centers WHERE tenant_id=$1 AND is_deleted=false ORDER BY lower(name),id",who.tenantId);
+  auto rows=co_await db->execSqlCoro("SELECT * FROM core_cost_centers WHERE tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false ORDER BY lower(name),id",who.tenantId,unit);
   r.result["data"]=Json::arrayValue;for(const auto& row:rows)r.result["data"].append(record(row));r.result["totalCount"]=Json::UInt64(rows.size());
  }else if(op=="users"){
   auto rows=co_await db->execSqlCoro("SELECT id,username,first_name,last_name,email,is_active FROM users WHERE tenant_id=$1 AND is_deleted=false ORDER BY lower(COALESCE(first_name,'')),lower(COALESCE(last_name,'')),lower(username),id",who.tenantId);
@@ -70,7 +73,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
   }
   r.result["totalCount"]=Json::UInt64(rows.size());
  }else if(op=="get_permissions"){
-  auto rows=co_await db->execSqlCoro("SELECT * FROM core_cost_centers WHERE tenant_id=$1 AND id=$2 AND is_deleted=false",who.tenantId,id);
+  auto rows=co_await db->execSqlCoro("SELECT * FROM core_cost_centers WHERE tenant_id=$1 AND id=$2 AND accounting_unit_id=$3 AND is_deleted=false",who.tenantId,id,unit);
   if(rows.empty())co_return fail("not_found","Cost center not found.");
   auto c=record(rows[0]);
   r.result["costCenterId"]=c["id"];
@@ -101,7 +104,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
    if(!u.isString()||!uuid(u.asString())) co_return fail("validation_error","Each allowed user ID must be a valid UUID.");
   }
   Json::FastWriter fw;std::string userIdsJson=fw.write(userIds);
-  auto rows=co_await db->execSqlCoro("UPDATE core_cost_centers SET allowed_user_ids=$3::jsonb,last_modified_at=now(),last_modified_by_user_id=$4 WHERE tenant_id=$1 AND id=$2 AND is_deleted=false RETURNING *",who.tenantId,id,userIdsJson,who.userId);
+  auto rows=co_await db->execSqlCoro("UPDATE core_cost_centers SET allowed_user_ids=$3::jsonb,last_modified_at=now(),last_modified_by_user_id=$4 WHERE tenant_id=$1 AND id=$2 AND accounting_unit_id=$5 AND is_deleted=false RETURNING *",who.tenantId,id,userIdsJson,who.userId,unit);
   if(rows.empty())co_return fail("not_found","Cost center not found.");
   auto updated=record(rows[0]);
   r.result["costCenterId"]=updated["id"];
@@ -109,8 +112,8 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
   r.result["allowedUserIds"]=updated["allowedUserIds"];
  }else{
   if(op!="create"){
-   const std::string sql="SELECT * FROM core_cost_centers WHERE tenant_id=$1 AND id=$2 AND is_deleted=false"+std::string(write?" FOR UPDATE":"");
-   auto rows=co_await db->execSqlCoro(sql,who.tenantId,id);
+   const std::string sql="SELECT * FROM core_cost_centers WHERE tenant_id=$1 AND id=$2 AND accounting_unit_id=$3 AND is_deleted=false"+std::string(write?" FOR UPDATE":"");
+   auto rows=co_await db->execSqlCoro(sql,who.tenantId,id,unit);
    if(rows.empty())co_return fail("not_found","Cost center not found.");
    if(op=="get"){r.success=true;r.result=record(rows[0]);co_return r;}
   }
@@ -125,7 +128,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
    const std::string parent=body["parentId"].isNull()?std::string{}:body["parentId"].asString();
    const std::string name=body["name"].asString();
    if(!parent.empty()){
-    auto parents=co_await db->execSqlCoro("SELECT id FROM core_cost_centers WHERE tenant_id=$1 AND id=$2 AND is_deleted=false",who.tenantId,parent);
+    auto parents=co_await db->execSqlCoro("SELECT id FROM core_cost_centers WHERE tenant_id=$1 AND id=$2 AND accounting_unit_id=$3 AND is_deleted=false",who.tenantId,parent,unit);
     if(parents.empty())co_return fail("validation_error","Choose a live parent in this tenant.");
     // UNION (not UNION ALL) terminates safely even if legacy data is corrupt.
     auto cycle=co_await db->execSqlCoro("WITH RECURSIVE ancestors AS (SELECT id,parent_id FROM core_cost_centers WHERE tenant_id=$1 AND id=$2 AND is_deleted=false UNION SELECT n.id,n.parent_id FROM core_cost_centers n JOIN ancestors a ON n.id=a.parent_id WHERE n.tenant_id=$1 AND n.is_deleted=false) SELECT id FROM ancestors WHERE id=NULLIF($3,'')::uuid",who.tenantId,parent,id);
@@ -134,16 +137,16 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string op,std::string
    if(op=="create"){
     if(body.isMember("allowedUserIds")){
      Json::FastWriter fw;std::string userIdsJson=fw.write(body["allowedUserIds"]);
-     auto rows=co_await db->execSqlCoro("INSERT INTO core_cost_centers (tenant_id,parent_id,name,allowed_user_ids,created_by_user_id) VALUES ($1,NULLIF($2,'')::uuid,$3,$4::jsonb,$5) RETURNING *",who.tenantId,parent,name,userIdsJson,who.userId);r.result=record(rows[0]);
+     auto rows=co_await db->execSqlCoro("INSERT INTO core_cost_centers (tenant_id,parent_id,name,allowed_user_ids,created_by_user_id,accounting_unit_id) VALUES ($1,NULLIF($2,'')::uuid,$3,$4::jsonb,$5,$6) RETURNING *",who.tenantId,parent,name,userIdsJson,who.userId,unit);r.result=record(rows[0]);
     }else{
-     auto rows=co_await db->execSqlCoro("INSERT INTO core_cost_centers (tenant_id,parent_id,name,created_by_user_id) VALUES ($1,NULLIF($2,'')::uuid,$3,$4) RETURNING *",who.tenantId,parent,name,who.userId);r.result=record(rows[0]);
+     auto rows=co_await db->execSqlCoro("INSERT INTO core_cost_centers (tenant_id,parent_id,name,created_by_user_id,accounting_unit_id) VALUES ($1,NULLIF($2,'')::uuid,$3,$4,$5) RETURNING *",who.tenantId,parent,name,who.userId,unit);r.result=record(rows[0]);
     }
    }else{
     if(body.isMember("allowedUserIds")){
      Json::FastWriter fw;std::string userIdsJson=fw.write(body["allowedUserIds"]);
-     auto rows=co_await db->execSqlCoro("UPDATE core_cost_centers SET parent_id=NULLIF($3,'')::uuid,name=$4,allowed_user_ids=$5::jsonb,last_modified_at=now(),last_modified_by_user_id=$6 WHERE tenant_id=$1 AND id=$2 AND is_deleted=false RETURNING *",who.tenantId,id,parent,name,userIdsJson,who.userId);r.result=record(rows[0]);
+     auto rows=co_await db->execSqlCoro("UPDATE core_cost_centers SET parent_id=NULLIF($3,'')::uuid,name=$4,allowed_user_ids=$5::jsonb,last_modified_at=now(),last_modified_by_user_id=$6 WHERE tenant_id=$1 AND id=$2 AND accounting_unit_id=$7 AND is_deleted=false RETURNING *",who.tenantId,id,parent,name,userIdsJson,who.userId,unit);r.result=record(rows[0]);
     }else{
-     auto rows=co_await db->execSqlCoro("UPDATE core_cost_centers SET parent_id=NULLIF($3,'')::uuid,name=$4,last_modified_at=now(),last_modified_by_user_id=$5 WHERE tenant_id=$1 AND id=$2 AND is_deleted=false RETURNING *",who.tenantId,id,parent,name,who.userId);r.result=record(rows[0]);
+     auto rows=co_await db->execSqlCoro("UPDATE core_cost_centers SET parent_id=NULLIF($3,'')::uuid,name=$4,last_modified_at=now(),last_modified_by_user_id=$5 WHERE tenant_id=$1 AND id=$2 AND accounting_unit_id=$6 AND is_deleted=false RETURNING *",who.tenantId,id,parent,name,who.userId,unit);r.result=record(rows[0]);
     }
    }
   }

@@ -7,6 +7,9 @@ export default defineEventHandler(async event => {
     query: {
       pageNo: query.pageNo ?? '1',
       pageSize: query.pageSize ?? '20',
+      ...(typeof query.accountingUnitId === 'string' && query.accountingUnitId
+        ? { accountingUnitId: query.accountingUnitId }
+        : {}),
     },
   })
 })

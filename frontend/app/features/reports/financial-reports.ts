@@ -9,12 +9,65 @@ export interface ReportAccount { id:string; number:string; name:string; type:num
 export interface ReportLine { id:string; accountId:string; accountName:string; type:number; batchId:string; batchNumber:string; date:string; batchDate:string; description:string; reference:string; source:string; costCenterId:string|null; costCenter:string|null; currency:string; rate:string; debit:string; credit:string; transactionDebit:string; transactionCredit:string; opening:boolean }
 export interface ReportBudget { accountId:string; costCenterId:string|null; year:number; month:number; original:string; revised:string }
 export interface FinancialSnapshot { companyName:string; unitName:string; currencyCode:string; decimals:number; fiscalMonth:number; generatedAt:string; through:string; accounts:ReportAccount[]; lines:ReportLine[]; budgets:ReportBudget[] }
+/**
+ * Posted totals from `/api/v1/ledger/financial-reports/balances`, which the
+ * trial balances and balance sheets are built from. PostgreSQL adds up the
+ * lines and applies the G/L, account and cost-center filters.
+ */
+export interface BalanceSnapshot extends Omit<FinancialSnapshot, 'accounts' | 'lines' | 'budgets'> {
+ accounts: (ReportAccount & { accountHeaderId: string | null; accountGroupId: string | null })[]
+ balances: PostedBalance[]
+ /** Posted accounts, in any cost center, that are not in the chart or have another type there. */
+ postedAccounts: { id: string; name: string | null; type: number }[]
+ /** Every cost center on the posted lines. */
+ costCenters: { id: string; name: string | null }[]
+ /** Only when a revaluation was requested. */
+ revaluation: LedgerRevaluation | null
+}
+/**
+ * An account's postings between two dates that matter to the report: the start
+ * of the period and of each fiscal year involved. All of them fall on the same
+ * side of those dates as `date`, the first posting date.
+ */
+export interface PostedBalance { accountId: string; type: number; date: string; debit: string; credit: string }
+/** Foreign-currency lines of the period, restated at the new rates. */
+export interface LedgerRevaluation {
+ currencies: { code: string; currentRate: string; newRate: string }[]
+ /** Restated less recorded base amounts, for accounts with an unrealized gain or loss. */
+ changes: { accountId: string; currencyCode: string; debit: string; credit: string }[]
+}
 export interface FinancialFilters { kind:ReportKind; from:string; to:string; accountId?:string; costCenterId?:string; costCenterName?:string; budgetBasis?:'original'|'revised' }
 const scale=1000000n
+/**
+ * Convert a ledger decimal string to integer micros (6dp), exactly.
+ * Snapshot amounts are normally stored at 6dp, but amounts derived from an
+ * exchange rate can carry more fractional digits (or exponent notation);
+ * those are rounded half-up (away from zero) to the nearest micro, matching
+ * the rounding applied when journal lines are posted. Anything that is not
+ * a decimal number representation is still rejected.
+ */
 export function micros(value:string):bigint {
- if(!/^-?\d+(\.\d{1,6})?$/.test(value))throw Error('Invalid ledger decimal in report snapshot.')
- const negative=value.startsWith('-'), [whole,fraction='']=(negative?value.slice(1):value).split('.')
- return (BigInt(whole!)*scale+BigInt(fraction.padEnd(6,'0')))*(negative?-1n:1n)
+ const text=typeof value==='string'?value.trim():String(value)
+ const match=/^(-?)((?:\d+(?:\.\d*)?)|(?:\.\d+))(?:[eE]([+-]?\d+))?$/.exec(text)
+ if(!match||text.length>128)throw Error('Invalid ledger decimal in report snapshot.')
+ const [,sign,decimal,exponentText='']=match
+ if(exponentText.length>4)throw Error('Invalid ledger decimal in report snapshot.')
+ const exponent=exponentText?Number(exponentText):0
+ const [wholePart='',fractionPart='']=decimal.split('.')
+ const digits=(wholePart+fractionPart).replace(/^0+(?=\d)/,'')||'0'
+ // micros = digits * 10^(exponent - fractionLength + 6)
+ const shift=exponent-fractionPart.length+6
+ let magnitude:bigint
+ if(shift>=0){
+  if(digits.length+shift>128)throw Error('Invalid ledger decimal in report snapshot.')
+  magnitude=BigInt(digits)*10n**BigInt(shift)
+ }else{
+  const divisor=10n**BigInt(-shift)
+  const parsed=BigInt(digits)
+  const quotient=parsed/divisor,remainder=parsed%divisor
+  magnitude=remainder*2n>=divisor?quotient+1n:quotient
+ }
+ return sign?-(magnitude):magnitude
 }
 const decimal=(value:bigint)=>`${value<0n?'-':''}${(value<0n?-value:value)/scale}.${String((value<0n?-value:value)%scale).padStart(6,'0')}`
 function day(value:string):Date { if(!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('Select valid report dates.');const date=new Date(value+'T00:00:00Z');if(!Number.isFinite(+date)||date.toISOString().slice(0,10)!==value)throw Error('Select valid report dates.');return date }

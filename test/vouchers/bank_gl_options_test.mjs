@@ -9,6 +9,7 @@ assert.deepEqual(voucherBankGlOptions(accounts, banks, 'branch'), [accounts[2]],
 assert.deepEqual(voucherBankGlOptions(accounts, [], 'hq'), [], 'no links means no choices, never all chart accounts')
 assert.deepEqual(voucherBankGlOptions([], banks, 'hq'), [], 'no eligible GLs means no choices')
 assert.deepEqual(voucherBankGlOptions(accounts, banks, ''), [], 'missing scope cannot expose unrelated bank GLs')
+assert.deepEqual(voucherBankGlOptions(accounts, [{ accountId: 'payable', isActive: true }], 'hq'), [accounts[1]], 'legacy bank links without unit metadata remain compatible')
 assert.equal(accounts.length, 3, 'input catalog is not mutated')
 assert.equal(banks.length, 5, 'bank catalog is not mutated')
-console.log('7 voucher bank GL option checks passed')
+console.log('8 voucher bank GL option checks passed')

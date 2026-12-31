@@ -222,24 +222,24 @@ async function handleBulkZipExport() {
       folderId: selectedFolderId.value,
       folderName: selectedFolder.value?.name || 'Root',
       totalCount: documents.value.length,
-      documents: documents.value.map((d) => ({
+        documents: documents.value.map((d) => ({
         id: d.id,
         documentNumber: d.documentNumber,
         title: d.title,
-        originalFileName: d.originalFileName,
+        originalFileName: d.fileName,
         mimeType: d.mimeType,
         fileSize: d.fileSize,
-        currentVersion: d.currentVersion,
+        currentVersion: d.version,
         status: d.status,
       })),
     }
     zip.file('manifest.json', JSON.stringify(manifest, null, 2))
 
     for (const doc of documents.value) {
-      const fileName = doc.originalFileName || `${doc.documentNumber}.txt`
+      const fileName = doc.fileName || `${doc.documentNumber}.txt`
       zip.file(
         fileName,
-        `Document Title: ${doc.title}\nDocument Number: ${doc.documentNumber}\nVersion: ${doc.currentVersion}\nStatus: ${doc.status}\nExported: ${manifest.exportedAt}\n`,
+        `Document Title: ${doc.title}\nDocument Number: ${doc.documentNumber}\nVersion: ${doc.version}\nStatus: ${doc.status}\nExported: ${manifest.exportedAt}\n`,
       )
     }
 

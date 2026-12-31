@@ -1,6 +1,6 @@
 interface BankLink {
   accountId: string
-  accountingUnitId: string
+  accountingUnitId?: string
   isActive: boolean
 }
 
@@ -12,7 +12,7 @@ export function voucherBankGlOptions<T extends { id: string }>(
 ): T[] {
   if (!accountingUnitId) return []
   const linkedIds = new Set(banks
-    .filter(bank => bank.isActive && bank.accountingUnitId === accountingUnitId)
+    .filter(bank => bank.isActive && (!bank.accountingUnitId || bank.accountingUnitId === accountingUnitId))
     .map(bank => bank.accountId))
   return accounts.filter(account => linkedIds.has(account.id))
 }

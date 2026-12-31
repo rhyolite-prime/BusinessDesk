@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, Bell, ChevronDown, LayoutGrid, LogOut, Menu, Moon, Search, Sun, X } from '@lucide/vue'
+import { ArrowRight, Bell, Building2, Check, ChevronDown, LayoutGrid, LogOut, Menu, Moon, Search, Settings, Sun, X } from '@lucide/vue'
 import { dashboardDateRange } from '../../../../app/features/ledger/dashboard-filters'
 
 interface SearchNavigationItem {
@@ -47,6 +47,100 @@ watch([notificationUnit, () => `${user.value?.accountId}:${user.value?.username}
   notificationsLoading.value = false
   notificationsError.value = false
   notificationsOpen.value = false
+})
+
+// Global active-business switcher: one shared selection drives every module.
+const { businessId, businesses, loading: businessesLoading, error: businessesError, ensureBusiness, loadBusinesses, selectBusiness, resetBusinesses } = useActiveBusiness()
+const businessMenuOpen = ref(false)
+const currentBusiness = computed(() => businesses.value.find(business => business.id === businessId.value))
+const businessLabel = computed(() =>
+  currentBusiness.value ? `${currentBusiness.value.code} · ${currentBusiness.value.name}` : 'Select business')
+
+// Above five businesses the plain menu becomes an AccountControlPicker-style
+// combobox: a search field, filtered results and arrow-key navigation.
+const businessSearchThreshold = 5
+const businessSearch = ref('')
+const businessSearchInput = ref<HTMLInputElement | null>(null)
+const businessTrigger = ref<HTMLButtonElement | null>(null)
+const businessList = ref<HTMLElement | null>(null)
+const businessActive = ref(0)
+const searchableBusinesses = computed(() => businesses.value.length > businessSearchThreshold)
+const filteredBusinesses = computed(() => {
+  const terms = businessSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!terms.length) return businesses.value
+  return businesses.value.filter(business =>
+    terms.every(term => `${business.name} ${business.code}`.toLowerCase().includes(term)),
+  )
+})
+const visibleBusinesses = computed(() =>
+  searchableBusinesses.value ? filteredBusinesses.value : businesses.value)
+
+async function toggleBusinessMenu() {
+  businessMenuOpen.value = !businessMenuOpen.value
+  notificationsOpen.value = false
+  userMenuOpen.value = false
+  searchFocused.value = false
+  if (businessMenuOpen.value) {
+    businessSearch.value = ''
+    // Always re-read the catalog when opening so deactivations and new
+    // businesses appear without a full page reload.
+    void loadBusinesses()
+    if (searchableBusinesses.value) {
+      await nextTick() // let the search reset settle before positioning the cursor
+      businessSearchInput.value?.focus({ preventScroll: true })
+      businessActive.value = Math.max(0, visibleBusinesses.value.findIndex(business => business.id === businessId.value))
+    }
+  }
+}
+
+function chooseBusiness(id: string) {
+  selectBusiness(id)
+  businessMenuOpen.value = false
+  businessTrigger.value?.focus({ preventScroll: true })
+}
+
+function hoverBusiness(index: number) {
+  if (searchableBusinesses.value) businessActive.value = index
+}
+
+function businessMenuKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    businessMenuOpen.value = false
+    businessTrigger.value?.focus({ preventScroll: true })
+    return
+  }
+  const count = filteredBusinesses.value.length
+  if (!count) return
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    businessActive.value = Math.max(0, Math.min(count - 1,
+      businessActive.value + (event.key === 'ArrowDown' ? 1 : -1)))
+    void nextTick(() => {
+      businessList.value
+        ?.querySelector<HTMLElement>(`[data-business-index="${businessActive.value}"]`)
+        ?.scrollIntoView({ block: 'nearest' })
+    })
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    const option = filteredBusinesses.value[businessActive.value]
+    if (option) chooseBusiness(option.id)
+  }
+}
+
+// Typing restarts the highlight at the top, matching the account control picker.
+watch(businessSearch, () => { businessActive.value = 0 })
+// The catalog can shrink while the menu is open (reload, deactivation).
+watch(visibleBusinesses, (list) => {
+  if (businessActive.value >= list.length) businessActive.value = Math.max(0, list.length - 1)
+})
+
+// A changed identity (login/logout) invalidates the previous tenant's catalog.
+watch(() => `${user.value?.accountId}:${user.value?.username}`, () => {
+  businessMenuOpen.value = false
+  resetBusinesses()
+  if (user.value) void ensureBusiness()
 })
 
 const currentName = computed(() => user.value?.displayName || user.value?.username || 'BusinessDesk user')
@@ -108,12 +202,14 @@ function go(to: string) {
   searchFocused.value = false
   notificationsOpen.value = false
   userMenuOpen.value = false
+  businessMenuOpen.value = false
   router.push(to)
 }
 
 async function toggleNotifications() {
   notificationsOpen.value = !notificationsOpen.value
   userMenuOpen.value = false
+  businessMenuOpen.value = false
   searchFocused.value = false
   if (!notificationsOpen.value || notificationsLoaded.value || notificationsLoading.value) return
 
@@ -139,6 +235,7 @@ function closePopovers() {
   searchFocused.value = false
   notificationsOpen.value = false
   userMenuOpen.value = false
+  businessMenuOpen.value = false
 }
 
 function handleDocumentClick(event: MouseEvent) {
@@ -152,7 +249,10 @@ watch(searchFocused, async (open) => {
   }
 })
 
-onMounted(() => document.addEventListener('click', handleDocumentClick))
+onMounted(() => {
+  document.addEventListener('click', handleDocumentClick)
+  void ensureBusiness()
+})
 onBeforeUnmount(() => document.removeEventListener('click', handleDocumentClick))
 </script>
 
@@ -223,6 +323,80 @@ onBeforeUnmount(() => document.removeEventListener('click', handleDocumentClick)
       </div>
 
       <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+        <div v-if="businesses.length" class="relative" data-popover>
+          <button
+            ref="businessTrigger"
+            type="button"
+            class="flex max-w-[14rem] items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-xs font-semibold text-ink-soft transition hover:bg-surface"
+            :aria-label="`Active business: ${businessLabel}`"
+            :aria-haspopup="searchableBusinesses ? 'listbox' : 'menu'"
+            :aria-expanded="businessMenuOpen"
+            aria-controls="business-menu-list"
+            :title="`Active business: ${businessLabel}`"
+            @click="toggleBusinessMenu"
+          >
+            <Building2 :size="15" class="shrink-0 text-ink-faint" />
+            <span class="truncate">{{ businessLabel }}</span>
+            <ChevronDown :size="14" class="shrink-0 text-ink-faint" />
+          </button>
+          <Transition name="pop">
+            <div
+              v-if="businessMenuOpen"
+              class="absolute right-0 mt-2 w-72 overflow-hidden rounded-xl border border-line bg-surface shadow-xl"
+            >
+              <p class="px-4 pb-1 pt-3 text-[10px] font-bold uppercase tracking-wider text-ink-faint">Active business</p>
+              <div v-if="searchableBusinesses" class="relative border-b border-line p-2">
+                <Search :size="15" class="pointer-events-none absolute left-5 top-5 text-ink-faint" />
+                <input
+                  ref="businessSearchInput"
+                  v-model="businessSearch"
+                  type="search"
+                  autocomplete="off"
+                  role="combobox"
+                  aria-label="Search businesses"
+                  aria-autocomplete="list"
+                  aria-controls="business-menu-list"
+                  placeholder="Search name or code…"
+                  class="h-10 w-full rounded-lg bg-canvas pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:border-primary/30 focus:outline-none focus:ring-2 focus:ring-primary/15"
+                  @keydown="businessMenuKeydown"
+                >
+              </div>
+              <div
+                id="business-menu-list"
+                ref="businessList"
+                :role="searchableBusinesses ? 'listbox' : 'menu'"
+                :aria-label="searchableBusinesses ? 'Businesses' : undefined"
+                :class="searchableBusinesses ? 'max-h-72 overflow-y-auto' : 'max-h-80 overflow-y-auto'"
+              >
+                <button
+                  v-for="(business, index) in visibleBusinesses"
+                  :key="business.id"
+                  type="button"
+                  :role="searchableBusinesses ? 'option' : 'menuitem'"
+                  :aria-selected="searchableBusinesses ? business.id === businessId : undefined"
+                  :data-business-index="searchableBusinesses ? index : undefined"
+                  class="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-primary-soft/60"
+                  :class="searchableBusinesses && businessActive === index ? 'bg-primary-soft/60' : ''"
+                  @click="chooseBusiness(business.id)"
+                  @pointermove="hoverBusiness(index)"
+                >
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-sm font-medium text-ink">{{ business.name }}</span>
+                    <span class="mt-0.5 block truncate text-[11px] text-ink-faint">{{ business.code }}</span>
+                  </span>
+                  <Check v-if="business.id === businessId" :size="15" class="shrink-0 text-primary" />
+                </button>
+                <p v-if="!visibleBusinesses.length" role="status" class="px-4 py-5 text-center text-sm text-ink-faint">No matching businesses.</p>
+                <p v-if="businessesLoading" class="px-4 py-3 text-[11px] text-ink-faint">Loading businesses…</p>
+                <p v-else-if="businessesError" class="px-4 py-3 text-[11px] text-rose-500">{{ businessesError }}</p>
+              </div>
+              <p v-if="searchableBusinesses" class="border-t border-line px-3 py-2 text-[10px] text-ink-faint">
+                {{ filteredBusinesses.length }} of {{ businesses.length }} businesses · ↑ ↓ to navigate · Enter to select
+              </p>
+            </div>
+          </Transition>
+        </div>
+
         <button
           type="button"
           class="rounded-lg p-2 text-ink-soft transition hover:bg-canvas"
@@ -308,6 +482,12 @@ onBeforeUnmount(() => document.removeEventListener('click', handleDocumentClick)
                 <p class="truncate text-sm font-semibold text-ink">{{ currentName }}</p>
                 <p class="mt-0.5 truncate text-[11px] text-ink-faint">{{ user?.username }} · {{ user?.accountId }}</p>
               </div>
+              <NuxtLink to="/account" class="flex items-center gap-3 px-4 py-3 text-sm text-ink-soft transition hover:bg-primary-soft/60" @click="userMenuOpen = false">
+                <Building2 :size="16" class="text-ink-faint" /> Account &amp; subscription
+              </NuxtLink>
+              <NuxtLink to="/preferences" class="flex items-center gap-3 px-4 py-3 text-sm text-ink-soft transition hover:bg-primary-soft/60" @click="userMenuOpen = false">
+                <Settings :size="16" class="text-ink-faint" /> Preferences
+              </NuxtLink>
               <NuxtLink to="/modules" class="flex items-center gap-3 px-4 py-3 text-sm text-ink-soft transition hover:bg-primary-soft/60" @click="userMenuOpen = false">
                 <LayoutGrid :size="16" class="text-ink-faint" /> Switch workspace
               </NuxtLink>

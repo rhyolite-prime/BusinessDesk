@@ -136,14 +136,6 @@ export const documentNavigationGroups: ModuleNavGroup[] = [
       { label: 'Settings & Quotas', to: '/documents/settings', icon: 'cog-6-tooth' },
     ],
   },
-  {
-    title: 'Account',
-    icon: 'user',
-    links: [
-      { label: 'Preferences', to: '/preferences', icon: 'cog-6-tooth' },
-      { label: 'Account & subscription', to: '/account', icon: 'building-office' },
-    ],
-  },
 ]
 
 export function documentPageByPath(path: string): ModulePageDefinition | undefined {

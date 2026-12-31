@@ -22,7 +22,7 @@ export interface BrandPreset {
 }
 
 const defaultName = 'BusinessDesk'
-const defaultTagline = 'One workspace for finance and operations'
+const defaultTagline = 'One workspace to conquer all'
 
 export const BRAND_PRESETS: BrandPreset[] = [
   {

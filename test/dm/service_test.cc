@@ -1,6 +1,7 @@
 #include "controllers/DmController.h"
 #include "domain_services/dm/DmService.h"
 #include "domain_services/permissions/PermissionService.h"
+#include "CoreAccountingUnits.h"
 #include <cassert>
 #include <cstdio>
 #include <iostream>
@@ -61,6 +62,20 @@ int main() {
   const std::string relationId = "a0000000-0000-4000-8000-000000000001";
 
   AuditIdentity who{tenant, actor};
+
+  // Multi-business scope: seed this tenant's own live accounting unit so the
+  // unit guard accepts the business context used throughout this suite.
+  {
+    drogon_model::BusinessDesk::CoreAccountingUnits ownedUnit;
+    ownedUnit.setId(unit);
+    ownedUnit.setTenantId(tenant);
+    ownedUnit.setIsActive(true);
+    ownedUnit.setIsDeleted(false);
+    drogon::orm::CoroMapper<drogon_model::BusinessDesk::CoreAccountingUnits>(0)
+        .insert(ownedUnit)
+        .get();
+  }
+
   bool schemaOk = true;
   bool isAdmin = true;
   bool isCheckedOut = false;
@@ -697,6 +712,32 @@ int main() {
 
   auto numNoUnit = DmService::execute("next-number", "", "", Json::Value(Json::objectValue), 1, 20, "", "", who).get();
   assert(numNoUnit.success);
+
+  // A business context that does not resolve to this tenant's live unit must
+  // be rejected, never silently accepted as a foreign-tenant reference.
+  const std::string unknownUnit = "30000000-0000-4000-8000-0000000000ff";
+  auto unknownUnitList =
+      DmService::execute("folders.list", "", "", Json::Value(Json::objectValue), 1, 20, "", unknownUnit, who).get();
+  assert(!unknownUnitList.success);
+  assert(unknownUnitList.error["code"].asString() == "not_found");
+
+  drogon_model::BusinessDesk::CoreAccountingUnits foreignUnit;
+  const std::string foreignUnitId = "30000000-0000-4000-8000-000000000002";
+  foreignUnit.setId(foreignUnitId);
+  foreignUnit.setTenantId("10000000-0000-4000-8000-000000000002");
+  foreignUnit.setIsActive(true);
+  foreignUnit.setIsDeleted(false);
+  drogon::orm::CoroMapper<drogon_model::BusinessDesk::CoreAccountingUnits>(0)
+      .insert(foreignUnit)
+      .get();
+  auto foreignUnitList =
+      DmService::execute("folders.list", "", "", Json::Value(Json::objectValue), 1, 20, "", foreignUnitId, who).get();
+  assert(!foreignUnitList.success);
+  assert(foreignUnitList.error["code"].asString() == "not_found");
+
+  auto ownUnitList =
+      DmService::execute("folders.list", "", "", Json::Value(Json::objectValue), 1, 20, "", unit, who).get();
+  assert(ownUnitList.success);
 
   // 15. Collections CRUD
   std::cerr << "[TEST] 15. Collections CRUD\n" << std::flush;

@@ -13,6 +13,7 @@ import {
 } from '@lucide/vue'
 import type { AccountsResponse, LedgerAccount } from '../../../features/ledger/types'
 import { formatLedgerAmount, parseLedgerAmount, parseLedgerRate } from '../../../features/ledger/money'
+import { costCenterOptions } from '../../../features/ledger/cost-center-options'
 import { isCostCenterAllowed } from '../../../features/ledger/cost-center-permissions'
 import { voucherRateDisplay, voucherRateInput } from '../../../features/ledger/voucher-rate-input'
 import { ledgerOrganizationalUnits, type LedgerOrganizationalUnit } from '../../../features/ledger/organization-data'
@@ -22,9 +23,11 @@ import {
   type LedgerPettyCashJournalMode,
   type LedgerPettyCashLine,
   type LedgerPettyCashStatus,
+  type PettyCashCurrencyOption,
 } from '../../../features/ledger/petty-cash-data'
-import { ledgerCurrencyOptions, useLedgerSetup } from '../../../features/ledger/setup-data'
+import { useLedgerSetup } from '../../../features/ledger/setup-data'
 import { useLedgerApi } from '../../../features/ledger/useLedgerApi'
+import { usePettyCashRecipients } from '../../../features/ledger/usePettyCashRecipients'
 
 definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'New Petty Cash Batch' })
@@ -68,9 +71,19 @@ interface ConsolidatedAccountAllocation {
 
 const route = useRoute()
 const router = useRouter()
+const request = useRequestFetch()
 const api = useLedgerApi()
 const setup = useLedgerSetup()
 const pettyCash = useLedgerPettyCash()
+const recipientDirectory = usePettyCashRecipients()
+const recipientOptions = computed(() => recipientDirectory.recipients.value)
+const recipientChoices = computed(() =>
+  recipientOptions.value.map((recipient) => ({
+    id: recipient.id,
+    label: recipient.recipient,
+    type: 'Recipients',
+  })),
+)
 
 const { data: accountResponse, error: accountError, refresh: refreshAccounts } = await useAsyncData<AccountsResponse>(
   'ledger-petty-cash-new-accounts',
@@ -92,32 +105,93 @@ const expenseAccounts = computed(() =>
     .slice()
     .sort((a, b) => a.accountNumber.localeCompare(b.accountNumber, undefined, { numeric: true })),
 )
-const currencyOptions = computed(() => {
-  const supported = ledgerCurrencyOptions.filter((currency) =>
-    activeAccounts.value.some((account) => account.currency.toUpperCase() === currency.code),
-  )
-  return supported.length ? supported : ledgerCurrencyOptions
-})
+const pettyCashAccountChoices = computed(() =>
+  pettyCashAccounts.value.map((account) => ({
+    id: account.id,
+    label: `${account.accountNumber} · ${account.name} (${account.currency})`,
+    type: 'GL accounts',
+  })),
+)
+const expenseAccountChoices = computed(() =>
+  expenseAccounts.value.map((account) => ({
+    id: account.id,
+    label: `${account.accountNumber} · ${account.name} (${account.currency})`,
+    type: 'GL accounts',
+  })),
+)
+const { data: currencyResponse, error: currencyError, refresh: refreshCurrencies } = await useAsyncData<PettyCashCurrencyOption[]>(
+  'ledger-petty-cash-currencies',
+  () => pettyCash.loadCurrencies(),
+  { default: () => [] },
+)
+const currencyOptions = computed(() => currencyResponse.value ?? [])
 
 const batches = pettyCash.batches
+// The register and this form read the batches the ledger service has stored; an
+// empty list means the business really has no petty cash yet.
+await pettyCash.loadBatches().catch(() => [])
 const { user } = useBusinessDeskAuth()
 const currentUserId = computed(() => user.value?.id || user.value?.userId || user.value?.accountId || '')
 const organizationalUnits = ref<LedgerOrganizationalUnit[]>(ledgerOrganizationalUnits)
-onMounted(async () => {
+const { businessId, ensureBusiness } = useActiveBusiness()
+const loadCostCenters = async () => {
   try {
-    const res = await request<{ data: Array<{ id: string; name: string; parentId: string | null; allowedUserIds?: string[] }> }>('/api/shared/cost-centers')
+    const res = await request<{ data: Array<{ id: string; name: string; parentId: string | null; allowedUserIds?: string[] }> }>('/api/shared/cost-centers', { query: { accountingUnitId: businessId.value } })
     if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
       organizationalUnits.value = res.data.map((c) => ({
         id: c.id,
         name: c.name,
         path: c.name,
+        parentId: c.parentId || null,
         allowedUserIds: c.allowedUserIds || [],
       }))
     }
   } catch {}
+}
+const batchNumberLoading = ref(false)
+const batchNumberError = ref('')
+let numberRequest = 0
+
+async function loadNextBatchNumber() {
+  if (activeBatchId.value || !pettyCash.accountingUnitId.value) return
+  const current = ++numberRequest
+  batchNumberLoading.value = true
+  batchNumberError.value = ''
+  try {
+    const preview = await pettyCash.nextBatchNumberFromServer()
+    if (current !== numberRequest || activeBatchId.value) return
+    form.batchNumber = preview
+  } catch (error: any) {
+    if (current !== numberRequest || activeBatchId.value) return
+    form.batchNumber = ''
+    batchNumberError.value =
+      error?.data?.statusMessage ||
+      error?.statusMessage ||
+      error?.message ||
+      'Configure the General Ledger system number petty-cash-batch-id before creating petty cash batches.'
+  } finally {
+    if (current === numberRequest) batchNumberLoading.value = false
+  }
+}
+
+onMounted(async () => {
+  await ensureBusiness()
+  await Promise.all([loadCostCenters(), recipientDirectory.load()])
+  if (!activeBatchId.value) await loadNextBatchNumber()
+})
+watch(businessId, () => {
+  void loadCostCenters()
+  void recipientDirectory.load()
+  if (!activeBatchId.value) void loadNextBatchNumber()
+})
+watch(recipientOptions, () => {
+  syncLineRecipientIds()
 })
 const allowedOrganizationalUnits = computed(() =>
   organizationalUnits.value.filter((unit) => isCostCenterAllowed(unit, currentUserId.value))
+)
+const organizationalUnitChoices = computed(() =>
+  costCenterOptions(allowedOrganizationalUnits.value),
 )
 const journalMode = ref<LedgerPettyCashJournalMode>('non-consolidated')
 const activeBatchId = ref('')
@@ -335,8 +409,28 @@ function makeLine(date = form.batchDate, expenseAccountId = defaultExpenseAccoun
     description: '',
     amount: '',
     organizationUnitId: '',
+    recipientId: '',
     recipientName: '',
   }
+}
+
+function syncLineRecipientIds() {
+  for (const line of lines.value) {
+    if (line.recipientId || !line.recipientName.trim()) continue
+    const match = recipientOptions.value.find(
+      (item) => item.recipient.trim().toLowerCase() === line.recipientName.trim().toLowerCase(),
+    )
+    if (match) {
+      line.recipientId = match.id
+      line.recipientName = match.recipient
+    }
+  }
+}
+
+function onSelectRecipient(line: LedgerPettyCashLine, recipientId: string) {
+  line.recipientId = recipientId
+  const match = recipientOptions.value.find((item) => item.id === recipientId)
+  line.recipientName = match?.recipient || ''
 }
 
 function defaultCashAccountId() {
@@ -397,6 +491,9 @@ function statusClass(status: LedgerPettyCashStatus) {
 }
 
 function openBatch(batch: LedgerPettyCashBatch) {
+  numberRequest += 1
+  batchNumberLoading.value = false
+  batchNumberError.value = ''
   activeBatchId.value = batch.id
   Object.assign(form, {
     batchDate: batch.batchDate,
@@ -407,6 +504,7 @@ function openBatch(batch: LedgerPettyCashBatch) {
     exchangeRate: voucherRateDisplay(batch.exchangeRate),
   })
   lines.value = batch.lines.map((line) => ({ ...line }))
+  syncLineRecipientIds()
   journalMode.value = batch.journalMode
   recordStatus.value = batch.status
   formErrors.value = []
@@ -422,7 +520,7 @@ function startNewBatch() {
   activeBatchId.value = ''
   Object.assign(form, {
     batchDate,
-    batchNumber: pettyCash.nextBatchNumber(batchDate),
+    batchNumber: '',
     sourceDocumentNumber: '',
     pettyCashAccountId: cashAccountId,
     currencyCode,
@@ -434,6 +532,8 @@ function startNewBatch() {
   formErrors.value = []
   successMessage.value = ''
   showPostConfirmation.value = false
+  batchNumberError.value = ''
+  if (pettyCash.accountingUnitId.value) void loadNextBatchNumber()
 }
 
 function addLine() {
@@ -460,23 +560,24 @@ function onCurrencyChange() {
 function validateBatch() {
   const errors: string[] = []
   if (!isRealIsoDate(form.batchDate)) errors.push('Enter a valid batch date.')
-  if (!form.batchNumber.trim() || form.batchNumber.trim().length > 40)
-    errors.push('Batch number is required and must be 40 characters or fewer.')
+  if (form.batchNumber.trim().length > 40)
+    errors.push('Batch number must be 40 characters or fewer.')
   else if (
+    form.batchNumber.trim() &&
     batches.value.some(
       (batch) =>
         batch.id !== activeBatchId.value &&
         batch.batchNumber.toLowerCase() === form.batchNumber.trim().toLowerCase(),
     )
   )
-    errors.push('Batch number is already in use; choose a unique number.')
+    errors.push('Batch number is already in use; reload to get the next system number.')
 
   if (form.sourceDocumentNumber.trim().length > 80)
     errors.push('Source document number must be 80 characters or fewer.')
   if (!form.pettyCashAccountId || !pettyCashAccounts.value.some((account) => account.id === form.pettyCashAccountId))
     errors.push('Select an active Petty Cash G/L account.')
-  if (!currencyOptions.value.some((currency) => currency.code === form.currencyCode))
-    errors.push('Select a supported transaction currency.')
+  if (!form.currencyCode || !currencyOptions.value.some((currency) => currency.code === form.currencyCode))
+    errors.push('Select an active transaction currency.')
   const rate = parseLedgerRate(form.exchangeRate)
   if (rate === null || rate <= BigInt(0)) errors.push('Enter a valid positive exchange rate.')
   if (selectedCashAccount.value && selectedCashAccount.value.currency.toUpperCase() !== form.currencyCode) {
@@ -517,34 +618,47 @@ function validateBatch() {
   return errors
 }
 
-function saveCurrentBatch(showFeedback = true) {
+async function saveCurrentBatch(showFeedback = true) {
   const errors = validateBatch()
   formErrors.value = errors
   if (errors.length) return null
 
-  const saved = pettyCash.saveBatch({
-    id: activeBatchId.value || undefined,
-    batchDate: form.batchDate,
-    batchNumber: form.batchNumber.trim(),
-    sourceDocumentNumber: form.sourceDocumentNumber.trim(),
-    pettyCashAccountId: form.pettyCashAccountId,
-    currencyCode: form.currencyCode,
-    exchangeRate: voucherRateDisplay(form.exchangeRate) || form.exchangeRate,
-    journalMode: journalMode.value,
-    lines: lines.value.map((line) => ({ ...line, amount: normalizeInputAmount(line.amount) })),
-  })
+  let saved: LedgerPettyCashBatch | null = null
+  try {
+    saved = await pettyCash.saveBatch({
+      id: activeBatchId.value || undefined,
+      batchDate: form.batchDate,
+      batchNumber: activeBatchId.value ? undefined : (form.batchNumber.trim() || undefined),
+      sourceDocumentNumber: form.sourceDocumentNumber.trim(),
+      pettyCashAccountId: form.pettyCashAccountId,
+      currencyCode: form.currencyCode,
+      exchangeRate: voucherRateDisplay(form.exchangeRate) || form.exchangeRate,
+      journalMode: journalMode.value,
+      lines: lines.value.map((line) => ({ ...line, amount: normalizeInputAmount(line.amount) })),
+    })
+  } catch (error: any) {
+    formErrors.value = [
+      pettyCash.error.value ||
+        error?.data?.statusMessage ||
+        error?.statusMessage ||
+        'The petty cash batch could not be saved.',
+    ]
+    return null
+  }
   if (!saved) {
     formErrors.value = ['Posted petty cash batches are locked. Start a new batch to make another entry.']
     return null
   }
 
   openBatch(saved)
-  if (showFeedback) successMessage.value = `${saved.batchNumber} saved as a local draft.`
+  if (showFeedback) successMessage.value = `${saved.batchNumber} saved as a draft.`
   return saved
 }
 
-function saveDraft() {
-  saveCurrentBatch()
+async function saveDraft() {
+  const isEdit = Boolean(activeBatchId.value)
+  const saved = await saveCurrentBatch()
+  if (saved && isEdit) await navigateTo('/ledger/petty-cash/history')
 }
 
 function requestPost() {
@@ -553,21 +667,27 @@ function requestPost() {
   showPostConfirmation.value = true
 }
 
-function confirmPost() {
-  const saved = saveCurrentBatch(false)
+async function confirmPost() {
+  const saved = await saveCurrentBatch(false)
   if (!saved) {
     showPostConfirmation.value = false
     return
   }
-  if (!pettyCash.postBatch(saved.id)) {
-    formErrors.value = ['This draft could not be posted. Refresh the batch and try again.']
+
+  // Posting hands the batch to the ledger service, which creates and posts its
+  // journal in the same transaction and returns the journal it wrote.
+  const posted = await pettyCash.postBatch(saved.id, saved.version).catch(() => null)
+  if (!posted) {
+    formErrors.value = [
+      pettyCash.error.value ||
+        'This draft could not be posted. Check the open accounting period, the petty cash account and the currency, then try again.',
+    ]
     showPostConfirmation.value = false
     return
   }
 
-  const posted = batches.value.find((batch) => batch.id === saved.id)
-  if (posted) openBatch(posted)
-  successMessage.value = `${saved.batchNumber} marked as posted in the local preview.`
+  openBatch(posted)
+  successMessage.value = `${posted.batchNumber} posted to the General Ledger as journal ${posted.journalNumber || posted.journalBatchId}.`
   showPostConfirmation.value = false
 }
 
@@ -575,9 +695,10 @@ function confirmPost() {
 const requestedId = computed(() => (route.query.id as string) || '')
 watch(
   requestedId,
-  (id) => {
+  async (id) => {
     if (id) {
-      const match = batches.value.find((b) => b.id === id)
+      const match =
+        batches.value.find((b) => b.id === id) || (await pettyCash.fetchBatch(id))
       if (match) {
         openBatch(match)
         return
@@ -701,16 +822,25 @@ watch(
           </label>
           <label class="block">
             <span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Batch number <span class="text-rose-500">*</span>
+              Batch number
             </span>
             <input
-              v-model="form.batchNumber"
+              :value="form.batchNumber"
               type="text"
-              maxlength="40"
-              :disabled="isReadOnly"
-              class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-brand-900/30 dark:disabled:bg-slate-900/60"
-              placeholder="PC-2026-0001"
+              readonly
+              aria-label="Batch number"
+              class="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 font-mono text-xs text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              :placeholder="batchNumberLoading ? 'Loading system number…' : 'Assigned from system numbers'"
             />
+            <span v-if="batchNumberError" class="mt-1 block text-[10px] text-rose-600 dark:text-rose-400">
+              {{ batchNumberError }}
+              <NuxtLink to="/ledger/shared-config/system-numbers" class="font-semibold underline">
+                Open system numbers
+              </NuxtLink>
+            </span>
+            <span v-else-if="!activeBatchId" class="mt-1 block text-[10px] text-slate-400">
+              From system numbers (petty-cash-batch-id)
+            </span>
           </label>
           <label class="block">
             <span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
@@ -725,22 +855,19 @@ watch(
               placeholder="Receipt batch / source reference"
             />
           </label>
-          <label class="block">
-            <span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Petty Cash G/L <span class="text-rose-500">*</span>
-            </span>
-            <select
-              v-model="form.pettyCashAccountId"
+          <div class="min-w-0">
+            <AccountControlPicker
+              show-label
+              portal
+              kind="accounts"
+              label="Petty Cash G/L *"
+              :model-value="form.pettyCashAccountId"
+              :options="pettyCashAccountChoices"
               :disabled="isReadOnly"
-              class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-brand-900/30 dark:disabled:bg-slate-900/60"
-              @change="onCashAccountChange"
-            >
-              <option value="" disabled>Select Petty Cash G/L</option>
-              <option v-for="account in pettyCashAccounts" :key="account.id" :value="account.id">
-                {{ account.accountNumber }} — {{ account.name }} · {{ account.currency }}
-              </option>
-            </select>
-          </label>
+              :unavailable-text="form.pettyCashAccountId ? accountLabel(form.pettyCashAccountId) : undefined"
+              @update:model-value="value => { form.pettyCashAccountId = value; onCashAccountChange() }"
+            />
+          </div>
           <label class="block">
             <span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Currency</span>
             <select
@@ -749,10 +876,24 @@ watch(
               class="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-brand-900/30 dark:disabled:bg-slate-900/60"
               @change="onCurrencyChange"
             >
-              <option v-for="currency in currencyOptions" :key="currency.code" :value="currency.code">
+              <option value="" disabled>Select currency</option>
+              <option
+                v-if="
+                  form.currencyCode &&
+                  !currencyOptions.some((currency) => currency.code === form.currencyCode)
+                "
+                :value="form.currencyCode"
+              >
+                {{ form.currencyCode }} — Unavailable
+              </option>
+              <option v-for="currency in currencyOptions" :key="currency.id" :value="currency.code">
                 {{ currency.code }} — {{ currency.name }}
               </option>
             </select>
+            <span v-if="currencyError" class="mt-1 block text-[10px] text-rose-600 dark:text-rose-400">
+              Unable to load currencies.
+              <button type="button" class="font-semibold underline" @click="() => refreshCurrencies()">Retry</button>
+            </span>
           </label>
           <label class="block">
             <span class="mb-1.5 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
@@ -799,16 +940,16 @@ watch(
             </button>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full min-w-[1000px] text-left">
+            <table class="w-full min-w-[1220px] text-left">
               <thead class="bg-white text-[9px] font-semibold uppercase tracking-[0.09em] text-slate-400 dark:bg-[#15201e]">
                 <tr>
                   <th class="w-[130px] px-3 py-2.5">Date</th>
                   <th class="w-[120px] px-3 py-2.5">Ref no.</th>
-                  <th class="w-[190px] px-3 py-2.5">Expense G/L</th>
+                  <th class="min-w-[220px] px-3 py-2.5">Expense G/L</th>
                   <th class="w-[180px] px-3 py-2.5">Description</th>
                   <th class="w-[120px] px-3 py-2.5 text-right">Amount</th>
-                  <th class="w-[165px] px-3 py-2.5">Organizational unit</th>
-                  <th class="w-[150px] px-3 py-2.5">Recipient</th>
+                  <th class="min-w-[185px] px-3 py-2.5">Organizational unit</th>
+                  <th class="min-w-[190px] px-3 py-2.5">Recipient</th>
                   <th class="w-12 px-2 py-2.5"></th>
                 </tr>
               </thead>
@@ -839,17 +980,15 @@ watch(
                     />
                   </td>
                   <td class="px-2 py-2">
-                    <select
+                    <AccountControlPicker
                       v-model="line.expenseAccountId"
+                      kind="accounts"
+                      :label="`Expense G/L for expense ${index + 1}`"
+                      :options="expenseAccountChoices"
                       :disabled="isReadOnly"
-                      class="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-[10px] outline-none focus:border-brand-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
-                      :aria-label="`Expense account for expense ${index + 1}`"
-                    >
-                      <option value="" disabled>Select account</option>
-                      <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
-                        {{ account.accountNumber }} — {{ account.name }} ({{ account.currency }})
-                      </option>
-                    </select>
+                      :unavailable-text="line.expenseAccountId ? accountLabel(line.expenseAccountId) : undefined"
+                      portal
+                    />
                   </td>
                   <td class="px-2 py-2">
                     <input
@@ -865,9 +1004,8 @@ watch(
                   <td class="px-2 py-2">
                     <input
                       v-model="line.amount"
-                      type="number"
-                      min="0"
-                      step="0.01"
+                      type="text"
+                      inputmode="decimal"
                       :disabled="isReadOnly"
                       class="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-right text-[10px] tabular-nums outline-none focus:border-brand-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
                       placeholder="0.00"
@@ -875,28 +1013,28 @@ watch(
                     />
                   </td>
                   <td class="px-2 py-2">
-                    <select
+                    <AccountControlPicker
                       v-model="line.organizationUnitId"
+                      kind="cost-centers"
+                      :label="`Organizational unit for expense ${index + 1}`"
+                      :options="organizationalUnitChoices"
                       :disabled="isReadOnly"
-                      class="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-[10px] outline-none focus:border-brand-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
-                      :aria-label="`Organizational unit for expense ${index + 1}`"
-                    >
-                      <option value="">No unit</option>
-                      <option v-for="unit in allowedOrganizationalUnits" :key="unit.id" :value="unit.id">
-                        {{ unit.name }}
-                      </option>
-                    </select>
+                      :unavailable-text="line.organizationUnitId ? organizationUnitName(line.organizationUnitId) : undefined"
+                      empty-label="No unit"
+                      portal
+                    />
                   </td>
                   <td class="px-2 py-2">
-                    <input
-                      v-model="line.recipientName"
-                      type="text"
-                      list="petty-cash-recipient-options-new"
-                      maxlength="120"
+                    <AccountControlPicker
+                      :model-value="line.recipientId || ''"
+                      kind="recipients"
+                      :label="`Recipient for expense ${index + 1}`"
+                      :options="recipientChoices"
                       :disabled="isReadOnly"
-                      class="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-[10px] outline-none focus:border-brand-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
-                      placeholder="Recipient"
-                      :aria-label="`Recipient for expense ${index + 1}`"
+                      :unavailable-text="line.recipientId ? (line.recipientName || 'Recipient unavailable') : undefined"
+                      empty-label="No recipient"
+                      portal
+                      @update:model-value="value => onSelectRecipient(line, value)"
                     />
                   </td>
                   <td class="px-2 py-2 text-center">
@@ -1165,11 +1303,6 @@ watch(
         <Check :size="14" /> Posted
       </span>
     </div>
-
-    <!-- Datalist for recipients -->
-    <datalist id="petty-cash-recipient-options-new">
-      <option v-for="recipient in setup.pettyCashRecipients.value" :key="recipient.id" :value="recipient.recipient" />
-    </datalist>
 
     <!-- Post Confirmation Modal -->
     <div

@@ -7,9 +7,8 @@ namespace business_desk::domain_services {
 // and controller routes so supplier clients need no endpoint migration.
 class SupplierVoucherService {
 public:
-  static drogon::Task<dto::BaseApiResponse> execute(std::string op,
-                                                    std::string id,
-                                                    Json::Value body,
-                                                    utils::AuditIdentity who);
+  static drogon::Task<dto::BaseApiResponse> execute(
+      std::string op, std::string id, Json::Value body,
+      utils::AuditIdentity who, std::string queryUnit = {});
 };
 } // namespace business_desk::domain_services

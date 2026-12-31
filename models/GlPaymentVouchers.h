@@ -132,6 +132,7 @@ class GlPaymentVouchers
         static const std::string _source_voucher_id;
         static const std::string _is_withholding_paid;
         static const std::string _is_vat_withholding_paid;
+        static const std::string _withholding_tax_type;
 
     };
 
@@ -859,9 +860,19 @@ class GlPaymentVouchers
     ///Set the value of the column is_vat_withholding_paid
     void setIsVatWithholdingPaid(const bool &pIsVatWithholdingPaid) noexcept;
 
+    /**  For column withholding_tax_type  */
+    ///Get the value of the column withholding_tax_type, returns the default value if the column is null
+    const std::string &getValueOfWithholdingTaxType() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getWithholdingTaxType() const noexcept;
+    ///Set the value of the column withholding_tax_type
+    void setWithholdingTaxType(const std::string &pWithholdingTaxType) noexcept;
+    void setWithholdingTaxType(std::string &&pWithholdingTaxType) noexcept;
+    void setWithholdingTaxTypeToNull() noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 73;  }
+
+    static size_t getColumnNumber() noexcept {  return 74;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -987,6 +998,7 @@ class GlPaymentVouchers
     std::shared_ptr<std::string> sourceVoucherId_;
     std::shared_ptr<bool> isWithholdingPaid_;
     std::shared_ptr<bool> isVatWithholdingPaid_;
+    std::shared_ptr<std::string> withholdingTaxType_;
 
     struct MetaData
     {
@@ -999,7 +1011,7 @@ class GlPaymentVouchers
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[73]={ false };
+    bool dirtyFlag_[74]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -1494,6 +1506,12 @@ class GlPaymentVouchers
         if(!dirtyFlag_[72])
         {
             needSelection=true;
+        }
+
+        if(dirtyFlag_[73])
+        {
+            sql += "withholding_tax_type,";
+            ++parametersCount;
         }
 
         if(parametersCount > 0)
@@ -2261,6 +2279,14 @@ class GlPaymentVouchers
         else
         {
             sql +="default,";
+        }
+
+        if(dirtyFlag_[73])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
         }
 
         if(parametersCount > 0)

@@ -237,6 +237,36 @@ export const demoVouchers: LedgerVoucher[] = [
   },
 ]
 
+// Demo records use real UUID-shaped unit IDs so the same proxy validation and
+// filtering rules can be exercised without a live ledger service.
+export const demoAccountingUnitIds = {
+  accra: '10000000-0000-4000-8000-000000000101',
+  kumasi: '10000000-0000-4000-8000-000000000102',
+} as const
+
+const demoUnitByVoucher: Record<string, string> = {
+  'voucher-supplier-posted-0042': demoAccountingUnitIds.accra,
+  'voucher-supplier-draft-0043': demoAccountingUnitIds.accra,
+  'voucher-employee-pending-0012': demoAccountingUnitIds.accra,
+  'voucher-employee-approved-0011': demoAccountingUnitIds.accra,
+  'voucher-customer-posted-0038': demoAccountingUnitIds.kumasi,
+  'voucher-customer-draft-0039': demoAccountingUnitIds.kumasi,
+}
+for (const voucher of demoVouchers)
+  voucher.accountingUnitId = demoUnitByVoucher[voucher.id]!
+
+function demoUnit(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : ''
+}
+
+function demoVoucherInScope(
+  voucher: LedgerVoucher,
+  accountingUnitId?: unknown,
+): boolean {
+  const unit = demoUnit(accountingUnitId)
+  return !unit || voucher.accountingUnitId?.toLowerCase() === unit
+}
+
 function cloneVoucher(voucher: LedgerVoucher): LedgerVoucher {
   return {
     ...voucher,
@@ -249,9 +279,11 @@ export function filterDemoVouchers(query: Record<string, unknown>) {
   const search = String(query.search ?? '').trim().toLowerCase()
   const type = String(query.type ?? '').trim()
   const status = String(query.status ?? '').trim().toLowerCase()
+  const unit = demoUnit(query.accountingUnitId)
   const startDate = String(query.startDate ?? '').trim()
   const endDate = String(query.endDate ?? '').trim()
   const items = demoVouchers
+    .filter((voucher) => demoVoucherInScope(voucher, unit))
     .filter((voucher) => !type || voucher.type === type)
     .filter((voucher) => !status || voucher.status.toLowerCase().replace(/\s+/g, '_') === status.replace(/\s+/g, '_'))
     .filter((voucher) => !startDate || voucher.entryDate >= startDate)
@@ -274,22 +306,48 @@ export function filterDemoVouchers(query: Record<string, unknown>) {
   return { items, total: items.length }
 }
 
-export function getDemoVoucher(id: string): LedgerVoucher | undefined {
-  const voucher = demoVouchers.find((item) => item.id === id)
+export function getDemoVoucher(
+  id: string,
+  accountingUnitId?: unknown,
+): LedgerVoucher | undefined {
+  const voucher = demoVouchers.find(
+    (item) => item.id === id && demoVoucherInScope(item, accountingUnitId),
+  )
   return voucher ? cloneVoucher(voucher) : undefined
 }
 
-export function saveDemoVoucher(voucher: LedgerVoucher): LedgerVoucher {
+export function saveDemoVoucher(
+  voucher: LedgerVoucher,
+  accountingUnitId?: unknown,
+): LedgerVoucher {
+  const unit = demoUnit(accountingUnitId)
   const index = demoVouchers.findIndex((item) => item.id === voucher.id)
-  if (index >= 0) demoVouchers[index] = cloneVoucher(voucher)
-  else demoVouchers.unshift(cloneVoucher(voucher))
-  return cloneVoucher(voucher)
+  const existing = index >= 0 ? demoVouchers[index] : undefined
+  const existingUnit = demoUnit(existing?.accountingUnitId)
+  const inputUnit = demoUnit(voucher.accountingUnitId)
+  const effectiveUnit = inputUnit || existingUnit || unit
+  if (
+    (unit && effectiveUnit !== unit) ||
+    (existingUnit && effectiveUnit !== existingUnit)
+  )
+    throw new Error('Voucher accounting unit cannot be changed.')
+  const scoped = effectiveUnit
+    ? { ...voucher, accountingUnitId: effectiveUnit }
+    : voucher
+  if (index >= 0) demoVouchers[index] = cloneVoucher(scoped)
+  else demoVouchers.unshift(cloneVoucher(scoped))
+  return cloneVoucher(scoped)
 }
 
-export function nextDemoVoucherNumbers(type: LedgerVoucherType, year: string) {
+export function nextDemoVoucherNumbers(
+  type: LedgerVoucherType,
+  year: string,
+  accountingUnitId?: unknown,
+) {
   const prefix = type === 'supplier-payment' ? 'SPV' : type === 'employee-payment' ? 'EPV' : 'CRV'
   const batchPrefix = type === 'supplier-payment' ? 'SPB' : type === 'employee-payment' ? 'EPB' : 'CRB'
   const sequence = Math.max(0, ...demoVouchers
+    .filter((voucher) => demoVoucherInScope(voucher, accountingUnitId))
     .filter((voucher) => voucher.type === type && voucher.voucherNumber.startsWith(`${prefix}-${year}-`))
     .map((voucher) => Number(voucher.voucherNumber.split('-').at(-1)) || 0)) + 1
   const suffix = String(sequence).padStart(4, '0')
@@ -302,8 +360,13 @@ export function nextDemoVoucherNumbers(type: LedgerVoucherType, year: string) {
   }
 }
 
-export function removeDemoVoucher(id: string): boolean {
-  const index = demoVouchers.findIndex((item) => item.id === id)
+export function removeDemoVoucher(
+  id: string,
+  accountingUnitId?: unknown,
+): boolean {
+  const index = demoVouchers.findIndex(
+    (item) => item.id === id && demoVoucherInScope(item, accountingUnitId),
+  )
   if (index < 0 || demoVouchers[index]?.status !== 'Draft') return false
   demoVouchers.splice(index, 1)
   return true
@@ -311,8 +374,15 @@ export function removeDemoVoucher(id: string): boolean {
 
 export type VoucherTransition = 'submit' | 'approve' | 'post'
 
-export function transitionDemoVoucher(id: string, action: VoucherTransition, updatedAt: string): LedgerVoucher | undefined {
-  const voucher = demoVouchers.find((item) => item.id === id)
+export function transitionDemoVoucher(
+  id: string,
+  action: VoucherTransition,
+  updatedAt: string,
+  accountingUnitId?: unknown,
+): LedgerVoucher | undefined {
+  const voucher = demoVouchers.find(
+    (item) => item.id === id && demoVoucherInScope(item, accountingUnitId),
+  )
   if (!voucher) return undefined
   const allowed: Record<VoucherTransition, { from: LedgerVoucherStatus; to: LedgerVoucherStatus }> = {
     submit: { from: 'Draft', to: 'Pending approval' },

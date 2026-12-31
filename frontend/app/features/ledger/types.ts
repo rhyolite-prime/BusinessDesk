@@ -27,6 +27,86 @@ export interface LedgerMetric {
   note: string
 }
 
+export interface ModuleApprovalItem {
+  module: 'journal' | 'voucher' | 'budget' | 'imprest' | 'petty_cash' | 'reconciliation'
+  id: string
+  number: string
+  title: string
+  date: string
+  status: string
+  amount: string
+  currency: string
+  route: string
+}
+
+export interface ModuleInsights {
+  budget: {
+    budget: string
+    actual: string
+    variance: string
+    scheduleCount: number
+    pendingApprovalCount: number
+    draftCount: number
+    rows: Array<{ accountId: string; accountNumber: string; accountName: string; budget: string; actual: string; variance: string }>
+  }
+  vouchers: {
+    count: number
+    postedCount: number
+    pendingApprovalCount: number
+    draftCount: number
+    postedValue: string
+    pendingValue: string
+    byType: Array<{ type: string; label: string; count: number; postedValue: string }>
+    recent: Array<{ id: string; number: string; type: string; payee: string; date: string; status: string; amount: string }>
+  }
+  imprest: {
+    openCount: number
+    overdueCount: number
+    pendingApprovalCount: number
+    draftCount: number
+    byCurrency: Array<{ currency: string; balance: string; count: number }>
+    rows: Array<{ id: string; number: string; employee: string; category: string; expectedDate: string; daysOverdue: number; balance: string; currency: string; status: string }>
+  }
+  pettyCash: {
+    spend: string
+    batchCount: number
+    postedBatchCount: number
+    draftCount: number
+    pendingApprovalCount: number
+    approvedCount: number
+    byAccount: Array<{ accountId: string; accountNumber: string; accountName: string; amount: string }>
+  }
+  reconciliation: {
+    source: 'bank'
+    statements: number
+    reconciled: number
+    pendingApprovalCount: number
+    lines: number
+    matched: number
+    unmatched: number
+    suggested: number
+    ignored: number
+    latest: { id: string; name: string; status: string; endDate: string; matched: number; unmatched: number; suggested: number } | null
+  }
+  reconciliationHistory: {
+    count: number
+    differenceCount: number
+    latest: {
+      id: string
+      name: string
+      createdAt: string
+      mode: string
+      matched: number
+      leftOnly: number
+      rightOnly: number
+      ambiguous: number
+    } | null
+  }
+  approvalCount: number
+  approvalItems: ModuleApprovalItem[]
+  monthlyTrend: Array<{ month: string; revenue: string; expenditure: string; net: string; budget: string }>
+}
+
 export interface DashboardResponse {
   accountingUnit: { id: string; name: string; code: string; baseCurrency: string }
   asOf: string
@@ -41,6 +121,8 @@ export interface DashboardResponse {
   journalStatuses: { status: JournalStatusCode; label: string; count: number }[]
   pendingJournals: JournalSummary[]
   recentJournals: JournalSummary[]
+  /** Added by the live service; optional keeps older API fixtures compatible. */
+  moduleInsights?: ModuleInsights
 }
 
 export interface LedgerAccount {

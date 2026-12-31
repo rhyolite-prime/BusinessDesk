@@ -26,9 +26,12 @@ drogon::Task<drogon::HttpResponsePtr> handle(drogon::HttpRequestPtr req,
   }
   if (op == "list" || op == "group-list" || op == "options")
     body["query"] = req->getParameter("query");
-  if (op == "options") {
+  if (op == "options")
     body["kind"] = req->getParameter("kind");
-    body["accountingUnitId"] = req->getParameter("accountingUnitId");
+  if (!body.isMember("accountingUnitId")) {
+    const auto unit = req->getParameter("accountingUnitId");
+    if (!unit.empty())
+      body["accountingUnitId"] = unit;
   }
   const auto result =
       co_await business_desk::domain_services::CustomerService::execute(

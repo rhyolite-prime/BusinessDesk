@@ -3,10 +3,16 @@ import {
   blankEmployee,
   employeeFields,
   employeeName,
+  employeeOptionLists,
   employeePayload,
+  type EmployeeField,
+  type EmployeeOptionsKey,
+  type EmployeeOption,
   type EmployeeRecord,
   type EmployeeSummary,
+  type EmployeeValue,
 } from '../features/employees/fields'
+
 const request = useRequestFetch(),
   { user } = useBusinessDeskAuth()
 const canWrite = ref(false)
@@ -26,13 +32,204 @@ const dialog = ref(false),
   deletion = ref<EmployeeSummary | null>(null)
 const form = reactive(blankEmployee()),
   arrayText = reactive<Record<string, string>>({})
-const groups = [...new Set(employeeFields.map((f) => f.group))]
+const step = ref(0),
+  optionsLoading = ref(false),
+  optionError = ref('')
+const steps = [
+  {
+    title: 'Employment',
+    description: 'Identity, role and current employee status.',
+    groups: ['Employment'],
+  },
+  {
+    title: 'Personal & contact',
+    description: 'Personal details and the employee’s contact information.',
+    groups: ['Personal', 'Contact'],
+  },
+  {
+    title: 'Classifications & benefits',
+    description: 'Required payroll setup classifications and health benefits.',
+    groups: ['Classifications', 'Health & benefits'],
+  },
+] as const
+
+interface SetupRow {
+  id: string
+  name?: string
+  notch?: string
+  salaryNotches?: SetupRow[]
+}
+type OptionMap = Record<EmployeeOptionsKey, EmployeeOption[]>
+const emptyOptions = (): OptionMap => ({
+  titles: [],
+  genders: [],
+  maritalStatuses: [],
+  religions: [],
+  nationalities: [],
+  departments: [],
+  categories: [],
+  statuses: [],
+  salaryGrades: [],
+  salaryNotches: [],
+  ranks: [],
+})
+const options = reactive<OptionMap>(emptyOptions()),
+  salaryGrades = ref<SetupRow[]>([])
+for (const [key, values] of Object.entries(employeeOptionLists)) {
+  options[key as keyof typeof employeeOptionLists] = values.map((value) => ({
+    value,
+    label: value,
+  }))
+}
+
+const currentFields = computed<readonly EmployeeField[]>(() =>
+  employeeFields.filter((field) =>
+    (steps[step.value].groups as readonly string[]).includes(field.group),
+  ),
+)
 const message = (e: unknown) =>
-  (e as { data?: { statusMessage?: string } })?.data?.statusMessage ||
+  (e as { data?: { statusMessage?: string; message?: string } })?.data
+    ?.statusMessage ||
+  (e as { data?: { message?: string } })?.data?.message ||
   'Request failed. Please retry.'
 const identity = () => `${user.value?.accountId}:${user.value?.username}`
+const { businessId, ensureBusiness } = useActiveBusiness()
+const unitQuery = () => ({ accountingUnitId: businessId.value })
 let generation = 0,
-  lifecycle = 0
+  lifecycle = 0,
+  optionsGeneration = 0,
+  formGeneration = 0
+
+function rowsOf(value: unknown): SetupRow[] {
+  if (Array.isArray(value)) return value as SetupRow[]
+  if (value && typeof value === 'object') {
+    const data = (value as { data?: unknown }).data
+    if (Array.isArray(data)) return data as SetupRow[]
+  }
+  return []
+}
+function optionRows(rows: SetupRow[]): EmployeeOption[] {
+  return rows.map((row) => ({ value: row.id, label: row.name || row.id }))
+}
+function refreshNotches() {
+  const grade = salaryGrades.value.find(
+    (row) => row.id === String(form.salaryGradeId || ''),
+  )
+  options.salaryNotches = (grade?.salaryNotches || []).map((notch) => ({
+    value: notch.id,
+    label: `${grade?.name || 'Salary grade'} — ${notch.notch || notch.id}`,
+  }))
+  // Do not erase an existing record's notch while its grade options are still
+  // loading. Once the selected grade is known, filter the notch to that grade.
+  if (
+    grade &&
+    form.salaryNotchId &&
+    !options.salaryNotches.some((option) => option.value === form.salaryNotchId)
+  )
+    form.salaryNotchId = ''
+}
+function optionsFor(field: EmployeeField): EmployeeOption[] {
+  const key = 'optionsKey' in field ? field.optionsKey : undefined
+  if (!key) return []
+  const optional = field.required
+    ? []
+    : [
+        {
+          value: '',
+          label: field.nullable ? 'Not assigned' : 'Not specified',
+        },
+      ]
+  return [...optional, ...options[key]]
+}
+function updateSelect(field: EmployeeField, value: unknown) {
+  form[field.key] = value as EmployeeValue
+  if (field.key === 'salaryGradeId') {
+    form.salaryNotchId = ''
+    refreshNotches()
+  }
+}
+function resetForm(record?: EmployeeRecord | null) {
+  Object.assign(form, blankEmployee())
+  for (const field of employeeFields) {
+    if (record) form[field.key] = (record[field.key] ?? '') as EmployeeValue
+    if (field.kind === 'array')
+      arrayText[field.key] = Array.isArray(form[field.key])
+        ? (form[field.key] as string[]).join('\n')
+        : ''
+  }
+  refreshNotches()
+}
+
+async function loadOptions() {
+  const current = ++optionsGeneration,
+    unit = businessId.value
+  if (!unit) {
+    optionError.value = 'Select a business to load employee setup options.'
+    return
+  }
+  optionsLoading.value = true
+  optionError.value = ''
+  try {
+    const [departments, categories, statuses, ranks, grades] =
+      await Promise.all([
+        request<unknown>('/api/shared/departments', { query: unitQuery() }),
+        request<unknown>('/api/payroll/employee-categories', {
+          query: unitQuery(),
+        }),
+        request<unknown>('/api/payroll/employee-statuses', {
+          query: unitQuery(),
+        }),
+        request<unknown>('/api/payroll/employee-ranks', { query: unitQuery() }),
+        request<unknown>('/api/payroll/salary-grades', { query: unitQuery() }),
+      ])
+    if (current !== optionsGeneration || unit !== businessId.value) return
+    options.departments = optionRows(rowsOf(departments))
+    options.categories = optionRows(rowsOf(categories))
+    options.statuses = optionRows(rowsOf(statuses))
+    options.ranks = optionRows(rowsOf(ranks))
+    salaryGrades.value = rowsOf(grades)
+    options.salaryGrades = optionRows(salaryGrades.value)
+    refreshNotches()
+  } catch (e) {
+    if (current === optionsGeneration) {
+      options.departments = []
+      options.categories = []
+      options.statuses = []
+      options.ranks = []
+      options.salaryGrades = []
+      options.salaryNotches = []
+      salaryGrades.value = []
+      optionError.value = message(e)
+    }
+  } finally {
+    if (current === optionsGeneration) optionsLoading.value = false
+  }
+}
+async function previewEmployeeId(current: number) {
+  const preview = await request<{ employeeIdentifier: string }>(
+    '/api/shared/employees/next-number',
+    { query: unitQuery() },
+  )
+  if (
+    current === formGeneration &&
+    dialog.value &&
+    !editing.value &&
+    !readOnly.value
+  )
+    form.employeeIdentifier = preview.employeeIdentifier
+}
+async function initializeCreate(current: number) {
+  optionsLoading.value = true
+  try {
+    // Preview and catalog loading are independent: a missing setup catalog must
+    // not prevent the configured Employee ID preview from being shown.
+    await Promise.all([loadOptions(), previewEmployeeId(current)])
+  } catch (e) {
+    if (current === formGeneration) formError.value = message(e)
+  } finally {
+    if (current === formGeneration) optionsLoading.value = false
+  }
+}
 async function load(next = page.value) {
   const current = ++generation,
     who = identity()
@@ -44,7 +241,14 @@ async function load(next = page.value) {
       data: EmployeeSummary[]
       totalCount: number
       capabilities: { canWrite: boolean }
-    }>(endpoint, { query: { pageNo: next, pageSize: 20, query: search.value } })
+    }>(endpoint, {
+      query: {
+        pageNo: next,
+        pageSize: 20,
+        query: search.value,
+        ...unitQuery(),
+      },
+    })
     if (current !== generation || who !== identity()) return
     rows.value = data.data
     total.value = data.totalCount
@@ -67,55 +271,103 @@ async function load(next = page.value) {
 async function open(row?: EmployeeSummary, view = false) {
   if (busy.value) return
   const life = lifecycle,
-    who = identity()
+    who = identity(),
+    current = ++formGeneration
   busy.value = true
   formError.value = ''
   error.value = ''
   try {
     const record = row
-      ? await request<EmployeeRecord>(`${endpoint}/${row.id}`)
+      ? await request<EmployeeRecord>(`${endpoint}/${row.id}`, {
+          query: unitQuery(),
+        })
       : null
-    if (life !== lifecycle || who !== identity()) return
+    if (life !== lifecycle || who !== identity() || current !== formGeneration)
+      return
     editing.value = record
     readOnly.value = view
-    Object.assign(form, blankEmployee())
-    for (const f of employeeFields) {
-      if (record) form[f.key] = record[f.key]
-      if (f.kind === 'array')
-        arrayText[f.key] = (form[f.key] as string[]).join('\n')
-    }
+    resetForm(record)
+    step.value = 0
     dialog.value = true
+    if (record) void loadOptions()
+    else void initializeCreate(current)
   } catch (e) {
-    if (life === lifecycle && who === identity()) error.value = message(e)
+    if (life === lifecycle && who === identity() && current === formGeneration)
+      error.value = message(e)
   } finally {
-    if (life === lifecycle && who === identity()) busy.value = false
+    if (life === lifecycle && who === identity() && current === formGeneration)
+      busy.value = false
+  }
+}
+function fieldMissing(field: EmployeeField): boolean {
+  const value = form[field.key]
+  if (
+    field.key === 'employeeIdentifier' &&
+    !editing.value &&
+    !String(value || '').trim()
+  )
+    return false // The create service allocates a blank value atomically.
+  if (field.kind === 'array')
+    return !Array.isArray(value) || value.length === 0
+  return value === null || value === undefined || !String(value).trim()
+}
+function validateStep(index: number): boolean {
+  const fields = employeeFields.filter((field) =>
+    (steps[index].groups as readonly string[]).includes(field.group),
+  )
+  const missing = fields.find((field) => field.required && fieldMissing(field))
+  formError.value = missing
+    ? `${missing.label} is required.`
+    : ''
+  return !missing
+}
+function next() {
+  if (readOnly.value || validateStep(step.value)) {
+    formError.value = ''
+    if (step.value < steps.length - 1) step.value++
   }
 }
 async function save() {
   if (busy.value || readOnly.value) return
+  for (let index = 0; index < steps.length; index++) {
+    if (!validateStep(index)) {
+      step.value = index
+      return
+    }
+  }
   const life = lifecycle,
-    who = identity()
+    who = identity(),
+    current = formGeneration
   busy.value = true
   formError.value = ''
   try {
-    await request(
+    const saved = await request<EmployeeRecord>(
       editing.value ? `${endpoint}/${editing.value.id}` : endpoint,
       {
         method: editing.value ? 'PUT' : 'POST',
-        body: employeePayload(form, arrayText, editing.value?.version),
+        body: {
+          ...employeePayload(form, arrayText, editing.value?.version),
+          // The visible create value is only a non-consuming preview. A blank
+          // ID makes the service allocate it atomically in the create transaction.
+          ...(editing.value ? {} : { employeeIdentifier: '' }),
+          accountingUnitId: businessId.value,
+        },
+        query: unitQuery(),
       },
     )
-    if (life !== lifecycle || who !== identity()) return
+    if (life !== lifecycle || who !== identity() || current !== formGeneration)
+      return
     dialog.value = false
     editing.value = null
-    Object.assign(form, blankEmployee())
-    for (const k of Object.keys(arrayText)) delete arrayText[k]
-    notice.value = 'Employee saved.'
+    resetForm()
+    notice.value = `Employee ${saved.employeeIdentifier || ''} saved.`
     await load()
   } catch (e) {
-    if (life === lifecycle && who === identity()) formError.value = message(e)
+    if (life === lifecycle && who === identity() && current === formGeneration)
+      formError.value = message(e)
   } finally {
-    if (life === lifecycle && who === identity()) busy.value = false
+    if (life === lifecycle && who === identity() && current === formGeneration)
+      busy.value = false
   }
 }
 async function remove() {
@@ -127,7 +379,11 @@ async function remove() {
   try {
     await request(`${endpoint}/${deletion.value.id}`, {
       method: 'DELETE',
-      body: { version: deletion.value.version },
+      body: {
+        version: deletion.value.version,
+        accountingUnitId: businessId.value,
+      },
+      query: unitQuery(),
     })
     if (life !== lifecycle || who !== identity()) return
     deletion.value = null
@@ -142,6 +398,8 @@ async function remove() {
 function clearPrivateData() {
   lifecycle++
   generation++
+  optionsGeneration++
+  formGeneration++
   rows.value = []
   canWrite.value = false
   total.value = 0
@@ -150,19 +408,40 @@ function clearPrivateData() {
   editing.value = null
   deletion.value = null
   dialog.value = false
-  Object.assign(form, blankEmployee())
-  for (const k of Object.keys(arrayText)) delete arrayText[k]
+  resetForm()
+  Object.assign(options, emptyOptions())
+  for (const [key, values] of Object.entries(employeeOptionLists)) {
+    options[key as keyof typeof employeeOptionLists] = values.map((value) => ({
+      value,
+      label: value,
+    }))
+  }
+  salaryGrades.value = []
   error.value = ''
   formError.value = ''
+  optionError.value = ''
   notice.value = ''
   loading.value = false
+  optionsLoading.value = false
   busy.value = false
+  step.value = 0
 }
 watch(identity, () => {
   clearPrivateData()
   if (user.value) void load(1)
 })
-onMounted(() => load())
+onMounted(async () => {
+  await ensureBusiness()
+  await load()
+  void loadOptions()
+})
+watch(businessId, () => {
+  optionsGeneration++
+  Object.assign(options, emptyOptions())
+  salaryGrades.value = []
+  void load()
+  void loadOptions()
+})
 onBeforeUnmount(clearPrivateData)
 function confirmDelete(row: EmployeeSummary) {
   if (!busy.value) {
@@ -178,13 +457,19 @@ function closeDelete() {
 }
 function close() {
   if (!busy.value) {
+    formGeneration++
+    optionsGeneration++
+    optionsLoading.value = false
     dialog.value = false
     editing.value = null
-    Object.assign(form, blankEmployee())
-    for (const k of Object.keys(arrayText)) delete arrayText[k]
+    resetForm()
+    formError.value = ''
+    optionError.value = ''
+    step.value = 0
   }
 }
 </script>
+
 <template>
   <div class="mx-auto max-w-[1320px] space-y-6">
     <header class="flex flex-wrap items-end justify-between gap-4">
@@ -255,9 +540,7 @@ function close() {
       </div>
       <div class="overflow-x-auto">
         <table class="w-full min-w-[700px] text-left text-xs">
-          <caption class="sr-only">
-            Employee biodata directory
-          </caption>
+          <caption class="sr-only">Employee biodata directory</caption>
           <thead
             class="bg-canvas text-[10px] font-semibold uppercase tracking-wider text-ink-faint"
           >
@@ -265,17 +548,13 @@ function close() {
               <th class="px-5 py-3">Employee</th>
               <th class="px-4 py-3">Department</th>
               <th class="px-4 py-3">Category</th>
-              <th class="px-4 py-3">Status code</th>
+              <th class="px-4 py-3">Employee status</th>
               <th class="px-5 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-line">
             <tr v-if="loading">
-              <td
-                colspan="5"
-                role="status"
-                class="p-10 text-center text-ink-faint"
-              >
+              <td colspan="5" role="status" class="p-10 text-center text-ink-faint">
                 Loading employees…
               </td>
             </tr>
@@ -283,13 +562,13 @@ function close() {
               ><tr v-for="row in rows" :key="row.id">
                 <td class="px-5 py-4">
                   <p class="font-semibold text-ink">{{ employeeName(row) }}</p>
-                  <p class="mt-1 text-ink-faint">
-                    {{ row.employeeIdentifier }}
-                  </p>
+                  <p class="mt-1 text-ink-faint">{{ row.employeeIdentifier }}</p>
                 </td>
                 <td class="px-4 py-4">{{ row.departmentName || '—' }}</td>
                 <td class="px-4 py-4">{{ row.categoryName || '—' }}</td>
-                <td class="px-4 py-4">{{ row.status }}</td>
+                <td class="px-4 py-4">
+                  {{ row.statusName || 'Not assigned' }}
+                </td>
                 <td class="px-5 py-4 text-right">
                   <BaseButton
                     variant="ghost"
@@ -321,9 +600,7 @@ function close() {
               <tr v-if="!rows.length">
                 <td colspan="5" class="p-12 text-center text-ink-faint">
                   <p class="font-semibold">
-                    {{
-                      error ? 'Unable to load employees' : 'No employees found'
-                    }}
+                    {{ error ? 'Unable to load employees' : 'No employees found' }}
                   </p>
                   <p class="mt-2">
                     {{
@@ -347,6 +624,7 @@ function close() {
         />
       </fieldset>
     </section>
+
     <SupplierModal
       v-if="dialog"
       :title="`${readOnly ? 'View' : editing ? 'Edit' : 'New'} employee`"
@@ -354,33 +632,45 @@ function close() {
       wide
       @close="close"
     >
-      <form @submit.prevent="save">
-        <fieldset :disabled="busy || readOnly" class="space-y-6">
-          <p class="text-xs text-ink-faint">
-            Status uses your EmployeeStatus integer code; no enum meanings are
-            assumed. Classification names can be entered now. Reference UUIDs
-            are optional until HR catalogs are connected.
-          </p>
-          <section v-for="group in groups" :key="group">
-            <h3
-              class="mb-4 border-b border-line pb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint"
-            >
-              {{ group }}
-            </h3>
+      <ol class="mb-6 grid gap-2 sm:grid-cols-3" aria-label="Employee form steps">
+        <li
+          v-for="(item, index) in steps"
+          :key="item.title"
+          class="rounded-lg border px-3 py-2 text-xs"
+          :class="
+            index === step
+              ? 'border-primary bg-primary/5 font-semibold text-ink'
+              : 'border-line text-ink-faint'
+          "
+          :aria-current="index === step ? 'step' : undefined"
+        >
+          <span class="mr-2">{{ index + 1 }}.</span>{{ item.title }}
+        </li>
+      </ol>
+      <p class="mb-5 text-xs text-ink-faint">
+        {{ steps[step].description }}
+      </p>
+      <form @submit.prevent="step === steps.length - 1 ? save() : next()">
+        <fieldset :disabled="busy || readOnly || optionsLoading" class="space-y-6">
+          <section>
             <div class="grid gap-4 sm:grid-cols-2">
               <FormField
-                v-for="field in employeeFields.filter((f) => f.group === group)"
+                v-for="field in currentFields"
                 :key="field.key"
                 :label="field.label"
                 :required="field.required"
                 :hint="
-                  field.kind === 'array'
-                    ? 'One item per line; up to 50 items, 200 characters each.'
-                    : field.kind === 'uuid'
-                      ? 'Optional reference UUID. Linked users must belong to this tenant.'
+                  field.key === 'employeeIdentifier'
+                    ? editing
+                      ? 'Employee ID is read-only. Use System numbers to manage its format.'
+                      : ''
+                    : field.kind === 'array'
+                      ? 'One item per line; up to 50 items, 200 characters each.'
                       : field.kind === 'decimal'
                         ? 'Enter an exact non-negative decimal.'
-                        : undefined
+                        : field.key === 'salaryNotchId'
+                          ? 'Choose a salary grade first; notches are filtered to that grade.'
+                          : undefined
                 "
               >
                 <TextareaInput
@@ -390,12 +680,22 @@ function close() {
                   :rows="3"
                   maxlength="10049"
                 />
+                <SelectInput
+                  v-else-if="field.kind === 'select'"
+                  :model-value="form[field.key] as string | null"
+                  :options="optionsFor(field)"
+                  :placeholder="`Select ${field.label.toLowerCase()}…`"
+                  :aria-label="field.label"
+                  :required="field.required"
+                  @update:model-value="updateSelect(field, $event)"
+                />
                 <TextInput
                   v-else
                   v-model="form[field.key] as string | number | null"
                   :aria-label="field.label"
                   :required="field.required"
                   :maxlength="field.max || undefined"
+                  :disabled="field.key === 'employeeIdentifier'"
                   :type="
                     field.kind === 'date'
                       ? 'date'
@@ -407,13 +707,7 @@ function close() {
                           : 'text'
                   "
                   :min="field.kind === 'int' ? 0 : undefined"
-                  :max="
-                    field.kind === 'int'
-                      ? field.key === 'status'
-                        ? 32767
-                        : 366
-                      : undefined
-                  "
+                  :max="field.kind === 'int' ? 366 : undefined"
                   :step="field.kind === 'int' ? 1 : undefined"
                   :inputmode="field.kind === 'decimal' ? 'decimal' : undefined"
                 />
@@ -421,11 +715,15 @@ function close() {
             </div>
           </section>
         </fieldset>
-        <p v-if="editing" class="mt-5 text-[11px] text-ink-faint">
-          Version {{ editing.version }} · Created {{ editing.createdAt
-          }}<span v-if="editing.lastModifiedAt">
-            · Updated {{ editing.lastModifiedAt }}</span
-          >
+        <p v-if="optionsLoading" role="status" class="mt-4 text-xs text-ink-faint">
+          Loading setup options and Employee ID preview…
+        </p>
+        <p
+          v-if="optionError"
+          role="alert"
+          class="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          {{ optionError }} You can configure the required setup records and retry.
         </p>
         <p
           v-if="formError"
@@ -434,13 +732,44 @@ function close() {
         >
           {{ formError }}
         </p>
-        <footer class="mt-6 flex justify-end gap-2 border-t border-line pt-4">
-          <BaseButton variant="secondary" :disabled="busy" @click="close">{{
-            readOnly ? 'Close' : 'Cancel'
-          }}</BaseButton
-          ><BaseButton v-if="!readOnly" type="submit" :disabled="busy">{{
-            busy ? 'Saving…' : 'Save employee'
-          }}</BaseButton>
+        <footer class="mt-6 flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+          <BaseButton
+            v-if="step > 0"
+            type="button"
+            variant="secondary"
+            :disabled="busy"
+            @click="step--"
+            >Back</BaseButton
+          >
+          <BaseButton
+            v-if="step < steps.length - 1"
+            type="button"
+            :disabled="busy || optionsLoading"
+            @click="next"
+            >Continue</BaseButton
+          >
+          <BaseButton
+            v-if="!readOnly && step === steps.length - 1"
+            type="submit"
+            :disabled="busy || optionsLoading"
+            >{{ busy ? 'Saving…' : 'Save employee' }}</BaseButton
+          >
+          <BaseButton
+            v-if="readOnly"
+            type="button"
+            variant="secondary"
+            :disabled="busy"
+            @click="close"
+            >Close</BaseButton
+          >
+          <BaseButton
+            v-if="!readOnly"
+            type="button"
+            variant="secondary"
+            :disabled="busy"
+            @click="close"
+            >Cancel</BaseButton
+          >
         </footer>
       </form>
     </SupplierModal>

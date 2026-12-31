@@ -15,7 +15,10 @@ an empty unit displays zero totals and explicit empty states.
   `dateTo`. Optional filters are described below. It returns the applied filters,
   generation timestamp, financial indicators, linked-bank balances, complete
   journal/status/approval counts, the latest ten matching batches, and up to five
-  pending batches (oldest first).
+  pending batches (oldest first). The response also includes optional
+  `moduleInsights` with live budget, voucher, accountable-imprest, petty-cash,
+  reconciliation, monthly-trend, and cross-module action aggregates for the
+  redesigned `/ledger` overview.
 - Nuxt proxies these at `/api/ledger/dashboard` and
   `/api/ledger/dashboard/options`. Configure `NUXT_LEDGER_API_BASE_URL`, or use
   the existing `NUXT_AUTH_API_BASE_URL` origin. Requests are server-to-server with
@@ -80,10 +83,43 @@ snapshot. There is no 50,000-line client-extract cap.
   or currency restriction is applied. Displayed debits/credits are sums of the
   matching lines in base currency, labelled accordingly—not unfiltered header
   totals. Dates shown in the table remain the original batch dates.
-- **Pending approvals** use a separate full count and limited backlog list,
-  independent of the latest ten entries. These are journal batches, not a
-  combined voucher approval queue. The topbar also passes the selected unit and
-  requests the actual pending list across history through today.
+- **Pending approvals** in the original journal sections use a separate full
+  count and limited backlog list, independent of the latest ten entries. The
+  topbar also passes the selected unit and requests the actual pending list
+  across history through today. `moduleInsights.approvalCount` is deliberately
+  separate: it combines pending journals, vouchers, submitted budgets,
+  imprests, petty-cash batches, and bank reconciliations in the selected scope.
+
+## Module insights
+
+The module projection uses the same tenant, accounting unit, date range,
+cost-center, currency, and source scope as the original financial indicators for
+ledger and module records. Saved reconciliation activities additionally follow
+the history API's owner and legacy-unit visibility rules. Aggregates are
+computed in PostgreSQL rather than read from the frontend demo registers.
+
+- **Budget:** approved/closed schedules use revised monthly amounts and posted
+  expense actuals; the account chart and variance use the selected period.
+- **Vouchers:** counts and values come from live voucher records. Posted values
+  require both `status='posted'` and `is_posted`; stored voucher calculation
+  amounts are already in the accounting unit's base currency and are not
+  converted a second time.
+- **Accountable imprest:** open balances are reconstructed through `dateTo`
+  from the advance less dated, non-reversed retirements, refunds, and write-offs.
+  Balances remain grouped by their recorded currency; the UI does not invent a
+  common conversion for multi-currency businesses.
+- **Petty cash:** workflow counts come from the register, while spend comes
+  from posted journal base amounts linked to those batches, preserving posting
+  rounding and avoiding mixed-currency register totals.
+- **Reconciliation:** bank statement lines and match statuses are reported
+  separately from saved Excel comparison activities. `reconciliationHistory`
+  is owner-scoped like the existing history API and includes the current unit
+  plus legacy unscoped activities when that schema column exists.
+- **Monthly trend and actions:** revenue, expenditure, revised expense budget,
+  and pending module records are aggregated for charts and the action queue.
+
+These insights are additive: the original financial, cash, journal, and pending
+journal response fields remain intact under the existing API contract.
 
 ## Verification
 

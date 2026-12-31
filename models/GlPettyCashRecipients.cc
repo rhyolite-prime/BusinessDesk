@@ -47,6 +47,8 @@ const std::string GlPettyCashRecipients::Cols::_deleted_at = "\"deleted_at\"";
 
 const std::string GlPettyCashRecipients::Cols::_deleted_by_user_id = "\"deleted_by_user_id\"";
 
+const std::string GlPettyCashRecipients::Cols::_version = "\"version\"";
+
 
 const std::string GlPettyCashRecipients::primaryKeyName = "id";
 
@@ -68,7 +70,8 @@ const std::vector<typename GlPettyCashRecipients::MetaData> GlPettyCashRecipient
 {"last_modified_by_user_id","std::string","uuid",0,0,0,0},
 {"is_deleted","bool","boolean",1,0,0,1},
 {"deleted_at","::trantor::Date","timestamp with time zone",0,0,0,0},
-{"deleted_by_user_id","std::string","uuid",0,0,0,0}
+{"deleted_by_user_id","std::string","uuid",0,0,0,0},
+{"version","int32_t","integer",4,0,0,1}
 
 };
 const std::string &GlPettyCashRecipients::getColumnName(size_t index) noexcept(false)
@@ -223,11 +226,18 @@ GlPettyCashRecipients::GlPettyCashRecipients(const Row &r, const ssize_t indexOf
 
         }
 
+        if(!r["version"].isNull())
+        {
+
+            version_=std::make_shared<int32_t>(r["version"].as<int32_t>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 13 > r.size())
+        if(offset + 14 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -389,13 +399,21 @@ GlPettyCashRecipients::GlPettyCashRecipients(const Row &r, const ssize_t indexOf
 
         }
 
+        index = offset + 13;
+        if(!r[index].isNull())
+        {
+
+            version_=std::make_shared<int32_t>(r[index].as<int32_t>());
+
+        }
+
     }
 
 }
 
 GlPettyCashRecipients::GlPettyCashRecipients(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 13)
+    if(pMasqueradingVector.size() != 14)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -572,6 +590,15 @@ GlPettyCashRecipients::GlPettyCashRecipients(const Json::Value &pJson, const std
         if(!pJson[pMasqueradingVector[12]].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[12]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
+    {
+        dirtyFlag_[13] = true;
+        if(!pJson[pMasqueradingVector[13]].isNull())
+        {
+            version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[13]].asInt64());
         }
     }
 
@@ -754,12 +781,21 @@ GlPettyCashRecipients::GlPettyCashRecipients(const Json::Value &pJson) noexcept(
         }
     }
 
+    if(pJson.isMember("version"))
+    {
+        dirtyFlag_[13]=true;
+        if(!pJson["version"].isNull())
+        {
+            version_=std::make_shared<int32_t>((int32_t)pJson["version"].asInt64());
+        }
+    }
+
 }
 
 void GlPettyCashRecipients::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 13)
+    if(pMasqueradingVector.size() != 14)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -938,6 +974,15 @@ void GlPettyCashRecipients::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
+    {
+        dirtyFlag_[13] = true;
+        if(!pJson[pMasqueradingVector[13]].isNull())
+        {
+            version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[13]].asInt64());
+        }
+    }
+
 }
 
 void GlPettyCashRecipients::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -1113,6 +1158,15 @@ void GlPettyCashRecipients::updateByJson(const Json::Value &pJson) noexcept(fals
         if(!pJson["deleted_by_user_id"].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson["deleted_by_user_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("version"))
+    {
+        dirtyFlag_[13] = true;
+        if(!pJson["version"].isNull())
+        {
+            version_=std::make_shared<int32_t>((int32_t)pJson["version"].asInt64());
         }
     }
 
@@ -1424,6 +1478,23 @@ void GlPettyCashRecipients::setDeletedByUserIdToNull() noexcept
     dirtyFlag_[12] = true;
 }
 
+const int32_t &GlPettyCashRecipients::getValueOfVersion() const noexcept
+{
+    static const int32_t defaultValue = int32_t();
+    if(version_)
+        return *version_;
+    return defaultValue;
+}
+const std::shared_ptr<int32_t> &GlPettyCashRecipients::getVersion() const noexcept
+{
+    return version_;
+}
+void GlPettyCashRecipients::setVersion(const int32_t &pVersion) noexcept
+{
+    version_ = std::make_shared<int32_t>(pVersion);
+    dirtyFlag_[13] = true;
+}
+
 void GlPettyCashRecipients::updateId(const uint64_t id)
 {
 }
@@ -1444,7 +1515,8 @@ const std::vector<std::string> &GlPettyCashRecipients::insertColumns() noexcept
         "last_modified_by_user_id",
         "is_deleted",
         "deleted_at",
-        "deleted_by_user_id"
+        "deleted_by_user_id",
+        "version"
 
     };
     return inCols;
@@ -1609,6 +1681,18 @@ void GlPettyCashRecipients::outputArgs(drogon::orm::internal::SqlBinder &binder)
         }
     }
 
+    if(dirtyFlag_[13])
+    {
+        if(getVersion())
+        {
+            binder << getValueOfVersion();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> GlPettyCashRecipients::updateColumns() const
@@ -1678,6 +1762,11 @@ const std::vector<std::string> GlPettyCashRecipients::updateColumns() const
     if(dirtyFlag_[12])
     {
         ret.push_back(getColumnName(12));
+    }
+
+    if(dirtyFlag_[13])
+    {
+        ret.push_back(getColumnName(13));
     }
 
     return ret;
@@ -1842,6 +1931,18 @@ void GlPettyCashRecipients::updateArgs(drogon::orm::internal::SqlBinder &binder)
         }
     }
 
+    if(dirtyFlag_[13])
+    {
+        if(getVersion())
+        {
+            binder << getValueOfVersion();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value GlPettyCashRecipients::toJson() const
 {
@@ -1990,6 +2091,17 @@ Json::Value GlPettyCashRecipients::toJson() const
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getVersion())
+    {
+
+        ret["version"]=getValueOfVersion();
+
+    }
+    else
+    {
+        ret["version"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2002,7 +2114,7 @@ Json::Value GlPettyCashRecipients::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 13)
+    if(pMasqueradingVector.size() == 14)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -2187,6 +2299,20 @@ Json::Value GlPettyCashRecipients::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[13].empty())
+        {
+            if(getVersion())
+            {
+
+                ret[pMasqueradingVector[13]]=getValueOfVersion();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[13]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -2334,6 +2460,17 @@ Json::Value GlPettyCashRecipients::toMasqueradedJson(
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getVersion())
+    {
+
+        ret["version"]=getValueOfVersion();
+
+    }
+    else
+    {
+        ret["version"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2436,13 +2573,19 @@ bool GlPettyCashRecipients::validateJsonForCreation(const Json::Value &pJson, st
             return false;
     }
 
+    if(pJson.isMember("version"))
+    {
+        if(!validJsonOfField(13, "version", pJson["version"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool GlPettyCashRecipients::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                                const std::vector<std::string> &pMasqueradingVector,
                                                                std::string &err)
 {
-    if(pMasqueradingVector.size() != 13)
+    if(pMasqueradingVector.size() != 14)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2597,6 +2740,16 @@ bool GlPettyCashRecipients::validateMasqueradedJsonForCreation(const Json::Value
 
       }
 
+      if(!pMasqueradingVector[13].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[13]))
+          {
+              if(!validJsonOfField(13, pMasqueradingVector[13], pJson[pMasqueradingVector[13]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -2692,13 +2845,19 @@ bool GlPettyCashRecipients::validateJsonForUpdate(const Json::Value &pJson, std:
             return false;
     }
 
+    if(pJson.isMember("version"))
+    {
+        if(!validJsonOfField(13, "version", pJson["version"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool GlPettyCashRecipients::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                              const std::vector<std::string> &pMasqueradingVector,
                                                              std::string &err)
 {
-    if(pMasqueradingVector.size() != 13)
+    if(pMasqueradingVector.size() != 14)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2786,6 +2945,12 @@ bool GlPettyCashRecipients::validateMasqueradedJsonForUpdate(const Json::Value &
       if(!pMasqueradingVector[12].empty() && pJson.isMember(pMasqueradingVector[12]))
       {
           if(!validJsonOfField(12, pMasqueradingVector[12], pJson[pMasqueradingVector[12]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
+      {
+          if(!validJsonOfField(13, pMasqueradingVector[13], pJson[pMasqueradingVector[13]], err, false))
               return false;
       }
 
@@ -3024,6 +3189,22 @@ bool GlPettyCashRecipients::validJsonOfField(size_t index,
             }
 
             if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 13:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isInt())
             {
                 err="Type error in the "+fieldName+" field";
                 return false;

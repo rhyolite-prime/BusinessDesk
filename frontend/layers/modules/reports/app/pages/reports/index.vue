@@ -74,7 +74,7 @@ async function run() {
 }
 
 // ── column/row rendering per report (mirrors server rows) ──
-const columnDefs: Record<string, { key: string; label: string; align?: string; money?: boolean }[]> = {
+const columnDefs: Record<string, { key: string; label: string; align?: 'left' | 'right' | 'center'; money?: boolean }[]> = {
   par: [
     { key: 'accountNo', label: 'Loan' }, { key: 'client', label: 'Client' }, { key: 'office', label: 'Branch' },
     { key: 'officer', label: 'Officer' }, { key: 'product', label: 'Product' },

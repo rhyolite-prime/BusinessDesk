@@ -2,7 +2,9 @@ export interface EmployeeVoucherOption {
   id: string
   employeeIdentifier: string
   name: string
-  status: number
+  status: string | null
+  statusName?: string
+  accountingUnitId?: string
 }
 export interface EmployeeOptionsPage {
   data: EmployeeVoucherOption[]
@@ -29,7 +31,11 @@ export async function loadEmployeeVoucherOptions(
           !e.id ||
           typeof e.name !== 'string' ||
           typeof e.employeeIdentifier !== 'string' ||
-          !Number.isInteger(e.status),
+          !(
+            e.status === null ||
+            (typeof e.status === 'string' &&
+              /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(e.status))
+          ),
       )
     )
       throw new Error('Invalid employee options response.')

@@ -1,4 +1,5 @@
 #include "LedgerDashboardService.h"
+#include "LedgerDashboardModulesSql.h"
 #include <chrono>
 #include <cctype>
 #include <regex>
@@ -243,14 +244,53 @@ drogon::Task<dto::BaseApiResponse> LedgerDashboardService::execute(
       }
       const std::string unit = filters["accountingUnitId"].asString();
       const std::string payload = Json::FastWriter().write(filters);
-      auto rows = co_await db->execSqlCoro(dashboardSql, who.tenantId, unit, payload);
+      // Detail soft-delete columns were added after the base ledger schema.
+      // Detect them instead of making the original dashboard require a newer
+      // migration merely to render its existing journal metrics.
+      auto schema = co_await db->execSqlCoro(R"SQL(
+SELECT
+  EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('gl_budget_details')
+    AND attname='is_deleted' AND attnum>0 AND NOT attisdropped) AS budget_details_live,
+  EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('gl_payment_voucher_lines')
+    AND attname='is_deleted' AND attnum>0 AND NOT attisdropped) AS voucher_lines_live,
+  to_regclass('gl_reconciliation_history') IS NOT NULL AS reconciliation_history_present,
+  EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('gl_reconciliation_history')
+    AND attname='accounting_unit_id' AND attnum>0 AND NOT attisdropped) AS reconciliation_history_unit
+)SQL");
+      if (schema.empty()) co_return fail("database_error", "Ledger schema is unavailable.");
+      const std::string budgetDetailsLive =
+          schema[0]["budget_details_live"].as<bool>() ? "AND d.is_deleted=false" : "";
+      const std::string voucherLinesLive =
+          schema[0]["voucher_lines_live"].as<bool>() ? "AND vl.is_deleted=false" : "";
+      const std::string modules = dashboardModulesSql(
+          budgetDetailsLive, voucherLinesLive,
+          schema[0]["reconciliation_history_present"].as<bool>(),
+          schema[0]["reconciliation_history_unit"].as<bool>());
+      // Nesting the two existing projections keeps all dashboard sections in
+      // one statement/MVCC snapshot while leaving the legacy response intact.
+      const std::string combined =
+          "WITH main_snapshot AS (\n" + std::string(dashboardSql) +
+          "\n), module_snapshot AS (\n" + modules +
+          "\n) SELECT jsonb_build_object('ledger',main_snapshot.snapshot::jsonb,"
+          "'modules',module_snapshot.snapshot::jsonb)::text AS snapshot "
+          "FROM main_snapshot CROSS JOIN module_snapshot";
+      auto rows = co_await db->execSqlCoro(combined, who.tenantId, unit, payload, who.userId);
       if (rows.empty()) co_return fail("not_found", "Active accounting unit or base currency not found.");
       snapshot = rows[0]["snapshot"].as<std::string>();
     }
     dto::BaseApiResponse result;
     Json::Reader reader;
-    if (!reader.parse(snapshot, result.result))
+    Json::Value decoded;
+    if (!reader.parse(snapshot, decoded))
       throw std::runtime_error("Invalid dashboard snapshot");
+    if (operation == "dashboard") {
+      if (!decoded["ledger"].isObject() || !decoded["modules"].isObject())
+        throw std::runtime_error("Invalid dashboard module snapshot");
+      result.result = decoded["ledger"];
+      result.result["moduleInsights"] = decoded["modules"];
+    } else {
+      result.result = decoded;
+    }
     result.success = true;
     co_return result;
   } catch (const std::exception &) {

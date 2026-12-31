@@ -12,6 +12,11 @@ const history = ref<ReconciliationHistoryItem | null>(null)
 const loading = ref(true)
 const error = ref('')
 const result = computed(() => history.value?.result)
+// Preferred labels live on the history record; the result snapshot carries
+// the same values for newer runs. Fall back to the generic labels.
+const leftDatasetLabel = computed(() => history.value?.leftDatasetName?.trim() || result.value?.leftDatasetName?.trim() || 'Dataset A')
+const rightDatasetLabel = computed(() => history.value?.rightDatasetName?.trim() || result.value?.rightDatasetName?.trim() || 'Dataset B')
+const hasDatasetNames = computed(() => Boolean(history.value?.leftDatasetName?.trim() || history.value?.rightDatasetName?.trim() || result.value?.leftDatasetName?.trim() || result.value?.rightDatasetName?.trim()))
 
 async function load() {
   loading.value = true
@@ -45,7 +50,14 @@ function recordValues(record: ReconciliationRecordPayload | undefined) {
 }
 
 function differenceLabel(type: string) {
-  return type === 'left_only' ? 'Only in dataset A' : type === 'right_only' ? 'Only in dataset B' : 'Ambiguous'
+  return type === 'left_only' ? `Only in ${leftDatasetLabel.value}` : type === 'right_only' ? `Only in ${rightDatasetLabel.value}` : 'Ambiguous'
+}
+
+// Engine reasons refer to the sources generically ("dataset B"); swap in the
+// preferred labels at render time so new and legacy snapshots read the same.
+function reasonText(reason: string) {
+  return reason.replace(/dataset ([AB])\b/g, (_match: string, side: string) =>
+    side === 'A' ? leftDatasetLabel.value : rightDatasetLabel.value)
 }
 
 function printStatement() {
@@ -76,6 +88,8 @@ onMounted(load)
           <div class="text-left text-[11px] leading-5 text-slate-500 sm:text-right">
             <p><span class="font-semibold text-slate-700">Saved:</span> {{ formatDate(history.createdAt) }}</p>
             <p><span class="font-semibold text-slate-700">Sources:</span> {{ history.mode === 'excel-journal' ? 'Excel ↔ Journal transactions' : 'Excel ↔ Excel' }}</p>
+            <p v-if="hasDatasetNames"><span class="font-semibold text-slate-700">Dataset A:</span> {{ leftDatasetLabel }}</p>
+            <p v-if="hasDatasetNames"><span class="font-semibold text-slate-700">Dataset B:</span> {{ rightDatasetLabel }}</p>
             <p><span class="font-semibold text-slate-700">Activity ID:</span> {{ history.id }}</p>
           </div>
         </div>
@@ -87,8 +101,8 @@ onMounted(load)
           <div class="rounded-lg border border-slate-200 p-3"><p class="text-[9px] uppercase tracking-wide text-slate-400">Dataset A records</p><p class="mt-2 text-xl font-semibold tnum">{{ result.summary.leftRecords.toLocaleString() }}</p></div>
           <div class="rounded-lg border border-slate-200 p-3"><p class="text-[9px] uppercase tracking-wide text-slate-400">Dataset B records</p><p class="mt-2 text-xl font-semibold tnum">{{ result.summary.rightRecords.toLocaleString() }}</p></div>
           <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3"><p class="text-[9px] uppercase tracking-wide text-emerald-600">Matched</p><p class="mt-2 text-xl font-semibold tnum text-emerald-700">{{ result.summary.matched.toLocaleString() }}</p></div>
-          <div class="rounded-lg border border-amber-200 bg-amber-50 p-3"><p class="text-[9px] uppercase tracking-wide text-amber-600">Only in A</p><p class="mt-2 text-xl font-semibold tnum text-amber-700">{{ result.summary.leftOnly.toLocaleString() }}</p></div>
-          <div class="rounded-lg border border-rose-200 bg-rose-50 p-3"><p class="text-[9px] uppercase tracking-wide text-rose-600">Only in B</p><p class="mt-2 text-xl font-semibold tnum text-rose-700">{{ result.summary.rightOnly.toLocaleString() }}</p></div>
+          <div class="rounded-lg border border-amber-200 bg-amber-50 p-3"><p class="text-[9px] uppercase tracking-wide text-amber-600" :title="`Only in ${leftDatasetLabel}`">Only in {{ leftDatasetLabel }}</p><p class="mt-2 text-xl font-semibold tnum text-amber-700">{{ result.summary.leftOnly.toLocaleString() }}</p></div>
+          <div class="rounded-lg border border-rose-200 bg-rose-50 p-3"><p class="text-[9px] uppercase tracking-wide text-rose-600" :title="`Only in ${rightDatasetLabel}`">Only in {{ rightDatasetLabel }}</p><p class="mt-2 text-xl font-semibold tnum text-rose-700">{{ result.summary.rightOnly.toLocaleString() }}</p></div>
           <div class="rounded-lg border border-slate-200 p-3"><p class="text-[9px] uppercase tracking-wide text-slate-400">Needs review</p><p class="mt-2 text-xl font-semibold tnum">{{ result.summary.ambiguous.toLocaleString() }}</p></div>
         </div>
         <p class="mt-4 text-[11px] leading-5 text-slate-500">Completed {{ formatDate(result.completedAt) }}. Summary counts include every source record.</p>
@@ -106,8 +120,8 @@ onMounted(load)
       <section class="statement-section border-t border-slate-200 px-6 py-6 sm:px-10">
         <div class="flex items-baseline justify-between gap-3"><h2 class="text-sm font-semibold">Differences requiring attention</h2><span class="text-[10px] text-slate-400">{{ result.differences.length.toLocaleString() }} saved rows</span></div>
         <table v-if="result.differences.length" class="statement-table mt-4 w-full border-collapse text-left text-[10px]">
-          <thead><tr class="border-y border-slate-200 bg-slate-50 text-[9px] uppercase tracking-wide text-slate-500"><th class="px-3 py-2 font-semibold">Type</th><th class="px-3 py-2 font-semibold">Dataset A</th><th class="px-3 py-2 font-semibold">Dataset B</th><th class="px-3 py-2 font-semibold">Reason</th></tr></thead>
-          <tbody class="divide-y divide-slate-100"><tr v-for="(difference, index) in result.differences" :key="index" class="align-top"><td class="px-3 py-2 font-medium">{{ differenceLabel(difference.type) }}</td><td class="max-w-[220px] px-3 py-2"><p class="font-medium">{{ recordText(difference.left) }}</p><p class="mt-1 text-[9px] leading-4 text-slate-500">{{ recordValues(difference.left).map(([, value]) => value).join(' · ') }}</p></td><td class="max-w-[220px] px-3 py-2"><p class="font-medium">{{ recordText(difference.right) }}</p><p class="mt-1 text-[9px] leading-4 text-slate-500">{{ recordValues(difference.right).map(([, value]) => value).join(' · ') }}</p></td><td class="max-w-[260px] px-3 py-2 leading-4 text-slate-600">{{ difference.reason }}</td></tr></tbody>
+          <thead><tr class="border-y border-slate-200 bg-slate-50 text-[9px] uppercase tracking-wide text-slate-500"><th class="px-3 py-2 font-semibold">Type</th><th class="px-3 py-2 font-semibold">{{ leftDatasetLabel }}</th><th class="px-3 py-2 font-semibold">{{ rightDatasetLabel }}</th><th class="px-3 py-2 font-semibold">Reason</th></tr></thead>
+          <tbody class="divide-y divide-slate-100"><tr v-for="(difference, index) in result.differences" :key="index" class="align-top"><td class="px-3 py-2 font-medium">{{ differenceLabel(difference.type) }}</td><td class="max-w-[220px] px-3 py-2"><p class="font-medium">{{ recordText(difference.left) }}</p><p class="mt-1 text-[9px] leading-4 text-slate-500">{{ recordValues(difference.left).map(([, value]) => value).join(' · ') }}</p></td><td class="max-w-[220px] px-3 py-2"><p class="font-medium">{{ recordText(difference.right) }}</p><p class="mt-1 text-[9px] leading-4 text-slate-500">{{ recordValues(difference.right).map(([, value]) => value).join(' · ') }}</p></td><td class="max-w-[260px] px-3 py-2 leading-4 text-slate-600">{{ reasonText(difference.reason) }}</td></tr></tbody>
         </table>
         <p v-else class="mt-4 rounded-lg bg-emerald-50 px-4 py-3 text-[11px] text-emerald-700">No unmatched records were saved for this activity.</p>
       </section>
@@ -115,7 +129,7 @@ onMounted(load)
       <section class="statement-section border-t border-slate-200 px-6 py-6 sm:px-10">
         <div class="flex items-baseline justify-between gap-3"><h2 class="text-sm font-semibold">Matched records</h2><span class="text-[10px] text-slate-400">{{ result.matches.length.toLocaleString() }} saved rows</span></div>
         <table v-if="result.matches.length" class="statement-table mt-4 w-full border-collapse text-left text-[10px]">
-          <thead><tr class="border-y border-slate-200 bg-slate-50 text-[9px] uppercase tracking-wide text-slate-500"><th class="px-3 py-2 font-semibold">Dataset A row</th><th class="px-3 py-2 font-semibold">Dataset B row</th><th class="px-3 py-2 font-semibold">Match score</th><th class="px-3 py-2 font-semibold">Dataset A record</th><th class="px-3 py-2 font-semibold">Dataset B record</th></tr></thead>
+          <thead><tr class="border-y border-slate-200 bg-slate-50 text-[9px] uppercase tracking-wide text-slate-500"><th class="px-3 py-2 font-semibold">{{ leftDatasetLabel }} row</th><th class="px-3 py-2 font-semibold">{{ rightDatasetLabel }} row</th><th class="px-3 py-2 font-semibold">Match score</th><th class="px-3 py-2 font-semibold">{{ leftDatasetLabel }} record</th><th class="px-3 py-2 font-semibold">{{ rightDatasetLabel }} record</th></tr></thead>
           <tbody class="divide-y divide-slate-100"><tr v-for="match in result.matches" :key="`${match.leftRow}-${match.rightRow}`"><td class="px-3 py-2">Row {{ match.leftRow }}</td><td class="px-3 py-2">Row {{ match.rightRow }}</td><td class="px-3 py-2 font-semibold text-emerald-700">{{ match.score }}%</td><td class="max-w-[180px] px-3 py-2">{{ recordText(match.left) }}</td><td class="max-w-[180px] px-3 py-2">{{ recordText(match.right) }}</td></tr></tbody>
         </table>
         <p v-else class="mt-4 text-[11px] text-slate-500">No one-to-one matches were saved for this activity.</p>

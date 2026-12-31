@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useLedgerVoucherApi } from '../../../../features/ledger/useLedgerVoucherApi'
+import { useActiveBusiness } from '../../../../composables/useActiveBusiness'
 
 const route = useRoute()
 const id = String(route.params.id || '')
 const api = useLedgerVoucherApi()
+const { businessId: unitId, ensureBusiness } = useActiveBusiness()
 const error = ref('')
 
 onMounted(async () => {
@@ -12,12 +14,26 @@ onMounted(async () => {
     return
   }
   try {
-    const voucher = await api.get(id)
-    if (voucher?.type) {
-      await navigateTo(`/ledger/vouchers/new/${voucher.type}?id=${encodeURIComponent(id)}`)
-    } else {
-      await navigateTo('/ledger/vouchers')
+    await ensureBusiness()
+    const scope = unitId.value
+    if (!scope) {
+      error.value = 'Select an active accounting unit in the global switcher before editing a voucher.'
+      return
     }
+    const voucher = await api.get(id, scope)
+    if (scope !== unitId.value) {
+      error.value = 'The accounting unit changed while this voucher was loading. Try opening the edit link again.'
+      return
+    }
+    if (!voucher?.type) {
+      await navigateTo('/ledger/vouchers')
+      return
+    }
+    if (!voucher.accountingUnitId || voucher.accountingUnitId !== scope) {
+      error.value = 'This voucher belongs to a different accounting unit. Select that business in the global switcher before editing it.'
+      return
+    }
+    await navigateTo(`/ledger/vouchers/new/${voucher.type}?id=${encodeURIComponent(id)}`)
   } catch (e: any) {
     error.value = e?.data?.statusMessage || e?.statusMessage || e?.message || 'Failed to load voucher for editing'
   }
