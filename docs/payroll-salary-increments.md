@@ -42,6 +42,14 @@ accounting-unit scoped, soft deletable, versioned) and registers both in
    batch row and one `pay_salary_increment_history` row per employee, and
    reloads the **Increment history** tab.
 
+Employees classified before migration 063 carry only the stored biodata name
+columns (`category_name`, `salary_grade_name`, `salary_notch_name`) with NULL
+uuid references, and the biodata screen still displays them under those names
+via its `catalogName` fallback. Scope matching on the increment screens
+therefore accepts the setup UUID **or** the stored biodata name — in the
+candidate query and again in the posting transaction — so every employee the
+user sees in a category/grade/notch is listed and postable there.
+
 Unlike the legacy percentage scripts (which used `previousSalary * pct / 100`
 to increase `monthlySalary` but recorded `newSalary * pct / 100` as
 `incrementAmount`), the new implementation always records the actual change:

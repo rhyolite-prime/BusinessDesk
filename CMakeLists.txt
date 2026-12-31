@@ -111,6 +111,9 @@ add_executable(${PROJECT_NAME} main.${DEFAULT_SOURCE_EXTENSION}
         external_deps/miniz/miniz_tdef.c
         external_deps/miniz/miniz_tinfl.c
         external_deps/miniz/miniz_zip.c
+        domain_services/quartz/QuartzApi.h
+        dto/QuartzJobDto.h
+        domain_services/quartz/QuartzApi.cc
 )
 
 # ##############################################################################

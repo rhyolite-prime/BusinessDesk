@@ -15,6 +15,7 @@
 #include "utils/TransactionUtil.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <iomanip>
 #include <memory>
@@ -273,22 +274,37 @@ drogon::Task<dto::BaseApiResponse> listCandidates(
       "WHERE s.tenant_id=$1 AND s.accounting_unit_id=$2 AND s.is_deleted=false "
       "AND s.salary_type=$3";
   std::vector<std::string> params{who.tenantId, unit, salaryType};
+  // Employees classified before migration 063 carry only the stored biodata
+  // name columns (category_name/salary_grade_name/salary_notch_name) with NULL
+  // uuid refs, and the biodata screen still shows them under those names via
+  // the catalogName fallback. Scope matching therefore accepts the uuid OR the
+  // stored name, exactly like the display, so every employee the user sees in
+  // a category is listed and postable here.
   if (mode == "by-category" || !categoryId.empty()) {
     params.push_back(categoryId);
-    sql += " AND (s.employee_category_id=$" + std::to_string(params.size()) +
-           " OR e.category_id=$" + std::to_string(params.size()) + ")";
+    const auto n = std::to_string(params.size());
+    sql += " AND (s.employee_category_id=$" + n + " OR e.category_id=$" + n +
+           " OR lower(e.category_name)=lower((SELECT c2.name FROM "
+           "pay_employee_categories c2 WHERE c2.id=$" + n + " AND "
+           "c2.tenant_id=$1 AND c2.accounting_unit_id=$2 AND c2.is_deleted=false)))";
   }
   if (mode == "by-grade-notch" || !gradeId.empty()) {
     params.push_back(gradeId);
-    sql += " AND (s.employee_salary_grade_id=$" +
-           std::to_string(params.size()) + " OR e.salary_grade_id=$" +
-           std::to_string(params.size()) + ")";
+    const auto n = std::to_string(params.size());
+    sql += " AND (s.employee_salary_grade_id=$" + n +
+           " OR e.salary_grade_id=$" + n +
+           " OR lower(e.salary_grade_name)=lower((SELECT g2.name FROM "
+           "pay_salary_grades g2 WHERE g2.id=$" + n + " AND g2.tenant_id=$1 "
+           "AND g2.accounting_unit_id=$2 AND g2.is_deleted=false)))";
   }
   if (mode == "by-grade-notch" || !notchId.empty()) {
     params.push_back(notchId);
-    sql += " AND (s.employee_salary_notch_id=$" +
-           std::to_string(params.size()) + " OR e.salary_notch_id=$" +
-           std::to_string(params.size()) + ")";
+    const auto n = std::to_string(params.size());
+    sql += " AND (s.employee_salary_notch_id=$" + n +
+           " OR e.salary_notch_id=$" + n +
+           " OR lower(e.salary_notch_name)=lower((SELECT n2.notch FROM "
+           "pay_salary_notches n2 WHERE n2.id=$" + n + " AND n2.tenant_id=$1 "
+           "AND n2.accounting_unit_id=$2 AND n2.is_deleted=false)))";
   }
   sql += " ORDER BY lower(e.last_name), lower(e.first_name), s.id";
   auto db = drogon::app().getDbClient();
@@ -377,6 +393,12 @@ struct IncrementSpec {
   std::string categoryId;
   std::string gradeId;
   std::string notchId;
+  // Live names of the selected scope refs, resolved at posting time so legacy
+  // employees classified only by stored biodata names (pre-063 rows) match
+  // the same scope as the candidate preview.
+  std::string categoryName;
+  std::string gradeName;
+  std::string notchName;
 };
 
 bool parseSpec(const Json::Value &b, IncrementSpec &spec, std::string &err) {
@@ -426,6 +448,15 @@ bool parseSpec(const Json::Value &b, IncrementSpec &spec, std::string &err) {
 
 // The selected rows must still be in the preview scope of this business.
 bool matchesScope(const IncrementSpec &spec, const Row &row) {
+  const auto ieq = [](const std::string &a, const std::string &b) {
+    if (a.size() != b.size())
+      return false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+      if (std::tolower(static_cast<unsigned char>(a[i])) !=
+          std::tolower(static_cast<unsigned char>(b[i])))
+        return false;
+    return true;
+  };
   if (row["salary_type"].as<std::string>() != spec.salaryType)
     return false;
   if (spec.mode == "by-category") {
@@ -433,16 +464,25 @@ bool matchesScope(const IncrementSpec &spec, const Row &row) {
         row["employee_category_id"].as<std::string>() == spec.categoryId;
     const bool inBiodata = row["biodata_category_id"].as<std::string>() ==
                            spec.categoryId;
-    if (!inSalaryInfo && !inBiodata)
+    // Legacy rows are classified only by the stored biodata name (see
+    // listCandidates); match the selected category's live name for them.
+    const bool byName = !spec.categoryName.empty() &&
+                        ieq(row["biodata_category_name"].as<std::string>(),
+                            spec.categoryName);
+    if (!inSalaryInfo && !inBiodata && !byName)
       return false;
   }
   if (spec.mode == "by-grade-notch") {
     const bool grade =
         row["employee_salary_grade_id"].as<std::string>() == spec.gradeId ||
-        row["biodata_grade_id"].as<std::string>() == spec.gradeId;
+        row["biodata_grade_id"].as<std::string>() == spec.gradeId ||
+        (!spec.gradeName.empty() &&
+         ieq(row["biodata_grade_name"].as<std::string>(), spec.gradeName));
     const bool notch =
         row["employee_salary_notch_id"].as<std::string>() == spec.notchId ||
-        row["biodata_notch_id"].as<std::string>() == spec.notchId;
+        row["biodata_notch_id"].as<std::string>() == spec.notchId ||
+        (!spec.notchName.empty() &&
+         ieq(row["biodata_notch_name"].as<std::string>(), spec.notchName));
     if (!grade || !notch)
       return false;
   }
@@ -463,25 +503,37 @@ drogon::Task<dto::BaseApiResponse> processIncrement(
   if (b["salaryData"].size() > 500)
     co_return fail("validation_error", "A batch can include at most 500 employees.");
 
-  // Validate live setup references for the selected mode inside the business.
+  // Validate live setup references for the selected mode inside the business
+  // and resolve their names for the stored-name scope match (see
+  // listCandidates).
   if (spec.mode == "by-category" || spec.mode == "by-grade-notch") {
     auto dbCheck = drogon::app().getDbClient();
     // Flat await on purpose (see unit_guard): helper Tasks that await other
     // helper Tasks crash the mock runtime used by the users tests.
-    auto checkRef = [&](const char *table, const std::string &ref)
-        -> drogon::Task<bool> {
-      const std::string sql = std::string("SELECT id FROM ") + table +
+    auto resolveRef = [&](const char *table, const std::string &ref,
+                          const char *nameColumn) -> drogon::Task<std::string> {
+      const std::string sql = std::string("SELECT ") + nameColumn + " FROM " +
+                              table +
                               " WHERE tenant_id=$1 AND accounting_unit_id=$2 "
                               "AND id=$3 AND is_deleted=false";
       auto found = co_await dbCheck->execSqlCoro(sql, who.tenantId, unit, ref);
-      co_return !found.empty();
+      co_return found.empty() ? std::string{}
+                              : found[0][nameColumn].as<std::string>();
     };
-    if (spec.mode == "by-category" && !(co_await checkRef("pay_employee_categories", spec.categoryId)))
-      co_return fail("validation_error", "Employee category must belong to the selected business.");
+    if (spec.mode == "by-category") {
+      spec.categoryName = co_await resolveRef("pay_employee_categories",
+                                              spec.categoryId, "name");
+      if (spec.categoryName.empty())
+        co_return fail("validation_error", "Employee category must belong to the selected business.");
+    }
     if (spec.mode == "by-grade-notch") {
-      if (!(co_await checkRef("pay_salary_grades", spec.gradeId)))
+      spec.gradeName =
+          co_await resolveRef("pay_salary_grades", spec.gradeId, "name");
+      if (spec.gradeName.empty())
         co_return fail("validation_error", "Salary grade must belong to the selected business.");
-      if (!(co_await checkRef("pay_salary_notches", spec.notchId)))
+      spec.notchName =
+          co_await resolveRef("pay_salary_notches", spec.notchId, "notch");
+      if (spec.notchName.empty())
         co_return fail("validation_error", "Salary notch must belong to the selected business.");
     }
   }
@@ -522,7 +574,10 @@ drogon::Task<dto::BaseApiResponse> processIncrement(
         "SELECT s.*, e.employee_identifier, e.first_name, e.other_name, "
         "e.last_name, e.category_id AS biodata_category_id, "
         "e.salary_grade_id AS biodata_grade_id, "
-        "e.salary_notch_id AS biodata_notch_id "
+        "e.salary_notch_id AS biodata_notch_id, "
+        "e.category_name AS biodata_category_name, "
+        "e.salary_grade_name AS biodata_grade_name, "
+        "e.salary_notch_name AS biodata_notch_name "
         "FROM pay_employee_salary_info s "
         "JOIN hr_employee_biodata e ON e.id=s.employee_id AND "
         "e.tenant_id=s.tenant_id AND e.accounting_unit_id=s.accounting_unit_id "
@@ -611,8 +666,12 @@ drogon::Task<dto::BaseApiResponse> processIncrement(
       "mode,salary_type,is_fixed_amount,amount,percentage,"
       "employee_category_id,salary_grade_id,salary_notch_id,"
       "employee_count,total_increment,created_by_user_id) "
-      "VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),NULLIF($10,''),"
-      "$11,$12,$13) RETURNING *",
+      // NULLIF hides the parameter from PostgreSQL's target-column type
+      // inference, so the uuid columns need explicit casts (same pattern as
+      // DmDocuments/DmEnterprise); untyped params default to text and the
+      // insert aborts with 'uuid but expression is of type text'.
+      "VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')::uuid,NULLIF($9,'')::uuid,"
+      "NULLIF($10,'')::uuid,$11,$12,$13) RETURNING *",
       batchParams);
   const auto batchId = batchRows[0]["id"].as<std::string>();
 

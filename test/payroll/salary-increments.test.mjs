@@ -184,4 +184,70 @@ test('execOn covers every parameter count used by increment queries', () => {
   )
 })
 
+// NULLIF(anyelement, anyelement) hides its argument from PostgreSQL's
+// target-column type inference: an untyped parameter inside it defaults to
+// text, and assigning that to a uuid column aborts the insert ('column ... is
+// of type uuid but expression is of type text'). Nullable uuid scope refs
+// must therefore be cast explicitly, matching the DmDocuments/DmEnterprise
+// pattern.
+test('nullable uuid scope refs in the batch insert are cast to uuid', () => {
+  const source = readFileSync(
+    new URL('domain_services/payroll/PayrollSalaryIncrements.cc', root),
+    'utf8',
+  )
+  const nullif = [...source.matchAll(/NULLIF\((\$\d+),''\)(::uuid)?/g)]
+  assert.ok(nullif.length >= 3, 'batch insert must keep its three NULLIF refs')
+  for (const [, param, cast] of nullif) {
+    assert.equal(cast, '::uuid', `NULLIF(${param},'') must be cast ::uuid`)
+  }
+})
+
+// Employees classified before migration 063 carry only stored biodata names
+// (category_name/salary_grade_name/salary_notch_name) with NULL uuid refs; the
+// biodata screen shows them under those names via the catalogName fallback.
+// Candidates and posting scope must therefore match the uuid OR the stored
+// name, or those employees vanish from the category/grade/notch screens even
+// though they visibly belong to the selected scope.
+test('candidate scope matches legacy stored classification names too', () => {
+  const raw = readFileSync(
+    new URL('domain_services/payroll/PayrollSalaryIncrements.cc', root),
+    'utf8',
+  )
+  // Glue adjacent C++ string literals so SQL split across lines still matches.
+  const source = raw.replace(/"[\t ]*\r?\n[\t ]*"/g, '')
+  assert.match(
+    source,
+    /lower\(e\.category_name\)=lower\(\(SELECT c2\.name FROM pay_employee_categories c2/,
+    'category candidates must fall back to the stored biodata name',
+  )
+  assert.match(
+    source,
+    /lower\(e\.salary_grade_name\)=lower\(\(SELECT g2\.name FROM pay_salary_grades g2/,
+    'grade candidates must fall back to the stored biodata name',
+  )
+  assert.match(
+    source,
+    /lower\(e\.salary_notch_name\)=lower\(\(SELECT n2\.notch FROM pay_salary_notches n2/,
+    'notch candidates must fall back to the stored biodata name',
+  )
+  // Posting must re-validate with the same rule, not uuid-only.
+  assert.match(
+    source,
+    /biodata_category_name/,
+    'posting must fetch stored biodata names',
+  )
+  assert.match(
+    source,
+    /ieq\(row\["biodata_category_name"\]\.as<std::string>\(\),\s*spec\.categoryName\)/,
+    'matchesScope must accept the stored-name match for categories',
+  )
+  assert.match(
+    source,
+    /resolveRef\("pay_employee_categories",\s*spec\.categoryId, "name"\)/,
+    'posting must resolve the selected category name',
+  )
+})
+
+
+
 
