@@ -184,4 +184,23 @@ test('execOn covers every parameter count used by increment queries', () => {
   )
 })
 
+// NULLIF(anyelement, anyelement) hides its argument from PostgreSQL's
+// target-column type inference: an untyped parameter inside it defaults to
+// text, and assigning that to a uuid column aborts the insert ('column ... is
+// of type uuid but expression is of type text'). Nullable uuid scope refs
+// must therefore be cast explicitly, matching the DmDocuments/DmEnterprise
+// pattern.
+test('nullable uuid scope refs in the batch insert are cast to uuid', () => {
+  const source = readFileSync(
+    new URL('domain_services/payroll/PayrollSalaryIncrements.cc', root),
+    'utf8',
+  )
+  const nullif = [...source.matchAll(/NULLIF\((\$\d+),''\)(::uuid)?/g)]
+  assert.ok(nullif.length >= 3, 'batch insert must keep its three NULLIF refs')
+  for (const [, param, cast] of nullif) {
+    assert.equal(cast, '::uuid', `NULLIF(${param},'') must be cast ::uuid`)
+  }
+})
+
+
 

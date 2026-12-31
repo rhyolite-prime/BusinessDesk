@@ -611,8 +611,12 @@ drogon::Task<dto::BaseApiResponse> processIncrement(
       "mode,salary_type,is_fixed_amount,amount,percentage,"
       "employee_category_id,salary_grade_id,salary_notch_id,"
       "employee_count,total_increment,created_by_user_id) "
-      "VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),NULLIF($10,''),"
-      "$11,$12,$13) RETURNING *",
+      // NULLIF hides the parameter from PostgreSQL's target-column type
+      // inference, so the uuid columns need explicit casts (same pattern as
+      // DmDocuments/DmEnterprise); untyped params default to text and the
+      // insert aborts with 'uuid but expression is of type text'.
+      "VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')::uuid,NULLIF($9,'')::uuid,"
+      "NULLIF($10,'')::uuid,$11,$12,$13) RETURNING *",
       batchParams);
   const auto batchId = batchRows[0]["id"].as<std::string>();
 
