@@ -103,8 +103,17 @@ drogon::Task<Result> execOn(Db db, const std::string &sql,
   case 10: co_return co_await execPack(db, sql, p, std::make_index_sequence<10>{});
   case 11: co_return co_await execPack(db, sql, p, std::make_index_sequence<11>{});
   case 12: co_return co_await execPack(db, sql, p, std::make_index_sequence<12>{});
+  case 13: co_return co_await execPack(db, sql, p, std::make_index_sequence<13>{});
+  case 14: co_return co_await execPack(db, sql, p, std::make_index_sequence<14>{});
+  case 15: co_return co_await execPack(db, sql, p, std::make_index_sequence<15>{});
+  case 16: co_return co_await execPack(db, sql, p, std::make_index_sequence<16>{});
+  case 17: co_return co_await execPack(db, sql, p, std::make_index_sequence<17>{});
+  case 18: co_return co_await execPack(db, sql, p, std::make_index_sequence<18>{});
+  case 19: co_return co_await execPack(db, sql, p, std::make_index_sequence<19>{});
+  case 20: co_return co_await execPack(db, sql, p, std::make_index_sequence<20>{});
   default:
-    throw std::runtime_error("Too many SQL parameters in salary increment query.");
+    throw std::runtime_error("Too many SQL parameters in salary increment query (" +
+                             std::to_string(p.size()) + ", supported max 20).");
   }
 }
 
