@@ -64,13 +64,6 @@ std::string trim(const std::string &text) {
                                     : text.substr(first, last - first + 1);
 }
 
-std::string lower(std::string s) {
-  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
-  });
-  return s;
-}
-
 std::string column(const Row &row, const std::string &name) {
   return row[name].isNull() ? std::string() : row[name].as<std::string>();
 }
@@ -84,22 +77,6 @@ double number(const Row &row, const std::string &name) {
   } catch (...) {
     return 0.0;
   }
-}
-
-double number(const Json::Value &value, const char *key) {
-  if (!value.isMember(key))
-    return 0.0;
-  const auto &v = value[key];
-  if (v.isNumeric())
-    return v.asDouble();
-  if (v.isString()) {
-    try {
-      return std::stod(v.asString());
-    } catch (...) {
-      return 0.0;
-    }
-  }
-  return 0.0;
 }
 
 std::string bodyText(const Json::Value &b, const char *key) {
@@ -120,10 +97,6 @@ int bodyInt(const Json::Value &b, const char *key, int fallback) {
     }
   }
   return fallback;
-}
-
-bool bodyBool(const Json::Value &b, const char *key, bool fallback) {
-  return b.isMember(key) && b[key].isBool() ? b[key].asBool() : fallback;
 }
 
 double round2(double value) { return std::round(value * 100.0) / 100.0; }
