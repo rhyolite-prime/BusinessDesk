@@ -3,6 +3,7 @@
 //
 
 #include "PayrollService.h"
+#include "PayrollSalaryIncrementInternal.h"
 #include "domain_services/shared/AccountingUnitGuard.h"
 #include "utils/TransactionUtil.h"
 
@@ -2174,9 +2175,10 @@ PayrollService::execute(std::string resource, std::string action,
                    "Select a business before using payroll setups.");
 
   const Resource *res = findResource(resource);
+  const bool increments = payroll_increments::isIncrementResource(resource);
   const bool special =
       resource == "irs-signature" || resource == "pay-month" ||
-      resource == "tax-table-history";
+      resource == "tax-table-history" || increments;
   if (!special && res == nullptr)
     co_return fail("validation_error", "Unknown payroll setup resource.");
 
@@ -2237,6 +2239,9 @@ PayrollService::execute(std::string resource, std::string action,
     if (action == "list" &&
         (resource == "salary-grades" || resource == "pay-calendars"))
       co_return co_await runNestedList(resource, identity, unitId);
+    if (increments)
+      co_return co_await payroll_increments::execute(resource, action, id, body,
+                                                     identity, unitId);
     if (special)
       co_return co_await runSpecial(resource, action, id, body, identity, unitId);
 
@@ -2279,7 +2284,7 @@ PayrollService::execute(std::string resource, std::string action,
               << " action=" << action << " unit=" << unitId << ": " << e.what();
     co_return fail(
         "database_error",
-        "Payroll setup service unavailable. Apply migrations 059, 060 and 065 and retry.");
+        "Payroll setup service unavailable. Apply migrations 059, 060, 065 and 066 and retry.");
   }
 }
 

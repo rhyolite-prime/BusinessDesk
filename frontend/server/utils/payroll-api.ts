@@ -46,6 +46,11 @@ export const payrollResources = new Set([
   'loan-amortization-history',
   'bonus-onetime-allowances',
   'onetime-deductions',
+  // Salary increments (migration 066), served by the same payroll service.
+  'salary-increments',
+  'salary-increment-candidates',
+  'salary-increment-batches',
+  'salary-increment-history',
 ])
 
 const uuidPattern = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -161,7 +166,7 @@ export async function payrollRequest(
           (status === 409
             ? 'The setup conflicts with an existing record.'
             : code === 'database_error'
-              ? 'Payroll setup service unavailable. Apply migrations 059, 060 and 065 and retry.'
+              ? 'Payroll setup service unavailable. Apply migrations 059, 060, 065 and 066 and retry.'
               : 'Check the payroll setup fields.'),
       })
     }
