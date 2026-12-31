@@ -427,6 +427,25 @@ test('the tenant cannot set the fee when funding the float', () => {
   assert.ok(!/bodyText\(body, "feePercentage"\)/.test(fund))
 })
 
+test('controller helpers resolve the response type at global file scope', () => {
+  // statusFor/respond live in an anonymous namespace at global scope, where the
+  // bare name `dto` does not exist — it is business_desk::dto.
+  for (const file of [
+    'controllers/PayrollProcessingController.cc',
+    'controllers/ScheduledActivityController.cc',
+  ]) {
+    const controller = read(file)
+    assert.ok(
+      !/(^|[^:\w])dto::/.test(controller.replace(/business_desk::dto::/g, '')),
+      `${file} uses an unqualified dto:: type`,
+    )
+  }
+  assert.match(
+    read('controllers/PayrollProcessingController.cc'),
+    /using business_desk::dto::BaseApiResponse;/,
+  )
+})
+
 test('a blocking checklist refuses interactive runs but not opted-out schedules', () => {
   const service = read('domain_services/payroll/PayrollProcessingService.cc')
   assert.match(service, /bool enforceChecklist\)/)
