@@ -118,18 +118,86 @@ class CompositeRelationshipTests(unittest.TestCase):
     def test_checked_in_models_are_already_repaired(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            for model in {r[0] for r in repair.RELATIONS}:
-                for suffix in ('.h', '.cc'):
-                    name = model + suffix
+            checked_in = set()
+            for model in sorted({r[0] for r in repair.RELATIONS}):
+                names = [f'{model}.h', f'{model}.cc']
+                if not all((ROOT / 'models' / name).is_file() for name in names):
+                    # Models for tables added by a recent migration are checked
+                    # in when the generator output is committed; the repair has
+                    # to tolerate a repository that has not caught up yet.
+                    continue
+                for name in names:
                     (folder / name).write_bytes((ROOT / 'models' / name).read_bytes())
+                checked_in.add(model)
+            self.assertTrue(checked_in, 'no composite-FK model is checked in')
             self.assertEqual(repair.repair(folder), 0)
             for model, method, target, table, field in repair.RELATIONS:
+                if model not in checked_in:
+                    continue
                 h = (folder / f'{model}.h').read_text()
                 cc = (folder / f'{model}.cc').read_text()
                 self.assertNotIn(f'{target} getTenant(', h)
+                self.assertNotIn(f'{target} {model}::getTenant(', cc)
+                if f'{model}::{method}(const DbClientPtr &clientPtr) const' not in cc:
+                    # Hand-synchronized models may intentionally omit a
+                    # navigation helper (the vouchers and imprests no longer
+                    # generate one); only a repaired pair is asserted.
+                    continue
                 self.assertEqual(cc.count(f'from {table} where tenant_id = $1 and id = $2 and is_deleted = false'), 2)
                 self.assertEqual(cc.count(f'if (!tenantId_ || !{field})'), 2)
                 self.assertEqual(cc.count(f'<< *tenantId_ << *{field}'), 2)
+
+    def test_models_with_several_composite_parents_collapse_to_one_get_tenant(self):
+        """The configuration that failed to compile: one getTenant per parent."""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            fixture(folder)
+            repair.repair(folder)
+            for model in ('PayMonthlyResults', 'PayFloatTransactions', 'PayProcessRuns'):
+                header = (folder / f'{model}.h').read_text()
+                source = (folder / f'{model}.cc').read_text()
+                # Only the genuine tenant relationship survives; the parent
+                # helpers differed only by return type and could not compile.
+                self.assertEqual(re.findall(r'^    (\w+) getTenant\(', header, re.M), ['Tenants'])
+                self.assertEqual(len(re.findall(r'^    void getTenant\(', header, re.M)), 0)
+                self.assertEqual(len(re.findall(r'^void ' + model + r'::getTenant\(', source, re.M)), 0)
+                self.assertIn(f'Tenants {model}::getTenant(', source)
+            # PayProcessRuns references itself through previous_run_id; the
+            # genuine helper must survive its own type being a parent.
+            source = (folder / 'PayProcessRuns.cc').read_text()
+            self.assertNotIn('PayProcessRuns PayProcessRuns::getTenant(', source)
+            self.assertIn('from pay_process_runs where tenant_id = $1 and id = $2', source)
+
+    def test_a_renamed_helper_is_still_made_tenant_scoped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / 'PayProcessRuns.h').write_text(
+                '    PayProcessSchedules getSchedule(const drogon::orm::DbClientPtr &clientPtr) const;\n'
+                '    void getSchedule(const drogon::orm::DbClientPtr &clientPtr,\n'
+                '        const std::function<void(PayProcessSchedules)> &rcb, const ExceptionCallback &ecb) const;\n'
+                '    Tenants getTenant(const drogon::orm::DbClientPtr &clientPtr) const;\n'
+            )
+            (folder / 'PayProcessRuns.cc').write_text(
+                'PayProcessSchedules PayProcessRuns::getRunSchedule(const DbClientPtr &clientPtr) const {\n'
+                '    static const std::string sql = "select * from pay_process_schedules where id = $1";\n'
+                '    binder << *scheduleId_ << Mode::Blocking;\n'
+                '}\n'
+                'void PayProcessRuns::getRunSchedule(const DbClientPtr &clientPtr,\n'
+                '    const std::function<void(PayProcessSchedules)> &rcb, const ExceptionCallback &ecb) const\n'
+                '{\n'
+                '    static const std::string sql = "select * from pay_process_schedules where id = $1";\n'
+                '    *clientPtr << sql << *scheduleId_ >> rcb >> ecb;\n'
+                '}\n'
+            )
+            self.assertEqual(repair.repair(folder), 1)
+            source = (folder / 'PayProcessRuns.cc').read_text()
+            self.assertEqual(
+                source.count('from pay_process_schedules where tenant_id = $1 and id = $2 and is_deleted = false'),
+                2,
+            )
+            self.assertEqual(source.count('if (!tenantId_ || !scheduleId_)'), 2)
+            self.assertEqual(source.count('<< *tenantId_ << *scheduleId_'), 2)
+            self.assertEqual(repair.repair(folder), 0)
 
     def test_employee_status_column_getter_and_relationship_overload_coexist(self):
         header = (ROOT / 'models/HrEmployeeBiodata.h').read_text()
@@ -172,6 +240,22 @@ class CompositeRelationshipTests(unittest.TestCase):
                 setup,
                 rf'FOREIGN KEY \(tenant_id, {column}\)\s+'
                 rf'REFERENCES {table} \(tenant_id, id\)',
+            )
+        run_time = (ROOT / 'database/migrations/067_payroll_processing_float_scheduling.sql').read_text()
+        for source_table, column, target in (
+            ('pay_process_runs', 'previous_run_id', 'pay_process_runs'),
+            ('pay_process_runs', 'schedule_id', 'pay_process_schedules'),
+            ('pay_process_schedules', 'last_run_id', 'pay_process_runs'),
+            ('pay_monthly_results', 'employee_id', 'hr_employee_biodata'),
+            ('pay_monthly_results', 'process_run_id', 'pay_process_runs'),
+            ('pay_monthly_results', 'float_transaction_id', 'pay_float_transactions'),
+            ('pay_float_transactions', 'float_account_id', 'pay_float_accounts'),
+            ('pay_float_transactions', 'process_run_id', 'pay_process_runs'),
+        ):
+            self.assertRegex(
+                run_time,
+                rf'FOREIGN KEY \(tenant_id, {column}\)\s+'
+                rf'REFERENCES {target} \(tenant_id, id\)',
             )
 
 

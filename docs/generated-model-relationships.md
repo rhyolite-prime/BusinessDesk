@@ -132,15 +132,62 @@ python3 -m unittest discover -s test/models -v
 ```
 
 The repair is idempotent and covers the three known voucher/imprest supplier /
-employee relationships plus the six employee setup relationships from migration
-063. It validates any named helper pairs it finds and fails before writing files
-if their generated query/bind shapes change unexpectedly. Hand-synchronized
-models may omit named helpers; orphaned `getTenant` definitions are still removed
-by target type even when the header was already repaired or the SQL formatting
-changed. It preserves a genuine `Tenants getTenant(...)` if a future generator
-emits one. It is not a general replacement for composite-FK support in Drogon or
-a repair of every historical navigation helper in the repository. Review
+employee relationships, the six employee setup relationships from migration 063
+and the payroll run-time relationships from migration 067 (see below). It
+validates any named helper pairs it finds and fails before writing files if their
+generated query/bind shapes change unexpectedly. Hand-synchronized models may
+omit named helpers (and models for a just-migrated table may not be checked in
+yet); absent files and absent helper pairs are skipped rather than treated as
+errors. It is not a general replacement for composite-FK support in Drogon or a
+repair of every historical navigation helper in the repository. Review
 regeneration diffs.
+
+A table with several composite foreign keys makes the generator emit one
+`getTenant(...)` per parent, and because the name is fixed they differ only by
+return type — `PayMonthlyResults` produced three and did not compile:
+
+```text
+PayMonthlyResults.h:718: error: functions that differ only in their return type cannot be overloaded
+```
+
+The repair therefore classifies a helper as bogus by its *signature*, not by the
+parent table names in its body: a blocking `getTenant` whose return type is one of
+that model's composite parents, or a callback `getTenant` (which returns `void`)
+whose `std::function<void(...)>` parameter names one of them. That keeps the
+genuine `Tenants getTenants(...)` pair, and it does not delete the real helper
+when a table references itself (`pay_process_runs.previous_run_id`). After the
+repair the new models keep **no** `getTenant` overload and only the repaired
+`getEmployee` / `getProcessRun` / `getFloatTransaction` / `getFloatAccount` /
+`getSchedule` / `getPreviousRun` / `getLastRun` helpers, which bind
+`tenant_id` + the local foreign key.
+
+Helpers are additionally repaired by shape: any generated helper that still
+queries a known composite parent with `where id = $1` is rewritten to the
+tenant-scoped form using the member it already binds, so a differently named
+helper cannot silently stay single-key.
+
+## Payroll run-time composite keys added by migration 067
+
+`pay_process_runs`, `pay_process_schedules`, `pay_monthly_results`,
+`pay_float_accounts` and `pay_float_transactions` follow the same pattern: one
+`id` primary key plus tenant-scoped composite foreign keys. The payroll services
+use explicit SQL, so these models are only needed for regeneration parity and
+generated CRUD, but they are generated in the same pass and must be repaired (and
+committed) with the rest of `models/`.
+
+| Table | Local columns | Referenced columns |
+| --- | --- | --- |
+| `pay_process_runs` | `(tenant_id, schedule_id)` | `pay_process_schedules(tenant_id, id)` |
+| `pay_process_runs` | `(tenant_id, previous_run_id)` | `pay_process_runs(tenant_id, id)` |
+| `pay_process_schedules` | `(tenant_id, last_run_id)` | `pay_process_runs(tenant_id, id)` |
+| `pay_monthly_results` | `(tenant_id, employee_id)` | `hr_employee_biodata(tenant_id, id)` |
+| `pay_monthly_results` | `(tenant_id, process_run_id)` | `pay_process_runs(tenant_id, id)` |
+| `pay_monthly_results` | `(tenant_id, float_transaction_id)` | `pay_float_transactions(tenant_id, id)` |
+| `pay_float_transactions` | `(tenant_id, float_account_id)` | `pay_float_accounts(tenant_id, id)` |
+| `pay_float_transactions` | `(tenant_id, process_run_id)` | `pay_process_runs(tenant_id, id)` |
+
+`pay_float_accounts` only carries the `(tenant_id, accounting_unit_id)` key; the
+generator emits no navigation helper for accounting units, so it needs no entry.
 
 `models/model.json` already has `relationships.enabled=false`. That setting
 controls configured relationships; it did not prevent the automatic FK
@@ -155,8 +202,12 @@ that is a separate toolchain mismatch, not this overload problem.
 
 - `python3 -m unittest discover -s test/models -v`: simulated regeneration,
   removal of bogus helpers (including orphaned definitions with an already-clean
-  header), preservation of real tenant helpers, binding/null guard checks,
-  idempotence, unknown-output failure without partial writes, and schema key checks.
+  header), collapse of several `getTenant` overloads into the single genuine
+  helper (the migration 067 configuration that did not compile), self-referencing
+  parents, preservation of real tenant helpers, repair of a renamed single-key
+  helper, binding/null guard checks, idempotence, unknown-output failure without
+  partial writes, tolerance for models that are not checked in yet, and schema
+  key checks for migrations 001/016/019/063/067.
 - Native `-fsyntax-only` compilation against matching Drogon/Trantor/JsonCpp
   headers verifies the actual generated voucher, imprest, employee and voucher
   line translation units, not replacement model classes. The unmodified pulled
