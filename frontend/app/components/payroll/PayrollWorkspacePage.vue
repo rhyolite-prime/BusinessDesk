@@ -5,6 +5,7 @@ import { buildPayrollPageSeed, usePayrollDemoData } from '../../features/payroll
 import type { PayrollPageDefinition } from '../../features/payroll/catalog'
 import { sectionLabel } from '../../features/payroll/catalog'
 import { getPayrollSetupConfig } from '../../features/payroll/setup-config'
+import PayrollSalaryIncreasePage from './PayrollSalaryIncreasePage.vue'
 
 interface PayrollColumn {
   key: string
@@ -50,8 +51,6 @@ const importFeedback = ref('')
 const reportGenerated = ref(false)
 const actionMessage = ref('')
 const payslipsSent = ref(false)
-const increasePercent = ref('4.5')
-const increaseEffectiveDate = ref('2026-11-01')
 const templateBody = useState('payroll-payslip-email-template', () => 'Hello {{employeeName}},\n\nYour payslip for {{period}} is ready. Sign in to the employee portal to view your pay details.\n\nRegards,\nPeople & Culture')
 const formState = reactive<Record<string, string>>({})
 
@@ -428,17 +427,6 @@ function initializePeriod() {
   toast.success('Payroll period initialized', `${reportPeriodLabel.value} is active in this browser preview.`)
 }
 
-function applySalaryIncrease() {
-  const value = Number(increasePercent.value)
-  if (!Number.isFinite(value) || value <= 0 || value > 100) {
-    toast.error('Enter a valid increase', 'The preview rate must be greater than 0 and no more than 100 percent.')
-    return
-  }
-  const impact = payroll.employees.value.filter((employee) => employee.status === 'Active').reduce((total, employee) => total + employee.baseSalary * value / 100, 0)
-  actionMessage.value = `${value}% increase preview prepared for ${payroll.employees.value.filter((employee) => employee.status === 'Active').length} employees. Monthly gross impact: ${formatGhs(impact)}.`
-  toast.success('Salary change previewed', 'No employee salary records were changed.')
-}
-
 function parseCsv(text: string, filename: string) {
   const lines = text.split(/\r?\n/).filter((line) => line.trim())
   if (lines.length < 2) return []
@@ -526,6 +514,7 @@ function openFilePicker() {
 
 <template>
   <PayrollSetupPage v-if="liveSetupConfig" :config="liveSetupConfig" />
+  <PayrollSalaryIncreasePage v-else-if="isSalaryIncrease" :page="page" />
   <div v-else class="space-y-6">
     <PageHeader :title="page.title" :subtitle="page.description" :icon="page.icon">
       <BaseButton to="/payroll" variant="secondary" size="sm"><ArrowRight :size="14" class="rotate-180" /> Dashboard</BaseButton>
@@ -589,12 +578,6 @@ function openFilePicker() {
       <article class="rounded-xl border border-line bg-surface p-5 shadow-sm"><div class="flex items-center gap-2"><Eye :size="16" class="text-primary" /><h2 class="text-sm font-semibold text-ink">Message preview</h2></div><div class="mt-4 whitespace-pre-wrap rounded-lg border border-line bg-canvas/55 p-4 text-xs leading-6 text-ink-soft">{{ templatePreview }}</div><div class="mt-4 rounded-lg bg-blue-50 px-3 py-2.5 text-[11px] leading-5 text-blue-900 dark:bg-blue-950/30 dark:text-blue-200"><FileText :size="14" class="mr-1 inline" />In production, the payslip PDF would be attached after payroll posting and the messaging service has been connected.</div></article>
     </section>
 
-    <section v-if="isSalaryIncrease" class="rounded-xl border border-line bg-surface p-4 shadow-sm sm:p-5">
-      <div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-[10px] font-bold uppercase tracking-[0.12em] text-primary">Salary change preview</p><h2 class="mt-1 text-base font-semibold text-ink">Prepare {{ page.title.toLowerCase() }}</h2><p class="mt-1 text-xs leading-5 text-ink-faint">Preview the change before review. Applying changes does not update employee salary records in this demo.</p></div><span class="rounded-lg bg-primary-soft p-2 text-primary"><ArrowRight :size="17" /></span></div>
-      <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[160px_190px_1fr_auto] sm:items-end"><FormField label="Increase (%)" required><TextInput v-model="increasePercent" type="number" min="0.01" max="100" step="0.1" /></FormField><FormField label="Effective date" required><TextInput v-model="increaseEffectiveDate" type="date" /></FormField><div class="rounded-lg bg-canvas/60 px-3 py-2.5"><p class="text-[10px] text-ink-faint">Affected employees</p><p class="mt-1 text-sm font-semibold text-ink">{{ activeEmployeesCount }}</p></div><BaseButton @click="applySalaryIncrease"><Calculator :size="14" /> Preview increase</BaseButton></div>
-      <p v-if="actionMessage" class="mt-4 rounded-lg bg-blue-50 px-3 py-2.5 text-xs text-blue-900 dark:bg-blue-950/30 dark:text-blue-200">{{ actionMessage }}</p>
-    </section>
-
     <section v-if="isImport" class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(300px,0.9fr)]">
       <article class="rounded-xl border border-line bg-surface p-5 shadow-sm sm:p-6"><div class="flex items-start gap-3"><span class="grid h-10 w-10 place-items-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950/35 dark:text-blue-300"><Upload :size="18" /></span><div><h2 class="text-base font-semibold text-ink">Upload payroll data</h2><p class="mt-1 text-xs leading-5 text-ink-faint">Stage a CSV file to inspect and validate rows before a local demo import.</p></div></div><input ref="importInput" type="file" accept=".csv,.xlsx,.xls" class="sr-only" @change="handleFileSelected"><button type="button" class="mt-5 flex min-h-40 w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-line bg-canvas/45 px-5 py-6 text-center transition hover:border-primary/40 hover:bg-primary-soft/20" @click="openFilePicker"><span class="grid h-11 w-11 place-items-center rounded-full bg-surface text-primary shadow-sm"><Upload :size="19" /></span><span class="mt-3 text-sm font-semibold text-ink">{{ selectedFileName || 'Choose a file to preview' }}</span><span class="mt-1 text-[11px] text-ink-faint">CSV parsing is local · Excel files can be staged only · Max 10 MB</span></button><p v-if="fileNotice" class="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-[11px] leading-5 text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/25 dark:text-blue-200">{{ fileNotice }}</p><div class="mt-4 flex flex-wrap gap-2"><BaseButton variant="secondary" size="sm" @click="downloadImportTemplate"><ArrowDownToLine :size="14" /> Download CSV template</BaseButton><BaseButton size="sm" :disabled="!importPreview.length" @click="simulateImport"><Check :size="14" /> Simulate local import</BaseButton></div><p v-if="importFeedback" class="mt-3 text-xs font-medium text-emerald-700 dark:text-emerald-300">{{ importFeedback }}</p></article>
       <article class="rounded-xl border border-line bg-surface p-5 shadow-sm"><h2 class="text-sm font-semibold text-ink">Import checklist</h2><div class="mt-4 space-y-3"><p v-for="item in ['Use the provided CSV header names', 'Check employee identifiers and required values', 'Review validation warnings before importing', 'Confirm that the selected period is correct']" :key="item" class="flex gap-2 text-xs leading-5 text-ink-soft"><Check :size="14" class="mt-0.5 shrink-0 text-emerald-600" />{{ item }}</p></div><div class="mt-5 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-[11px] leading-5 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/25 dark:text-amber-200"><AlertTriangle :size="14" class="mr-1 inline" />Files are not uploaded to a server or stored outside this browser session. The local importer reads CSV only.</div></article>
@@ -602,7 +585,7 @@ function openFilePicker() {
 
     <section v-if="isImport && importPreview.length" class="overflow-hidden rounded-xl border border-line bg-surface shadow-sm"><div class="flex items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-5"><div><h2 class="text-sm font-semibold text-ink">File preview</h2><p class="mt-1 text-[11px] text-ink-faint">{{ importPreview.length }} staged rows · no changes applied yet</p></div><Badge tone="blue" size="sm">Needs review</Badge></div><DataTable :columns="tableColumns" :rows="importPreview" empty="No file rows to preview."><template #cell="{ col, row, value }"><span v-if="col.key === 'status' || col.key === 'importStatus'"><Badge :tone="statusTone(value)" dot size="sm">{{ value }}</Badge></span><span v-else>{{ formatCell(col.key, value ?? row[col.key]) }}</span></template></DataTable></section>
 
-    <section v-if="!isInitialization && !isRunPayroll && !isPostPayroll && !isEmailPayslips && !isEmailTemplate && !isSalaryIncrease" class="overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
+    <section v-if="!isInitialization && !isRunPayroll && !isPostPayroll && !isEmailPayslips && !isEmailTemplate" class="overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
       <header class="flex flex-col justify-between gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-center sm:px-5">
         <div><h2 class="text-sm font-semibold text-ink">{{ isReport ? 'Report results' : isImport ? 'Import register' : isApprovalPage ? 'Approval queue' : 'Records' }}</h2><p class="mt-1 text-[11px] text-ink-faint">{{ visibleRows.length }} of {{ tableRecords.length }} records<span v-if="isReport"> · {{ reportPeriodLabel }}</span></p></div>
         <div class="flex flex-wrap items-center gap-2"><label class="relative block min-w-[180px] flex-1 sm:max-w-[260px]"><Search :size="14" class="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint" /><input v-model="query" type="search" :placeholder="isReport ? 'Search report results…' : 'Search records…'" class="h-9 w-full rounded-lg border border-line bg-canvas/50 pl-9 pr-3 text-xs text-ink outline-none transition placeholder:text-ink-faint focus:border-primary/40 focus:ring-2 focus:ring-primary/15"></label><select v-model="statusFilter" class="h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink-soft outline-none focus:border-primary/40"><option>All statuses</option><option v-for="status in allStatuses" :key="status">{{ status }}</option></select></div>
@@ -625,9 +608,7 @@ function openFilePicker() {
 
     <section v-if="isEmailPayslips" class="overflow-hidden rounded-xl border border-line bg-surface shadow-sm"><div class="flex items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5"><div><h2 class="text-sm font-semibold text-ink">Recipient list</h2><p class="mt-1 text-[11px] text-ink-faint">Active employees · demo contact information</p></div><Badge tone="gray" size="sm">No email sent</Badge></div><DataTable :columns="[{ key: 'employeeId', label: 'Employee ID' }, { key: 'employeeName', label: 'Employee' }, { key: 'email', label: 'Email address' }, { key: 'netPay', label: 'Net pay', align: 'right' }, { key: 'status', label: 'Recipient status' }]" :rows="tableRecords.filter((record) => record.status !== 'Excluded')"><template #cell="{ col, value }"><span v-if="col.key === 'status'"><Badge :tone="payslipsSent ? 'green' : 'gray'" dot size="sm">{{ payslipsSent ? 'Simulated' : 'Queued' }}</Badge></span><span v-else>{{ formatCell(col.key, value) }}</span></template></DataTable></section>
 
-    <section v-if="isSalaryIncrease" class="overflow-hidden rounded-xl border border-line bg-surface shadow-sm"><div class="border-b border-line px-4 py-4 sm:px-5"><h2 class="text-sm font-semibold text-ink">Employees in preview scope</h2><p class="mt-1 text-[11px] text-ink-faint">Only active employees are included in the illustrative impact summary.</p></div><DataTable :columns="[{ key: 'employeeId', label: 'Employee ID' }, { key: 'employeeName', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'grade', label: 'Grade' }, { key: 'baseSalary', label: 'Current monthly salary', align: 'right' }]" :rows="payroll.employees.value.filter((employee) => employee.status === 'Active')"><template #cell="{ col, value }"><span>{{ formatCell(col.key, value) }}</span></template></DataTable></section>
-
-    <section v-if="actionMessage && !isReport && !isRunPayroll && !isPostPayroll && !isEmailPayslips && !isSalaryIncrease && !isInitialization" class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-5 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">{{ actionMessage }}</section>
+    <section v-if="actionMessage && !isReport && !isRunPayroll && !isPostPayroll && !isEmailPayslips && !isInitialization" class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-5 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">{{ actionMessage }}</section>
 
     <ModalShell :open="isFormOpen" :title="editingId ? `Edit ${page.title.toLowerCase()}` : `Add ${page.title.toLowerCase()}`" :subtitle="`Local preview · ${sectionLabel(page.section)}`" width="max-w-2xl" @close="isFormOpen = false">
       <form class="space-y-4" @submit.prevent="saveRecord">
