@@ -5,15 +5,18 @@ namespace {
 
 // Parent-child setup grids filter their child rows with a query parameter
 // (for example allowance-types-rates?allowanceTypeId=...). Employee-record
-// grids filter by employee, loan, status and period the same way; month and
-// year are merged as JSON numbers because the service validates them as ints.
+// grids filter by employee, loan, status and period the same way; salary
+// increment candidates and history filter by mode, category, grade, notch and
+// batch. Month and year are merged as JSON numbers because the service
+// validates them as ints.
 void mergeParentFilters(drogon::HttpRequestPtr req, Json::Value &body) {
   if (!body.isObject())
     body = Json::Value(Json::objectValue);
   for (const char *key : {"allowanceTypeId", "deductionTypeId",
                           "overtimeTypeId", "bikTypeId", "salaryGradeId",
-                          "payCalendarId", "employeeId", "employeeLoanId",
-                          "status"}) {
+                          "salaryNotchId", "categoryId", "batchId", "mode",
+                          "salaryType", "payCalendarId", "employeeId",
+                          "employeeLoanId", "status"}) {
     const auto value = req->getParameter(key);
     if (!value.empty() && !body.isMember(key))
       body[key] = value;
