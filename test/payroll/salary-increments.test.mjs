@@ -119,3 +119,69 @@ test('server posting rounds the stored salary before deriving the increment', ()
   assert.match(shared, /const previousSalary = round2\(Number\(currentSalary\)/)
 })
 
+// execOn dispatches std::vector<std::string> parameters to execSqlCoro by
+// expanding an index_sequence per arity; an unhandled arity throws at runtime
+// (post inserts use 13 and 16 parameters, which once exceeded the switch).
+// This counts the elements of every brace-initialised parameter vector in the
+// source and requires the dispatch to cover the largest one. Conditional
+// push_backs add at most 3 entries on top of the smallest base vector (6
+// total), far below the largest static block.
+test('execOn covers every parameter count used by increment queries', () => {
+  const source = readFileSync(
+    new URL('domain_services/payroll/PayrollSalaryIncrements.cc', root),
+    'utf8',
+  )
+  const capacity = Math.max(
+    ...[...source.matchAll(/case (\d+): co_return co_await execPack/g)].map(
+      (m) => Number(m[1]),
+    ),
+  )
+  assert.ok(capacity >= 1, 'execOn dispatch cases must exist')
+
+  // Count top-level elements of each `std::vector<std::string> name{...}` block
+  // (nested ()/{} and string literals are skipped while scanning).
+  let maxUsed = 0
+  for (const m of source.matchAll(/std::vector<std::string>\s+\w+\s*\{/g)) {
+    let depth = 0
+    let inString = false
+    let elements = 1
+    let started = false
+    let empty = true
+    for (let i = m.index + m[0].length; i < source.length; i++) {
+      const ch = source[i]
+      if (inString) {
+        if (ch === '\\') i++
+        else if (ch === '"') inString = false
+        continue
+      }
+      if (ch === '"') {
+        inString = true
+        empty = false
+        continue
+      }
+      if (ch === '{' || ch === '(') depth++
+      else if (ch === '}' || ch === ')') {
+        if (depth === 0 && ch === '}') {
+          started = true
+          break
+        }
+        depth--
+      } else if (ch === ',' && depth === 0) {
+        elements++
+        empty = false
+      } else if (!/\s/.test(ch)) empty = false
+    }
+    assert.ok(started, 'unterminated parameter vector in source')
+    if (!empty) maxUsed = Math.max(maxUsed, elements)
+  }
+  assert.ok(
+    maxUsed >= 16,
+    `parameter scan must see the 16-entry history insert (found max ${maxUsed})`,
+  )
+  assert.ok(
+    capacity >= maxUsed,
+    `execOn handles at most ${capacity} parameters but a query uses ${maxUsed}`,
+  )
+})
+
+
