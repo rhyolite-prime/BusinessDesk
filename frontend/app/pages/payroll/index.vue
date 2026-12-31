@@ -167,7 +167,11 @@ const activity = [
           </div>
         </div>
         <NuxtLink to="/payroll/process/run-payroll" class="mt-5 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary transition hover:bg-primary-dark"><Play :size="14" /> Open pay run <ArrowRight :size="14" /></NuxtLink>
-        <p class="mt-3 text-center text-[10px] leading-4 text-ink-faint">Demo workflow · no live posting or payment</p>
+        <div class="mt-2 grid grid-cols-2 gap-2">
+          <NuxtLink to="/payroll/process/payroll-schedule" class="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[11px] font-semibold text-ink-soft transition hover:bg-canvas"><CalendarDays :size="13" /> Schedule</NuxtLink>
+          <NuxtLink to="/payroll/process/payroll-float" class="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[11px] font-semibold text-ink-soft transition hover:bg-canvas"><Wallet :size="13" /> Float account</NuxtLink>
+        </div>
+        <p class="mt-3 text-center text-[10px] leading-4 text-ink-faint">Process Pay, scheduling and the float are live; the rest of this dashboard is a preview</p>
       </article>
     </section>
 

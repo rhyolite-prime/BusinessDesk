@@ -1,0 +1,446 @@
+// Pure payroll processing/scheduling/float rules plus BFF wiring checks; run with:
+//   node --test test/payroll/processing.test.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import {
+  DEFAULT_FLOAT_FEE_PERCENTAGE,
+  checklistProgress,
+  computeFloatFee,
+  emptyScheduleDraft,
+  floatHealth,
+  formatMoney,
+  normalizeRunTime,
+  payablePeriodLabel,
+  quartzCronPreview,
+  runStatusLabel,
+  runStatusTone,
+  scheduleDraftFrom,
+  schedulePayload,
+  scheduleSummary,
+  stepState,
+  validateFunding,
+  validateScheduleDraft,
+} from '../../frontend/app/features/payroll/processing.ts'
+
+const root = new URL('../../', import.meta.url)
+const read = (path) => readFileSync(new URL(path, root), 'utf8')
+
+// ---------------------------------------------------------------------------
+// Float funding fee (the 3.5% host transaction fee)
+// ---------------------------------------------------------------------------
+
+test('a 1,000 top-up at 3.5% charges 1,035 and credits 1,000 to the float', () => {
+  const split = computeFloatFee(1000, 3.5)
+  assert.equal(split.amount, 1000)
+  assert.equal(split.fee, 35)
+  assert.equal(split.total, 1035)
+  assert.equal(split.effectiveRate, 3.5)
+})
+
+test('fee maths rounds to cents and survives string inputs from the form', () => {
+  // 3.5% of 999.99 = 34.99965 → 35.00
+  const split = computeFloatFee('999.99', '3.5')
+  assert.equal(split.fee, 35)
+  assert.equal(split.total, 1034.99)
+  // Inputs with more precision are normalised to cents before the fee.
+  assert.equal(computeFloatFee('100.005', 3.5).amount, 100.01)
+  assert.equal(computeFloatFee('0', 3.5).total, 0)
+  assert.equal(computeFloatFee('250', 0).fee, 0)
+})
+
+test('host minimum and maximum fees clamp the percentage', () => {
+  assert.equal(computeFloatFee(100, 3.5, 10, 0).fee, 10)
+  assert.equal(computeFloatFee(100000, 3.5, 0, 500).fee, 500)
+  // A maximum of zero means "no cap" rather than "free".
+  assert.equal(computeFloatFee(100000, 3.5, 0, 0).fee, 3500)
+  // The minimum never lowers a fee that is already larger.
+  assert.equal(computeFloatFee(10000, 3.5, 5, 0).fee, 350)
+})
+
+test('the tenant is always charged amount + fee, never the fee from the credit', () => {
+  for (const amount of [1, 50.55, 1000, 12345.67]) {
+    const split = computeFloatFee(amount, 3.5)
+    assert.equal(split.total, Math.round((split.amount + split.fee) * 100) / 100)
+    assert.ok(split.total > split.amount)
+  }
+})
+
+test('covering a net-pay shortfall credits the shortfall and charges it plus the fee', () => {
+  const shortfall = 965
+  const split = computeFloatFee(shortfall, 3.5)
+  // The float receives exactly what the salaries need…
+  assert.equal(split.amount, shortfall)
+  // …and the tenant is debited the fee on top of it.
+  assert.equal(split.fee, 33.78)
+  assert.equal(split.total, 998.78)
+  assert.equal(computeFloatFee(0, 3.5).total, 0)
+})
+
+test('funding validation rejects zero, excess precision and oversized top-ups', () => {
+  assert.equal(validateFunding(100, 3.5), '')
+  assert.match(validateFunding(0, 3.5), /greater than zero/)
+  assert.match(validateFunding('', 3.5), /greater than zero/)
+  assert.match(validateFunding(10.123, 3.5), /two decimal places/)
+  assert.match(validateFunding(60_000_000, 3.5), /50,000,000/)
+  assert.match(validateFunding(100, 101), /between 0% and 100%/)
+})
+
+test('default fee rate matches the migration seed', () => {
+  assert.equal(DEFAULT_FLOAT_FEE_PERCENTAGE, 3.5)
+  const migration = read('database/migrations/067_payroll_processing_float_scheduling.sql')
+  assert.match(migration, /3\.5000/)
+  assert.match(migration, /core_payroll_float_fee_settings/)
+})
+
+test('float health reports missing, frozen, short and healthy states', () => {
+  const base = {
+    id: 'a',
+    currencyCode: 'GHS',
+    balance: 5000,
+    status: 'active',
+    lowBalanceThreshold: 0,
+    totalFunded: 0,
+    totalFees: 0,
+    totalPaid: 0,
+  }
+  assert.equal(floatHealth(null, 1000).tone, 'amber')
+  assert.equal(floatHealth({ ...base, status: 'frozen' }, 1000).tone, 'red')
+  assert.equal(floatHealth({ ...base, balance: 100 }, 1000).tone, 'amber')
+  assert.match(floatHealth({ ...base, balance: 100 }, 1000).detail, /Short by/)
+  assert.equal(floatHealth(base, 4000).tone, 'green')
+  assert.equal(floatHealth({ ...base, lowBalanceThreshold: 9000 }, 0).tone, 'amber')
+})
+
+// ---------------------------------------------------------------------------
+// Checklist / wizard
+// ---------------------------------------------------------------------------
+
+const checklist = {
+  period: { month: 10, year: 2026, label: 'October 2026', daysInPeriod: 31, payMonth: '2026-10' },
+  totals: { employees: 42, skipped: 1, blockers: 1, warnings: 1, passed: 5, checks: 7, mappedPostingAccounts: 10 },
+  projection: { gross: 400000, net: 300000 },
+  float: { balance: 0, currencyCode: 'GHS', exists: false, covered: false },
+  previousRun: { attempt: 1, status: 'processed' },
+  canProcess: false,
+  steps: [
+    { key: 'period', title: 'Pay period', checks: [{ key: 'pay-month', label: 'Pay month open', status: 'pass' }] },
+    {
+      key: 'workforce',
+      title: 'Workforce',
+      checks: [
+        { key: 'employees', label: 'Employees with salary', status: 'pass' },
+        { key: 'days', label: 'Days worked', status: 'warning', actionPath: '/payroll/people/employee-days-worked' },
+      ],
+    },
+    {
+      key: 'review',
+      title: 'Review',
+      checks: [
+        { key: 'accounts', label: 'Posting accounts', status: 'blocked', actionPath: '/payroll/process/run-payroll' },
+        { key: 'float', label: 'Float funded', status: 'blocked' },
+      ],
+    },
+  ],
+}
+
+test('the wizard frontier stops at the first blocking step', () => {
+  const progress = checklistProgress(checklist)
+  assert.equal(progress.steps, 3)
+  assert.equal(progress.blocked, 1)
+  assert.equal(progress.attention, 1)
+  assert.equal(progress.ready, 1)
+  assert.equal(progress.firstBlockedIndex, 2)
+  assert.equal(progress.blockers.length, 2)
+  assert.equal(progress.warnings.length, 1)
+  assert.equal(progress.percent, 71)
+})
+
+test('empty or missing checklists never look ready', () => {
+  const empty = checklistProgress(null)
+  assert.equal(empty.steps, 0)
+  assert.equal(empty.percent, 0)
+  assert.equal(empty.firstBlockedIndex, -1)
+  assert.equal(stepState({ key: 'x', title: 'x', checks: [] }), 'ready')
+})
+
+test('step state prioritises blocking over warnings', () => {
+  assert.equal(stepState(checklist.steps[0]), 'ready')
+  assert.equal(stepState(checklist.steps[1]), 'attention')
+  assert.equal(stepState(checklist.steps[2]), 'blocked')
+})
+
+test('run status labels and tones map to the backend states', () => {
+  assert.equal(runStatusLabel('posted'), 'Posted to ledger')
+  assert.equal(runStatusLabel('processing'), 'Processing')
+  assert.equal(runStatusTone('failed'), 'red')
+  assert.equal(runStatusTone('processed'), 'blue')
+  assert.equal(runStatusTone('weird'), 'gray')
+})
+
+test('money formatting uses two decimals and the account currency', () => {
+  assert.equal(formatMoney(1000), 'GHS 1,000.00')
+  assert.equal(formatMoney('1234.5', 'USD'), 'USD 1,234.50')
+  assert.equal(formatMoney(null), 'GHS 0.00')
+})
+
+// ---------------------------------------------------------------------------
+// Scheduling
+// ---------------------------------------------------------------------------
+
+test('run time normalisation accepts 24h clock values only', () => {
+  assert.equal(normalizeRunTime('8:05'), '08:05')
+  assert.equal(normalizeRunTime('08:05:00'), '08:05')
+  assert.equal(normalizeRunTime('24:00'), '')
+  assert.equal(normalizeRunTime('tomorrow'), '')
+})
+
+test('quartz previews match the cron builder in PayrollSchedules.cc', () => {
+  assert.equal(
+    quartzCronPreview({ mode: 'recurring', frequency: 'monthly', intervalCount: 1, dayOfMonth: 25, runTime: '08:30' }),
+    '0 30 8 25 1/1 ?',
+  )
+  assert.equal(
+    quartzCronPreview({ mode: 'recurring', frequency: 'monthly', intervalCount: 3, dayOfMonth: 1, runTime: '09:00' }),
+    '0 0 9 1 1/3 ?',
+  )
+  assert.equal(
+    quartzCronPreview({ mode: 'recurring', frequency: 'quarterly', dayOfMonth: 15, runTime: '07:15' }),
+    '0 15 7 15 1/3 ?',
+  )
+  assert.equal(
+    quartzCronPreview({ mode: 'recurring', frequency: 'annually', dayOfMonth: 2, runTime: '06:00' }),
+    '0 0 6 2 1 ? *',
+  )
+  // Sunday (0) becomes Quartz weekday 1.
+  assert.equal(
+    quartzCronPreview({ mode: 'recurring', frequency: 'weekly', weekday: 0, runTime: '10:00' }),
+    '0 0 10 ? * 1',
+  )
+  assert.equal(quartzCronPreview({ mode: 'once', frequency: 'monthly', runTime: '08:00' }), '')
+})
+
+test('schedule summaries read like a payroll calendar', () => {
+  const base = { ...emptyScheduleDraft(), id: 's', name: 'Salaries' }
+  assert.equal(
+    scheduleSummary({ ...base, mode: 'once', runDates: ['2026-11-25'], runTime: '08:30' }),
+    'Once on 2026-11-25 at 08:30',
+  )
+  assert.equal(
+    scheduleSummary({ ...base, mode: 'recurring', frequency: 'monthly', intervalCount: 1, dayOfMonth: 25, runTime: '08:30' }),
+    'Monthly on the 25th at 08:30',
+  )
+  assert.equal(
+    scheduleSummary({ ...base, mode: 'recurring', frequency: 'monthly', intervalCount: 3, dayOfMonth: 1, runTime: '09:00' }),
+    'Every 3 months on the 1st of the month at 09:00',
+  )
+  assert.equal(
+    scheduleSummary({ ...base, mode: 'recurring', frequency: 'weekly', intervalCount: 2, weekday: 5, runTime: '17:00' }),
+    'Every 2 weeks on Friday at 17:00',
+  )
+})
+
+test('the paid period follows the schedule offset', () => {
+  assert.equal(payablePeriodLabel('2026-11-25', 0), 'November 2026')
+  assert.equal(payablePeriodLabel('2026-11-25', -1), 'October 2026')
+  assert.equal(payablePeriodLabel('2026-01-05', -2), 'November 2025')
+  assert.equal(payablePeriodLabel('2026-12-31', 1), 'January 2027')
+})
+
+test('schedule validation catches every blocker the API would reject', () => {
+  const draft = emptyScheduleDraft(new Date('2026-12-31T10:00:00Z'))
+  assert.equal(validateScheduleDraft({ ...draft, name: 'Salaries' }), '')
+
+  assert.match(validateScheduleDraft({ ...draft, name: ' ' }), /name/)
+  assert.match(validateScheduleDraft({ ...draft, name: 'x'.repeat(121) }), /under 120/)
+  assert.match(validateScheduleDraft({ ...draft, name: 'S', runTime: '99:00' }), /run time/)
+  assert.match(validateScheduleDraft({ ...draft, name: 'S', mode: 'once', runDates: [] }), /at least one run date/)
+  assert.match(validateScheduleDraft({ ...draft, name: 'S', mode: 'once', runDates: ['bad'] }), /at least one run date/)
+  assert.match(validateScheduleDraft({ ...draft, name: 'S', startsOn: '' }), /start date/)
+  assert.match(
+    validateScheduleDraft({ ...draft, name: 'S', startsOn: '2026-05-10', endsOn: '2026-05-01' }),
+    /end date cannot be before/,
+  )
+  assert.match(validateScheduleDraft({ ...draft, name: 'S', dayOfMonth: 31 }), /between 1 and 28/)
+  assert.match(validateScheduleDraft({ ...draft, name: 'S', intervalCount: 30 }), /between 1 and 24/)
+  assert.match(validateScheduleDraft({ ...draft, name: 'S', periodOffset: 2 }), /period offset/)
+  assert.match(validateScheduleDraft({ ...draft, name: 'S', notifyEmail: 'nope' }), /email/)
+})
+
+test('the payload sends numbers and a valid startsOn for one-off schedules', () => {
+  const draft = {
+    ...emptyScheduleDraft(new Date('2026-12-31T10:00:00Z')),
+    name: '  Salaries  ',
+    mode: 'once',
+    runDates: ['2026-12-28'],
+    dayOfMonth: '25',
+    weekday: '3',
+    intervalCount: '2',
+    periodOffset: '-1',
+  }
+  const payload = schedulePayload(draft)
+  assert.equal(payload.name, 'Salaries')
+  assert.equal(payload.runDates[0], '2026-12-28')
+  assert.equal(payload.startsOn, '2026-12-28')
+  assert.equal(payload.dayOfMonth, 25)
+  assert.equal(payload.weekday, 3)
+  assert.equal(payload.intervalCount, 2)
+  assert.equal(payload.periodOffset, -1)
+  assert.equal(typeof payload.runTime, 'string')
+})
+
+test('a stored schedule round-trips into an editable draft', () => {
+  const stored = {
+    id: 's1',
+    name: 'Monthly salaries',
+    mode: 'recurring',
+    runDates: [],
+    frequency: 'monthly',
+    intervalCount: 1,
+    dayOfMonth: 25,
+    weekday: null,
+    runTime: '08:30:00',
+    startsOn: '2026-01-01',
+    endsOn: '',
+    periodOffset: -1,
+    requireChecklist: true,
+    autoPayout: false,
+    notifyEmail: 'payroll@example.com',
+    status: 'active',
+  }
+  const draft = scheduleDraftFrom(stored)
+  assert.equal(draft.runTime, '08:30')
+  assert.equal(draft.startsOn, '2026-01-01')
+  assert.equal(draft.weekday, 1)
+  assert.equal(draft.periodOffset, -1)
+  assert.equal(validateScheduleDraft(draft), '')
+})
+
+// ---------------------------------------------------------------------------
+// Wiring: BFF routes, pages and catalog entries
+// ---------------------------------------------------------------------------
+
+test('every payroll processing and float endpoint has a same-origin Nitro route', () => {
+  const routes = [
+    'frontend/server/api/payroll-processing/checklist.get.ts',
+    'frontend/server/api/payroll-processing/runs/index.get.ts',
+    'frontend/server/api/payroll-processing/runs/index.post.ts',
+    'frontend/server/api/payroll-processing/runs/[id].get.ts',
+    'frontend/server/api/payroll-processing/runs/[id]/posting.get.ts',
+    'frontend/server/api/payroll-processing/runs/[id]/post.post.ts',
+    'frontend/server/api/payroll-processing/posting-accounts.get.ts',
+    'frontend/server/api/payroll-processing/posting-accounts.put.ts',
+    'frontend/server/api/payroll-processing/schedules/index.get.ts',
+    'frontend/server/api/payroll-processing/schedules/index.post.ts',
+    'frontend/server/api/payroll-processing/schedules/[id].put.ts',
+    'frontend/server/api/payroll-processing/schedules/[id].delete.ts',
+    'frontend/server/api/payroll-processing/schedules/[id]/run-now.post.ts',
+    'frontend/server/api/payroll-float/account.get.ts',
+    'frontend/server/api/payroll-float/transactions.get.ts',
+    'frontend/server/api/payroll-float/fund.post.ts',
+    'frontend/server/api/payroll-float/payout.post.ts',
+    'frontend/server/api/host/payroll-float-fee.get.ts',
+    'frontend/server/api/host/payroll-float-fee.put.ts',
+  ]
+  for (const route of routes) assert.ok(existsSync(new URL(route, root)), `${route} is missing`)
+})
+
+test('the BFF allow-list covers every upstream path it exposes', () => {
+  const bff = read('frontend/server/utils/payroll-processing-api.ts')
+  for (const path of [
+    'payroll-processing/checklist',
+    'payroll-processing/runs',
+    'payroll-processing/posting-accounts',
+    'payroll-processing/schedules',
+    'payroll-float/account',
+    'payroll-float/transactions',
+    'payroll-float/fund',
+    'payroll-float/payout',
+    'host/payroll-float-fee',
+  ])
+    assert.ok(bff.includes(path), `${path} is not allow-listed`)
+  // The business scope is mandatory for tenant calls.
+  assert.match(bff, /accountingUnitId/)
+  assert.match(bff, /checkAuthOrigin/)
+})
+
+test('the payroll catalog exposes the live scheduler and float pages', () => {
+  const catalog = read('frontend/app/features/payroll/catalog.ts')
+  assert.match(catalog, /id": "process-payroll-schedule"[^}]*path": "\/payroll\/process\/payroll-schedule"/)
+  assert.match(catalog, /id": "process-payroll-float"[^}]*path": "\/payroll\/process\/payroll-float"/)
+  const workspace = read('frontend/app/components/payroll/PayrollWorkspacePage.vue')
+  assert.match(workspace, /PayrollProcessWizard/)
+  assert.match(workspace, /PayrollSchedulerPage/)
+  assert.match(workspace, /PayrollFloatAccountPage/)
+})
+
+test('the scheduler callback in the API is shared-secret protected', () => {
+  const controller = read('controllers/ScheduledActivityController.cc')
+  assert.match(controller, /X-Scheduler-Key/)
+  assert.match(controller, /WebhookSecret/)
+  assert.match(controller, /payroll-schedule:/)
+  assert.match(controller, /runDueSchedules/)
+})
+
+test('scheduled runs and re-processing share the payroll engine', () => {
+  const schedules = read('domain_services/payroll/PayrollSchedules.cc')
+  assert.match(schedules, /payroll_internal::processRun/)
+  assert.match(schedules, /payroll_internal::processRun\(/)
+  assert.match(schedules, /scheduleId, std::string\(\),/)
+  const processing = read('domain_services/payroll/PayrollProcessingService.cc')
+  // Re-processing soft-deletes the month's live results before recalculating.
+  assert.match(processing, /UPDATE pay_monthly_results SET is_deleted=true/)
+  assert.match(processing, /triggerSchedule/)
+  assert.match(processing, /payroll_schedules::runDue/)
+})
+
+test('scheduled runs register the poller and the per-schedule callback', () => {
+  const schedules = read('domain_services/payroll/PayrollSchedules.cc')
+  assert.match(schedules, /payroll-schedules-tick/)
+  assert.match(schedules, /"payroll-schedule:" \+ scheduleId/)
+  assert.match(schedules, /registerTick\(\)/)
+})
+
+test('auto payout posts the payroll journal before paying from the float', () => {
+  const schedules = read('domain_services/payroll/PayrollSchedules.cc')
+  const trigger = schedules.slice(schedules.indexOf('auto_payout'))
+  assert.ok(
+    trigger.indexOf('PayrollProcessingService::execute') <
+      trigger.indexOf('PayrollFloatAccountService::payoutRun'),
+    'the journal must be posted first',
+  )
+})
+
+test('payout journals use the business base currency at rate 1', () => {
+  const float = read('domain_services/payroll/PayrollFloatAccountService.cc')
+  assert.match(float, /base_currency_id/)
+  assert.match(float, /exchangeRate"\] = "1"/)
+  // A payout settles only a posted run.
+  assert.match(float, /Post the payroll journal before paying salaries from the/)
+})
+
+test('the tenant cannot set the fee when funding the float', () => {
+  const float = read('domain_services/payroll/PayrollFloatAccountService.cc')
+  // The fee comes from the host singleton inside the funding call.
+  const fund = float.slice(float.indexOf('if (action == "fund")'), float.indexOf('if (action == "payout")'))
+  assert.match(fund, /fees\.feeFor\(amount\)/)
+  assert.ok(!/bodyText\(body, "feePercentage"\)/.test(fund))
+})
+
+test('a blocking checklist refuses interactive runs but not opted-out schedules', () => {
+  const service = read('domain_services/payroll/PayrollProcessingService.cc')
+  assert.match(service, /bool enforceChecklist\)/)
+  assert.match(service, /if \(enforceChecklist\)\s+co_return fail\("validation_error", firstBlocker\(checklist\)\)/)
+  // No pay-calendar days is never bypassable: the maths would divide by zero.
+  assert.match(service, /checklist\.daysInPeriod <= 0/)
+  const schedules = read('domain_services/payroll/PayrollSchedules.cc')
+  assert.match(schedules, /row\["require_checklist"\]\.asBool\(\)\)/)
+})
+
+test('the host fee is read from platform settings, not hardcoded per tenant', () => {
+  const float = read('domain_services/payroll/PayrollFloatAccountService.cc')
+  assert.match(float, /core_payroll_float_fee_settings/)
+  assert.match(float, /is_host_admin_user/)
+  const migration = read('database/migrations/067_payroll_processing_float_scheduling.sql')
+  assert.match(migration, /CHECK \(total_charged = amount \+ fee_amount\)/)
+})
