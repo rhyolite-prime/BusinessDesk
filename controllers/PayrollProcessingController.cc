@@ -7,8 +7,10 @@ namespace {
 
 using business_desk::domain_services::PayrollFloatAccountService;
 using business_desk::domain_services::PayrollProcessingService;
+// The file scope is global here, so the response type needs its namespace.
+using business_desk::dto::BaseApiResponse;
 
-drogon::HttpStatusCode statusFor(const dto::BaseApiResponse &result,
+drogon::HttpStatusCode statusFor(const BaseApiResponse &result,
                                  bool created = false) {
   if (result.success)
     return created ? drogon::k201Created : drogon::k200OK;
@@ -26,7 +28,7 @@ drogon::HttpStatusCode statusFor(const dto::BaseApiResponse &result,
   return drogon::k503ServiceUnavailable;
 }
 
-drogon::HttpResponsePtr respond(const dto::BaseApiResponse &result,
+drogon::HttpResponsePtr respond(const BaseApiResponse &result,
                                 bool created = false) {
   auto response = drogon::HttpResponse::newHttpJsonResponse(result.toJson());
   response->setStatusCode(statusFor(result, created));
