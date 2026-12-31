@@ -62,6 +62,13 @@ add_executable(${PROJECT_NAME} main.${DEFAULT_SOURCE_EXTENSION}
         domain_services/payroll/PayrollService.cc
         domain_services/payroll/PayrollSalaryIncrementInternal.h
         domain_services/payroll/PayrollSalaryIncrements.cc
+        domain_services/payroll/PayrollProcessingInternal.h
+        domain_services/payroll/PayrollProcessingService.h
+        domain_services/payroll/PayrollProcessingService.cc
+        domain_services/payroll/PayrollScheduleInternal.h
+        domain_services/payroll/PayrollSchedules.cc
+        domain_services/payroll/PayrollFloatAccountService.h
+        domain_services/payroll/PayrollFloatAccountService.cc
         domain_services/sm/SchoolService.h
         domain_services/sm/SchoolService.cc
         dto/BaseGlDto.h
