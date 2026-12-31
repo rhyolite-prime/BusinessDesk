@@ -437,6 +437,17 @@ test('a blocking checklist refuses interactive runs but not opted-out schedules'
   assert.match(schedules, /row\["require_checklist"\]\.asBool\(\)\)/)
 })
 
+test('a month with paid salaries cannot be recalculated away', () => {
+  const processing = read('domain_services/payroll/PayrollProcessingService.cc')
+  const guard = processing.slice(processing.indexOf('payment_status=\'paid\''))
+  assert.ok(
+    processing.indexOf("payment_status='paid'") <
+      processing.indexOf('UPDATE pay_monthly_results SET is_deleted=true'),
+    'the paid-line guard must run before the results are soft deleted',
+  )
+  assert.match(guard, /Reverse the payout in the ledger/)
+})
+
 test('the host fee is read from platform settings, not hardcoded per tenant', () => {
   const float = read('domain_services/payroll/PayrollFloatAccountService.cc')
   assert.match(float, /core_payroll_float_fee_settings/)

@@ -69,6 +69,10 @@ step is the frontier: later steps cannot be opened until it is resolved.
 4. Writes one `pay_monthly_results` row per employee and marks the run
    `status='processed'`.
 
+Re-processing is refused once any live pay line for the month is `paid`: those
+rows carry the float transaction that settled them, so the payout has to be
+reversed in the ledger first.
+
 Calculation notes (deliberate corrections to the legacy engine, listed in the
 file header of `PayrollProcessingService.cc`):
 

@@ -1471,6 +1471,23 @@ drogon::Task<dto::BaseApiResponse> processRun(
     const std::string previousRunId =
         attemptRows.empty() ? std::string() : column(attemptRows[0], "previous_run");
 
+    // Salaries already disbursed from the float must not be recalculated away:
+    // the paid lines carry the float transaction that settled them.
+    const auto paidRows = co_await exec(
+        tx,
+        "SELECT count(*)::int AS paid FROM pay_monthly_results WHERE "
+        "tenant_id=$1 AND accounting_unit_id=$2 AND month=$3 AND year=$4 AND "
+        "is_deleted=false AND payment_status='paid'",
+        attemptArgs);
+    if (!paidRows.empty() && paidRows[0]["paid"].as<int>() > 0) {
+      tx->rollback();
+      co_return fail("conflict",
+                     "Salaries for " + periodLabel(month, year) +
+                         " have already been paid from the payroll float. "
+                         "Reverse the payout in the ledger before "
+                         "re-processing this month.");
+    }
+
     // InitPayroll parity: the previous live result set for this month is soft
     // deleted (never the rows of another period, and never the audit history).
     const std::vector<std::string> clearArgs{tenant, unit, std::to_string(month),
