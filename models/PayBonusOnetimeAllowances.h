@@ -45,6 +45,8 @@ class HrEmployeeBiodata;
 
 class PayAllowanceTypes;
 
+class PaySpecialEarnings;
+
 class Tenants;
 
 class Users;
@@ -77,6 +79,8 @@ class PayBonusOnetimeAllowances
         static const std::string _deleted_at;
         static const std::string _deleted_by_user_id;
         static const std::string _version;
+        static const std::string _is_special_earning;
+        static const std::string _special_earning_id;
 
     };
 
@@ -324,9 +328,27 @@ class PayBonusOnetimeAllowances
     ///Set the value of the column version
     void setVersion(const int32_t &pVersion) noexcept;
 
+    /**  For column is_special_earning  */
+    ///Get the value of the column is_special_earning, returns the default value if the column is null
+    const bool &getValueOfIsSpecialEarning() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<bool> &getIsSpecialEarning() const noexcept;
+    ///Set the value of the column is_special_earning
+    void setIsSpecialEarning(const bool &pIsSpecialEarning) noexcept;
+
+    /**  For column special_earning_id  */
+    ///Get the value of the column special_earning_id, returns the default value if the column is null
+    const std::string &getValueOfSpecialEarningId() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getSpecialEarningId() const noexcept;
+    ///Set the value of the column special_earning_id
+    void setSpecialEarningId(const std::string &pSpecialEarningId) noexcept;
+    void setSpecialEarningId(std::string &&pSpecialEarningId) noexcept;
+    void setSpecialEarningIdToNull() noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 22;  }
+
+    static size_t getColumnNumber() noexcept {  return 24;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -369,6 +391,11 @@ class PayBonusOnetimeAllowances
                               const std::function<void(PayAllowanceTypes)> &rcb,
                               const drogon::orm::ExceptionCallback &ecb) const;
 
+    PaySpecialEarnings getPaySpecialEarnings(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getPaySpecialEarnings(const drogon::orm::DbClientPtr &clientPtr,
+                               const std::function<void(PaySpecialEarnings)> &rcb,
+                               const drogon::orm::ExceptionCallback &ecb) const;
+
   private:
     friend drogon::orm::Mapper<PayBonusOnetimeAllowances>;
     friend drogon::orm::BaseBuilder<PayBonusOnetimeAllowances, true, true>;
@@ -406,6 +433,8 @@ class PayBonusOnetimeAllowances
     std::shared_ptr<::trantor::Date> deletedAt_;
     std::shared_ptr<std::string> deletedByUserId_;
     std::shared_ptr<int32_t> version_;
+    std::shared_ptr<bool> isSpecialEarning_;
+    std::shared_ptr<std::string> specialEarningId_;
 
     struct MetaData
     {
@@ -418,7 +447,7 @@ class PayBonusOnetimeAllowances
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[22]={ false };
+    bool dirtyFlag_[24]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -584,6 +613,19 @@ class PayBonusOnetimeAllowances
         if(!dirtyFlag_[21])
         {
             needSelection=true;
+        }
+        sql += "is_special_earning,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[22])
+        {
+            needSelection=true;
+        }
+
+        if(dirtyFlag_[23])
+        {
+            sql += "special_earning_id,";
+            ++parametersCount;
         }
 
         if(parametersCount > 0)
@@ -828,6 +870,27 @@ class PayBonusOnetimeAllowances
         else
         {
             sql +="default,";
+        }
+
+        if(dirtyFlag_[22])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
+        }
+
+        if(dirtyFlag_[23])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
         }
 
         if(parametersCount > 0)

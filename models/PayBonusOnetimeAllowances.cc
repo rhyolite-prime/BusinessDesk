@@ -12,6 +12,8 @@
 
 #include "PayAllowanceTypes.h"
 
+#include "PaySpecialEarnings.h"
+
 #include "Tenants.h"
 
 #include "Users.h"
@@ -71,6 +73,10 @@ const std::string PayBonusOnetimeAllowances::Cols::_deleted_by_user_id = "\"dele
 
 const std::string PayBonusOnetimeAllowances::Cols::_version = "\"version\"";
 
+const std::string PayBonusOnetimeAllowances::Cols::_is_special_earning = "\"is_special_earning\"";
+
+const std::string PayBonusOnetimeAllowances::Cols::_special_earning_id = "\"special_earning_id\"";
+
 
 const std::string PayBonusOnetimeAllowances::primaryKeyName = "id";
 
@@ -101,7 +107,9 @@ const std::vector<typename PayBonusOnetimeAllowances::MetaData> PayBonusOnetimeA
 {"is_deleted","bool","boolean",1,0,0,1},
 {"deleted_at","::trantor::Date","timestamp with time zone",0,0,0,0},
 {"deleted_by_user_id","std::string","uuid",0,0,0,0},
-{"version","int32_t","integer",4,0,0,1}
+{"version","int32_t","integer",4,0,0,1},
+{"is_special_earning","bool","boolean",1,0,0,1},
+{"special_earning_id","std::string","uuid",0,0,0,0}
 
 };
 const std::string &PayBonusOnetimeAllowances::getColumnName(size_t index) noexcept(false)
@@ -319,11 +327,25 @@ PayBonusOnetimeAllowances::PayBonusOnetimeAllowances(const Row &r, const ssize_t
 
         }
 
+        if(!r["is_special_earning"].isNull())
+        {
+
+            isSpecialEarning_=std::make_shared<bool>(r["is_special_earning"].as<bool>());
+
+        }
+
+        if(!r["special_earning_id"].isNull())
+        {
+
+            specialEarningId_=std::make_shared<std::string>(r["special_earning_id"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 22 > r.size())
+        if(offset + 24 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -557,13 +579,29 @@ PayBonusOnetimeAllowances::PayBonusOnetimeAllowances(const Row &r, const ssize_t
 
         }
 
+        index = offset + 22;
+        if(!r[index].isNull())
+        {
+
+            isSpecialEarning_=std::make_shared<bool>(r[index].as<bool>());
+
+        }
+
+        index = offset + 23;
+        if(!r[index].isNull())
+        {
+
+            specialEarningId_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 PayBonusOnetimeAllowances::PayBonusOnetimeAllowances(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 22)
+    if(pMasqueradingVector.size() != 24)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -821,6 +859,24 @@ PayBonusOnetimeAllowances::PayBonusOnetimeAllowances(const Json::Value &pJson, c
         if(!pJson[pMasqueradingVector[21]].isNull())
         {
             version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[21]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[22].empty() && pJson.isMember(pMasqueradingVector[22]))
+    {
+        dirtyFlag_[22] = true;
+        if(!pJson[pMasqueradingVector[22]].isNull())
+        {
+            isSpecialEarning_=std::make_shared<bool>(pJson[pMasqueradingVector[22]].asBool());
+        }
+    }
+
+    if(!pMasqueradingVector[23].empty() && pJson.isMember(pMasqueradingVector[23]))
+    {
+        dirtyFlag_[23] = true;
+        if(!pJson[pMasqueradingVector[23]].isNull())
+        {
+            specialEarningId_=std::make_shared<std::string>(pJson[pMasqueradingVector[23]].asString());
         }
     }
 
@@ -1084,12 +1140,30 @@ PayBonusOnetimeAllowances::PayBonusOnetimeAllowances(const Json::Value &pJson) n
         }
     }
 
+    if(pJson.isMember("is_special_earning"))
+    {
+        dirtyFlag_[22]=true;
+        if(!pJson["is_special_earning"].isNull())
+        {
+            isSpecialEarning_=std::make_shared<bool>(pJson["is_special_earning"].asBool());
+        }
+    }
+
+    if(pJson.isMember("special_earning_id"))
+    {
+        dirtyFlag_[23]=true;
+        if(!pJson["special_earning_id"].isNull())
+        {
+            specialEarningId_=std::make_shared<std::string>(pJson["special_earning_id"].asString());
+        }
+    }
+
 }
 
 void PayBonusOnetimeAllowances::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 22)
+    if(pMasqueradingVector.size() != 24)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -1349,6 +1423,24 @@ void PayBonusOnetimeAllowances::updateByMasqueradedJson(const Json::Value &pJson
         }
     }
 
+    if(!pMasqueradingVector[22].empty() && pJson.isMember(pMasqueradingVector[22]))
+    {
+        dirtyFlag_[22] = true;
+        if(!pJson[pMasqueradingVector[22]].isNull())
+        {
+            isSpecialEarning_=std::make_shared<bool>(pJson[pMasqueradingVector[22]].asBool());
+        }
+    }
+
+    if(!pMasqueradingVector[23].empty() && pJson.isMember(pMasqueradingVector[23]))
+    {
+        dirtyFlag_[23] = true;
+        if(!pJson[pMasqueradingVector[23]].isNull())
+        {
+            specialEarningId_=std::make_shared<std::string>(pJson[pMasqueradingVector[23]].asString());
+        }
+    }
+
 }
 
 void PayBonusOnetimeAllowances::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -1605,6 +1697,24 @@ void PayBonusOnetimeAllowances::updateByJson(const Json::Value &pJson) noexcept(
         if(!pJson["version"].isNull())
         {
             version_=std::make_shared<int32_t>((int32_t)pJson["version"].asInt64());
+        }
+    }
+
+    if(pJson.isMember("is_special_earning"))
+    {
+        dirtyFlag_[22] = true;
+        if(!pJson["is_special_earning"].isNull())
+        {
+            isSpecialEarning_=std::make_shared<bool>(pJson["is_special_earning"].asBool());
+        }
+    }
+
+    if(pJson.isMember("special_earning_id"))
+    {
+        dirtyFlag_[23] = true;
+        if(!pJson["special_earning_id"].isNull())
+        {
+            specialEarningId_=std::make_shared<std::string>(pJson["special_earning_id"].asString());
         }
     }
 
@@ -2064,6 +2174,50 @@ void PayBonusOnetimeAllowances::setVersion(const int32_t &pVersion) noexcept
     dirtyFlag_[21] = true;
 }
 
+const bool &PayBonusOnetimeAllowances::getValueOfIsSpecialEarning() const noexcept
+{
+    static const bool defaultValue = bool();
+    if(isSpecialEarning_)
+        return *isSpecialEarning_;
+    return defaultValue;
+}
+const std::shared_ptr<bool> &PayBonusOnetimeAllowances::getIsSpecialEarning() const noexcept
+{
+    return isSpecialEarning_;
+}
+void PayBonusOnetimeAllowances::setIsSpecialEarning(const bool &pIsSpecialEarning) noexcept
+{
+    isSpecialEarning_ = std::make_shared<bool>(pIsSpecialEarning);
+    dirtyFlag_[22] = true;
+}
+
+const std::string &PayBonusOnetimeAllowances::getValueOfSpecialEarningId() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(specialEarningId_)
+        return *specialEarningId_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &PayBonusOnetimeAllowances::getSpecialEarningId() const noexcept
+{
+    return specialEarningId_;
+}
+void PayBonusOnetimeAllowances::setSpecialEarningId(const std::string &pSpecialEarningId) noexcept
+{
+    specialEarningId_ = std::make_shared<std::string>(pSpecialEarningId);
+    dirtyFlag_[23] = true;
+}
+void PayBonusOnetimeAllowances::setSpecialEarningId(std::string &&pSpecialEarningId) noexcept
+{
+    specialEarningId_ = std::make_shared<std::string>(std::move(pSpecialEarningId));
+    dirtyFlag_[23] = true;
+}
+void PayBonusOnetimeAllowances::setSpecialEarningIdToNull() noexcept
+{
+    specialEarningId_.reset();
+    dirtyFlag_[23] = true;
+}
+
 void PayBonusOnetimeAllowances::updateId(const uint64_t id)
 {
 }
@@ -2093,7 +2247,9 @@ const std::vector<std::string> &PayBonusOnetimeAllowances::insertColumns() noexc
         "is_deleted",
         "deleted_at",
         "deleted_by_user_id",
-        "version"
+        "version",
+        "is_special_earning",
+        "special_earning_id"
 
     };
     return inCols;
@@ -2366,6 +2522,30 @@ void PayBonusOnetimeAllowances::outputArgs(drogon::orm::internal::SqlBinder &bin
         }
     }
 
+    if(dirtyFlag_[22])
+    {
+        if(getIsSpecialEarning())
+        {
+            binder << getValueOfIsSpecialEarning();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[23])
+    {
+        if(getSpecialEarningId())
+        {
+            binder << getValueOfSpecialEarningId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> PayBonusOnetimeAllowances::updateColumns() const
@@ -2480,6 +2660,16 @@ const std::vector<std::string> PayBonusOnetimeAllowances::updateColumns() const
     if(dirtyFlag_[21])
     {
         ret.push_back(getColumnName(21));
+    }
+
+    if(dirtyFlag_[22])
+    {
+        ret.push_back(getColumnName(22));
+    }
+
+    if(dirtyFlag_[23])
+    {
+        ret.push_back(getColumnName(23));
     }
 
     return ret;
@@ -2752,6 +2942,30 @@ void PayBonusOnetimeAllowances::updateArgs(drogon::orm::internal::SqlBinder &bin
         }
     }
 
+    if(dirtyFlag_[22])
+    {
+        if(getIsSpecialEarning())
+        {
+            binder << getValueOfIsSpecialEarning();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[23])
+    {
+        if(getSpecialEarningId())
+        {
+            binder << getValueOfSpecialEarningId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value PayBonusOnetimeAllowances::toJson() const
 {
@@ -2999,6 +3213,28 @@ Json::Value PayBonusOnetimeAllowances::toJson() const
         ret["version"]=Json::Value();
     }
 
+    if(getIsSpecialEarning())
+    {
+
+        ret["is_special_earning"]=getValueOfIsSpecialEarning();
+
+    }
+    else
+    {
+        ret["is_special_earning"]=Json::Value();
+    }
+
+    if(getSpecialEarningId())
+    {
+
+        ret["special_earning_id"]=getValueOfSpecialEarningId();
+
+    }
+    else
+    {
+        ret["special_earning_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -3011,7 +3247,7 @@ Json::Value PayBonusOnetimeAllowances::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 22)
+    if(pMasqueradingVector.size() == 24)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -3322,6 +3558,34 @@ Json::Value PayBonusOnetimeAllowances::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[22].empty())
+        {
+            if(getIsSpecialEarning())
+            {
+
+                ret[pMasqueradingVector[22]]=getValueOfIsSpecialEarning();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[22]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[23].empty())
+        {
+            if(getSpecialEarningId())
+            {
+
+                ret[pMasqueradingVector[23]]=getValueOfSpecialEarningId();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[23]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -3568,6 +3832,28 @@ Json::Value PayBonusOnetimeAllowances::toMasqueradedJson(
         ret["version"]=Json::Value();
     }
 
+    if(getIsSpecialEarning())
+    {
+
+        ret["is_special_earning"]=getValueOfIsSpecialEarning();
+
+    }
+    else
+    {
+        ret["is_special_earning"]=Json::Value();
+    }
+
+    if(getSpecialEarningId())
+    {
+
+        ret["special_earning_id"]=getValueOfSpecialEarningId();
+
+    }
+    else
+    {
+        ret["special_earning_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -3742,13 +4028,25 @@ bool PayBonusOnetimeAllowances::validateJsonForCreation(const Json::Value &pJson
             return false;
     }
 
+    if(pJson.isMember("is_special_earning"))
+    {
+        if(!validJsonOfField(22, "is_special_earning", pJson["is_special_earning"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("special_earning_id"))
+    {
+        if(!validJsonOfField(23, "special_earning_id", pJson["special_earning_id"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool PayBonusOnetimeAllowances::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                                    const std::vector<std::string> &pMasqueradingVector,
                                                                    std::string &err)
 {
-    if(pMasqueradingVector.size() != 22)
+    if(pMasqueradingVector.size() != 24)
     {
         err = "Bad masquerading vector";
         return false;
@@ -4011,6 +4309,26 @@ bool PayBonusOnetimeAllowances::validateMasqueradedJsonForCreation(const Json::V
 
       }
 
+      if(!pMasqueradingVector[22].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[22]))
+          {
+              if(!validJsonOfField(22, pMasqueradingVector[22], pJson[pMasqueradingVector[22]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[23].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[23]))
+          {
+              if(!validJsonOfField(23, pMasqueradingVector[23], pJson[pMasqueradingVector[23]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -4160,13 +4478,25 @@ bool PayBonusOnetimeAllowances::validateJsonForUpdate(const Json::Value &pJson, 
             return false;
     }
 
+    if(pJson.isMember("is_special_earning"))
+    {
+        if(!validJsonOfField(22, "is_special_earning", pJson["is_special_earning"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("special_earning_id"))
+    {
+        if(!validJsonOfField(23, "special_earning_id", pJson["special_earning_id"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool PayBonusOnetimeAllowances::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                                  const std::vector<std::string> &pMasqueradingVector,
                                                                  std::string &err)
 {
-    if(pMasqueradingVector.size() != 22)
+    if(pMasqueradingVector.size() != 24)
     {
         err = "Bad masquerading vector";
         return false;
@@ -4308,6 +4638,18 @@ bool PayBonusOnetimeAllowances::validateMasqueradedJsonForUpdate(const Json::Val
       if(!pMasqueradingVector[21].empty() && pJson.isMember(pMasqueradingVector[21]))
       {
           if(!validJsonOfField(21, pMasqueradingVector[21], pJson[pMasqueradingVector[21]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[22].empty() && pJson.isMember(pMasqueradingVector[22]))
+      {
+          if(!validJsonOfField(22, pMasqueradingVector[22], pJson[pMasqueradingVector[22]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[23].empty() && pJson.isMember(pMasqueradingVector[23]))
+      {
+          if(!validJsonOfField(23, pMasqueradingVector[23], pJson[pMasqueradingVector[23]], err, false))
               return false;
       }
 
@@ -4675,6 +5017,37 @@ bool PayBonusOnetimeAllowances::validJsonOfField(size_t index,
 
             break;
 
+        case 22:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isBool())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 23:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
         default:
             err="Internal error in the server";
             return false;
@@ -4985,6 +5358,50 @@ void PayBonusOnetimeAllowances::getPayAllowanceTypes(const DbClientPtr &clientPt
                     else
                     {
                         rcb(PayAllowanceTypes(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+PaySpecialEarnings PayBonusOnetimeAllowances::getPaySpecialEarnings(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from pay_special_earnings where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *specialEarningId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return PaySpecialEarnings(r[0]);
+}
+
+void PayBonusOnetimeAllowances::getPaySpecialEarnings(const DbClientPtr &clientPtr,
+                                                      const std::function<void(PaySpecialEarnings)> &rcb,
+                                                      const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from pay_special_earnings where id = $1";
+    *clientPtr << sql
+               << *specialEarningId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(PaySpecialEarnings(r[0]));
                     }
                }
                >> ecb;
