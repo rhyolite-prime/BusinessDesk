@@ -124,6 +124,15 @@ std::string jsonText(const Json::Value &value) {
   return Json::writeString(builder, value);
 }
 
+// The pay_process_runs.checklist column is constrained to a jsonb array, but
+// the checklist itself serialises as an object. Wrap it in a single-element
+// array for storage; the run-detail read unwraps it back to the object.
+std::string jsonTextChecklistArray(const Json::Value &value) {
+  Json::Value wrapped(Json::arrayValue);
+  wrapped.append(value);
+  return jsonText(wrapped);
+}
+
 Json::Value moneyValue(double value) {
   return Json::Value(round2(value));
 }
@@ -1484,7 +1493,9 @@ drogon::Task<dto::BaseApiResponse> processRun(
         triggerSource,
         scheduleId,
         previousRunId,
-        jsonText(checklist.toJson()),
+        // The checklist column is constrained to a jsonb array; store the
+        // checklist object as a single-element array (unwrapped on read).
+        jsonTextChecklistArray(checklist.toJson()),
         utf8Clamp(runNotes, 500),
         actorUserId.empty() ? std::string() : actorUserId};
     const auto runRows = co_await exec(
@@ -2358,6 +2369,10 @@ PayrollProcessingService::execute(std::string resource, std::string action,
           Json::Value parsed;
           Json::Reader reader;
           reader.parse(column(row, "checklist"), parsed);
+          // The snapshot is stored as a single-element array (the column
+          // requires jsonb_typeof = 'array'); unwrap it back to the object.
+          if (parsed.isArray() && parsed.size() == 1)
+            return parsed[0];
           return parsed;
         }();
         const auto lines = co_await exec(
