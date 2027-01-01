@@ -437,6 +437,13 @@ async function saveHistory() {
   if (historySaveBusy.value) return
   historySaveBusy.value = true
   historyError.value = ''
+  // The backend refuses empty snapshots (they could only restore into an
+  // empty table), so catch it up front with the same message.
+  if (!rows.value.length) {
+    historySaveBusy.value = false
+    historyError.value = 'The live tax table has no bands to snapshot. Add the bands first.'
+    return
+  }
   try {
     const saved = (await scopedRequest('/api/payroll/tax-table-history', {
       method: 'POST',
@@ -483,9 +490,13 @@ async function restoreHistory() {
   busy.value = true
   historyActionError.value = ''
   try {
-    await scopedRequest(`/api/payroll/tax-table-history/${selectedHistory.value.id}/restore`, {
-      method: 'POST',
-    })
+    await scopedRequest(
+      `/api/payroll/tax-table-history/${selectedHistory.value.id}/restore`,
+      {
+        method: 'POST',
+        body: { version: selectedHistory.value.version },
+      },
+    )
     restoreOpen.value = false
     notice.value = 'Tax table history restored.'
     await load()
@@ -554,6 +565,14 @@ watch(businessId, () => {
       </div>
       <div class="flex flex-wrap gap-2">
         <BaseButton
+          v-if="config.mode !== 'singleton'"
+          icon="plus"
+          :disabled="busy || loading"
+          @click="openCreate"
+        >
+          Add {{ singularTitle }}
+        </BaseButton>
+        <BaseButton
           v-if="config.history"
           variant="secondary"
           icon="arrow-path"
@@ -561,14 +580,6 @@ watch(businessId, () => {
           @click="historyOpen = true"
         >
           Save to history
-        </BaseButton>
-        <BaseButton
-          v-else-if="config.mode !== 'singleton'"
-          icon="plus"
-          :disabled="busy || loading"
-          @click="openCreate"
-        >
-          Add {{ singularTitle }}
         </BaseButton>
       </div>
     </header>
@@ -918,12 +929,15 @@ watch(businessId, () => {
           :model-value="historyId"
           :options="historyList.map((item) => ({
             value: item.id,
-            label: `${item.title} - ${formatDate(item.createdAt)}`,
+            label: `${item.title} - ${formatDate(item.createdAt)}${item.lastRestoredAt ? ` (restored ${formatDate(item.lastRestoredAt)})` : ''}`,
           }))"
           placeholder="Select a snapshot"
           @update:model-value="historyId = String($event)"
         />
       </FormField>
+      <p v-if="selectedHistory?.lastRestoredAt" class="text-xs text-ink-faint">
+        This snapshot was last restored as the live table on {{ formatDate(selectedHistory.lastRestoredAt) }}.
+      </p>
       <p v-if="historyLoadError" role="alert" class="text-xs text-rose-600">{{ historyLoadError }}</p>
       <p v-else-if="!historyList.length" class="text-xs text-ink-faint">
         No tax table history saved yet. Use Save to history to snapshot the live table.

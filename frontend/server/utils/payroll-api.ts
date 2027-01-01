@@ -166,7 +166,7 @@ export async function payrollRequest(
           (status === 409
             ? 'The setup conflicts with an existing record.'
             : code === 'database_error'
-              ? 'Payroll setup service unavailable. Apply migrations 059, 060, 065 and 066 and retry.'
+              ? 'Payroll setup service unavailable. Apply migrations 059, 060, 065, 066 and 070 and retry.'
               : 'Check the payroll setup fields.'),
       })
     }
