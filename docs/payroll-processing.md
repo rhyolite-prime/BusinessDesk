@@ -21,14 +21,19 @@ and a funded float account that pays net salaries.
    `pay_float_transactions` and the host singleton
    `core_payroll_float_fee_settings` (seeded at **3.5000%**), and registers the
    new tables in `core_tenant_reset_registry`.
-2. Rebuild `BusinessDeskApi` (the new files are already in `CMakeLists.txt`) and
+2. Apply `068_payroll_monthly_ledger.sql`. It creates `pay_monthly_ledger`
+   (the itemised rows the legacy `ProcessPayManager` wrote into its
+   `Monthly*` tables) plus the `paymaster` and `pay_monthly_*` compatibility
+   views, backfills line data for existing live runs, and registers the table
+   in `core_tenant_reset_registry`. See `docs/payroll-monthly-ledger.md`.
+3. Rebuild `BusinessDeskApi` (the new files are already in `CMakeLists.txt`) and
    the frontend.
-3. Set `QuartzSchedulerApi.WebhookSecret` (or the
+4. Set `QuartzSchedulerApi.WebhookSecret` (or the
    `PAYROLL_SCHEDULER_SECRET` environment variable) to a shared secret and give
    the same value to the scheduler. Until it is set,
    `POST /api/v1/run-scheduled-activity` answers `503 not_configured` instead of
    trusting an unauthenticated caller.
-4. Map the payroll posting accounts per business (**Posting accounts** on the
+5. Map the payroll posting accounts per business (**Posting accounts** on the
    Process Pay screen). They must be live, active, manually-postable,
    non-control GL accounts in the business base currency.
 
@@ -63,11 +68,12 @@ step is the frontier: later steps cannot be opened until it is resolved.
 2. Inserts a new `pay_process_runs` row (`status='processing'`, `attempt = max+1`,
    `previous_run_id` pointing at the latest attempt for that month).
 3. **Soft-deletes every live `pay_monthly_results` row for that month**
-   (`is_deleted=true`, `deleted_at=now()`) and recalculates from current employee
-   data — the `InitPayroll()` behaviour of the legacy module. Payroll can be run
+   (`is_deleted=true`, `deleted_at=now()`) — and every live `pay_monthly_ledger`
+   row with it — then recalculates from current employee data, the
+   `InitPayroll()` behaviour of the legacy module. Payroll can be run
    as many times as needed; earlier attempts stay as history.
-4. Writes one `pay_monthly_results` row per employee and marks the run
-   `status='processed'`.
+4. Writes one `pay_monthly_results` row per employee plus its itemised
+   `pay_monthly_ledger` lines, and marks the run `status='processed'`.
 
 Re-processing is refused once any live pay line for the month is `paid`: those
 rows carry the float transaction that settled them, so the payout has to be
@@ -98,9 +104,12 @@ business base currency, with `balanced`/`canPost` flags and any
 `POST /api/v1/payroll-processing/runs/{id}/post` creates and posts one journal
 batch through `JournalService::createAndPost`, stores the snapshot
 (`posting_snapshot`, totals, `journal_batch_id`, `posted_at/by`) on the run, and
-marks it `status='posted'`. A second post is refused with `409`. Re-processing a
-month after posting does not reverse the journal — reverse it in the ledger and
-re-process, which produces a new attempt.
+marks it `status='posted'`. In the same transaction the posted run's rows are
+archived into `pay_monthly_results_hist` / `pay_monthly_ledger_hist` (the
+legacy `PaymasterHist` / `Monthly*Hist` posting archive; see
+`docs/payroll-monthly-ledger.md`). A second post is refused with `409`.
+Re-processing a month after posting does not reverse the journal — reverse it
+in the ledger and re-process, which produces a new attempt.
 
 ## 4. Scheduling
 

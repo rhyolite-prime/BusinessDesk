@@ -2,7 +2,7 @@
 //   node --test test/payroll/processing.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import {
   DEFAULT_FLOAT_FEE_PERCENTAGE,
   checklistProgress,
@@ -536,4 +536,190 @@ test('the host fee is read from platform settings, not hardcoded per tenant', ()
   assert.match(float, /is_host_admin_user/)
   const migration = read('database/migrations/067_payroll_processing_float_scheduling.sql')
   assert.match(migration, /CHECK \(total_charged = amount \+ fee_amount\)/)
+})
+
+// ---------------------------------------------------------------------------
+// Migration 068: the itemised monthly ledger (the legacy Monthly* tables)
+// ---------------------------------------------------------------------------
+
+test('migration 068 materialises the itemised monthly ledger', () => {
+  const migration = read('database/migrations/068_payroll_monthly_ledger.sql')
+  assert.match(migration, /CREATE TABLE pay_monthly_ledger/)
+  assert.match(migration, /entry_type varchar\(40\) NOT NULL CHECK/)
+  assert.match(migration, /REFERENCES pay_process_runs \(tenant_id, id\) ON DELETE CASCADE/)
+  assert.match(migration, /FOREIGN KEY \(tenant_id, employee_id\)\s+REFERENCES hr_employee_biodata \(tenant_id, id\)/)
+  assert.match(migration, /UNIQUE \(tenant_id, id\)/)
+  assert.match(migration, /INSERT INTO core_tenant_reset_registry/)
+  assert.match(migration, /\('pay_monthly_ledger', 'Payroll', 'payroll-processing'\)/)
+  // The summary stays exactly as 067 defined it; 068 only adds the line data.
+  assert.ok(!/ALTER TABLE pay_monthly_results/.test(migration))
+})
+
+test('every legacy Monthly* write has a ledger discriminator', () => {
+  const migration = read('database/migrations/068_payroll_monthly_ledger.sql')
+  for (const entryType of [
+    'allowance', 'deduction', 'benefit_in_kind', 'bonus', 'relief', 'overtime',
+    'loan_deduction', 'salary_advance', 'onetime_deduction', 'ssnit',
+    'provident_fund', 'second_provident_fund', 'super_annuation', 'irs_tax',
+    'cumulative_deduction',
+  ]) {
+    assert.match(migration, new RegExp(`'${entryType}'`), entryType)
+  }
+})
+
+test('the legacy monthly table names remain queryable as views', () => {
+  const migration = read('database/migrations/068_payroll_monthly_ledger.sql')
+  for (const view of [
+    'pay_monthly_allowances', 'pay_monthly_deductions',
+    'pay_monthly_benefits_in_kind', 'pay_monthly_bonuses', 'pay_monthly_reliefs',
+    'pay_monthly_overtime', 'pay_monthly_loan_deductions',
+    'pay_monthly_salary_advances', 'pay_monthly_onetime_deductions',
+    'pay_monthly_ssnit_deductions', 'pay_monthly_pf_deductions',
+    'pay_monthly_sec_pf_deductions', 'pay_monthly_irs_taxes',
+    'pay_monthly_cumulative_deductions',
+  ]) {
+    assert.match(migration, new RegExp(`CREATE VIEW ${view} AS`), view)
+  }
+  // Paymaster is the per-employee period result: pay_monthly_results by its
+  // legacy name, not a second physical table with the same rows.
+  assert.match(migration, /CREATE VIEW pay_paymaster AS/)
+  assert.match(migration, /CREATE VIEW paymaster AS SELECT \* FROM pay_paymaster/)
+})
+
+test('the 068 down migration removes the ledger, archive, views and reset registration', () => {
+  const down = read('database/migrations/068_payroll_monthly_ledger.down.sql')
+  assert.match(down, /DROP VIEW IF EXISTS paymaster/)
+  assert.match(down, /DROP VIEW IF EXISTS paymaster_hist/)
+  assert.match(down, /DROP TABLE IF EXISTS pay_monthly_ledger/)
+  assert.match(down, /DROP TABLE IF EXISTS pay_monthly_results_hist/)
+  assert.match(down, /DROP TABLE IF EXISTS pay_monthly_ledger_hist/)
+  assert.match(
+    down,
+    /'pay_monthly_ledger', 'pay_monthly_results_hist',\s*\n\s*'pay_monthly_ledger_hist'/,
+  )
+})
+
+test('the engine writes the itemised ledger inside the run transaction', () => {
+  const service = read('domain_services/payroll/PayrollProcessingService.cc')
+  assert.match(service, /INSERT INTO pay_monthly_ledger/)
+  assert.match(service, /FROM jsonb_to_recordset\(\$1::jsonb\)/)
+  const clear = service.indexOf('UPDATE pay_monthly_ledger SET is_deleted=true')
+  const insert = service.indexOf('INSERT INTO pay_monthly_ledger')
+  assert.ok(clear > -1 && insert > -1)
+  assert.ok(
+    clear < insert,
+    'the previous live ledger rows are soft deleted before the run writes new ones',
+  )
+})
+
+test('ledger lines follow the same recovery scaling as the summary columns', () => {
+  const service = read('domain_services/payroll/PayrollProcessingService.cc')
+  assert.match(service, /const double loanScale/)
+  assert.match(service, /const double advanceScale/)
+  assert.match(service, /const double otherScale/)
+  assert.match(service, /round2\(loan\.amount \* loanScale\)/)
+  assert.match(service, /round2\(advance\.amount \* advanceScale\)/)
+  assert.match(service, /round2\(deduction\.amount \* otherScale\)/)
+  assert.match(service, /round2\(deduction\.amount \* otherScale\)/)
+})
+
+test('run detail returns the itemised ledger for the run', () => {
+  const service = read('domain_services/payroll/PayrollProcessingService.cc')
+  assert.match(service, /r\.result\["ledger"\] = Json::arrayValue/)
+  assert.match(service, /FROM pay_monthly_ledger WHERE tenant_id=\$1 AND "/)
+  assert.match(service, /ORDER BY employee_id, sort_order LIMIT 5000/)
+})
+
+test('payroll input loaders carry the type ids and names the ledger needs', () => {
+  const service = read('domain_services/payroll/PayrollProcessingService.cc')
+  assert.match(service, /a\.allowance_type_id::text AS allowance_type_id/)
+  assert.match(service, /b\.allowance_type_id::text AS earning_type_id/)
+  assert.match(service, /k\.benefit_in_kind_type_id::text AS benefit_in_kind_type_id/)
+  assert.match(service, /r\.relief_type_id::text AS relief_type_id/)
+  assert.match(service, /d\.deduction_type_id::text AS deduction_type_id/)
+  assert.match(service, /o\.deduction_type_id::text AS deduction_type_id/)
+  assert.match(service, /t\.overtime_type_id::text AS overtime_type_id/)
+  // Loans keep their repayment schedule identity so the ledger can reference it.
+  assert.match(service, /s\.period=l\.next_deduction/)
+  assert.match(service, /employee_loan_repayment_schedule_id/)
+})
+
+test('the migration sequence stays contiguous through 068', () => {
+  const files = readdirSync(new URL('database/migrations/', root))
+  const numbers = new Set(
+    files.map((file) => parseInt(file, 10)).filter(Number.isFinite),
+  )
+  assert.ok(numbers.has(67))
+  assert.ok(numbers.has(68))
+  assert.equal(Math.max(...numbers), 68)
+  assert.ok(
+    existsSync(new URL('database/migrations/068_payroll_monthly_ledger.down.sql', root)),
+  )
+})
+
+// ---------------------------------------------------------------------------
+// Migration 068: the posted-month archive (the legacy *Hist tables)
+// ---------------------------------------------------------------------------
+
+test('migration 068 materialises the posted-month archive (Hist) tables', () => {
+  const migration = read('database/migrations/068_payroll_monthly_ledger.sql')
+  assert.match(migration, /CREATE TABLE pay_monthly_results_hist \(LIKE pay_monthly_results INCLUDING ALL/)
+  assert.match(migration, /CREATE TABLE pay_monthly_ledger_hist \(LIKE pay_monthly_ledger INCLUDING ALL/)
+  // Both archive tables cascade with the run and are tenant-resettable.
+  const hist = migration.split('-- 3. Hist tables')[1].split('-- 4. Legacy monthly')[0]
+  assert.match(hist, /REFERENCES pay_process_runs \(tenant_id, id\) ON DELETE CASCADE/)
+  assert.match(migration, /\('pay_monthly_results_hist', 'Payroll', 'payroll-processing'\)/)
+  assert.match(migration, /\('pay_monthly_ledger_hist', 'Payroll', 'payroll-processing'\)/)
+})
+
+test('migration 068 archives runs that were already posted', () => {
+  const migration = read('database/migrations/068_payroll_monthly_ledger.sql')
+  const hist = migration.split('-- 3. Hist tables')[1].split('-- 4. Legacy monthly')[0]
+  assert.match(hist, /INSERT INTO pay_monthly_results_hist/)
+  assert.match(hist, /INSERT INTO pay_monthly_ledger_hist/)
+  assert.match(hist, /run\.status = 'posted'/)
+  assert.match(hist, /ON CONFLICT \(tenant_id, id\) DO NOTHING/)
+})
+
+test('every legacy *Hist table name remains queryable as a view over the archive', () => {
+  const migration = read('database/migrations/068_payroll_monthly_ledger.sql')
+  for (const view of [
+    'pay_monthly_allowances_hist', 'pay_monthly_deductions_hist',
+    'pay_monthly_benefits_in_kind_hist', 'pay_monthly_bonuses_hist',
+    'pay_monthly_reliefs_hist', 'pay_monthly_overtime_hist',
+    'pay_monthly_loan_deductions_hist', 'pay_monthly_salary_advances_hist',
+    'pay_monthly_onetime_deductions_hist', 'pay_monthly_ssnit_deductions_hist',
+    'pay_monthly_pf_deductions_hist', 'pay_monthly_sec_pf_deductions_hist',
+    'pay_monthly_irs_taxes_hist', 'pay_monthly_cumulative_deductions_hist',
+    'pay_monthly_super_annuation_hist', 'pay_paymaster_hist', 'paymaster_hist',
+  ]) {
+    assert.match(migration, new RegExp(`CREATE VIEW ${view} AS`), view)
+  }
+})
+
+test('posting a run archives it into the Hist tables (PostPayroll parity)', () => {
+  const service = read('domain_services/payroll/PayrollProcessingService.cc')
+  assert.match(service, /INSERT INTO pay_monthly_results_hist SELECT \* FROM "/)
+  assert.match(service, /INSERT INTO pay_monthly_ledger_hist SELECT \* FROM "/)
+  // The archive is written after the run is marked posted and keeps the id
+  // of the live row it copied, so a retried post stays a no-op.
+  const posted = service.indexOf("status='posted', ")
+  const archive = service.indexOf('INSERT INTO pay_monthly_results_hist')
+  const commit = service.indexOf('Journal posted but the payroll run could not be ')
+  assert.ok(posted > -1 && archive > -1 && commit > -1)
+  assert.ok(posted < archive, 'archive happens after the run is marked posted')
+  assert.ok(archive < commit, 'archive is inside the posting transaction')
+  assert.match(service, /ON CONFLICT "\s*"\(tenant_id, id\) DO NOTHING/)
+  assert.match(service, /AND is_deleted=false ON CONFLICT "/)
+})
+
+test('the float payout keeps the posted archive in step with payments', () => {
+  const float = read('domain_services/payroll/PayrollFloatAccountService.cc')
+  assert.match(float, /UPDATE pay_monthly_results_hist SET payment_status='paid',/)
+  assert.match(float, /float_transaction_id=\$4::uuid, last_modified_at=now\(\)/)
+  // The archive update rides the same payout transaction as the live update.
+  const live = float.indexOf("UPDATE pay_monthly_results SET payment_status='paid'")
+  const hist = float.indexOf('UPDATE pay_monthly_results_hist')
+  assert.ok(live > -1 && hist > -1)
+  assert.ok(live < hist)
 })
