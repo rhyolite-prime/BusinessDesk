@@ -554,7 +554,7 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
           ? "Every active employee has salary information."
           : std::to_string(missingSalary) +
                 " employee(s) have no monthly salary and will be skipped.",
-      "/payroll/people/employee-salary-info", "Review salary info"));
+      "/payroll/people/employee-salary-info-missing", "Fix missing salaries"));
   workforce.checks.push_back(makeCheck(
       "bank-details", "Payment details",
       missingBank == 0 ? "pass" : "warning",

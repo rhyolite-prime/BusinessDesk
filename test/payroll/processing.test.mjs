@@ -374,6 +374,27 @@ test('the payroll catalog exposes the live scheduler and float pages', () => {
   assert.match(workspace, /PayrollFloatAccountPage/)
 })
 
+test('the salary-info checklist check links to the employees-without-salary page', () => {
+  const processing = read('domain_services/payroll/PayrollProcessingService.cc')
+  assert.match(
+    processing,
+    /"salary-info", "Salary information"[\s\S]*?"\/payroll\/people\/employee-salary-info-missing", "Fix missing salaries"/,
+  )
+  const catalog = read('frontend/app/features/payroll/catalog.ts')
+  assert.match(
+    catalog,
+    /id": "people-employee-salary-info-missing"[^}]*path": "\/payroll\/people\/employee-salary-info-missing"/,
+  )
+  assert.ok(
+    existsSync(new URL('frontend/app/pages/payroll/people/employee-salary-info-missing.vue', root)),
+    'the employees-without-salary page is missing',
+  )
+  assert.ok(
+    existsSync(new URL('frontend/app/components/payroll/PayrollMissingSalaryPage.vue', root)),
+    'the employees-without-salary component is missing',
+  )
+})
+
 test('the scheduler callback in the API is shared-secret protected', () => {
   const controller = read('controllers/ScheduledActivityController.cc')
   assert.match(controller, /X-Scheduler-Key/)
