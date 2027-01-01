@@ -415,6 +415,18 @@ test('scheduled runs and re-processing share the payroll engine', () => {
   assert.match(processing, /payroll_schedules::runDue/)
 })
 
+test('manual payroll runs store an empty schedule_id as NULL, not an empty uuid', () => {
+  // A manual run passes an empty schedule id; binding it as $7::uuid makes
+  // Postgres reject ''::uuid and the whole run fails. The insert must guard
+  // the nullable uuid columns with NULLIF, like the other nullable binds.
+  const processing = read('domain_services/payroll/PayrollProcessingService.cc')
+  assert.match(
+    processing,
+    /INSERT INTO pay_process_runs\([\s\S]*?NULLIF\(\$7,'\'\)::uuid[\s\S]*?NULLIF\(\$8,'\'\)::uuid/,
+  )
+  assert.doesNotMatch(processing, /NULLIF\(\$6,'\'\)::varchar,\$7::uuid/)
+})
+
 test('scheduled runs register the poller and the per-schedule callback', () => {
   const schedules = read('domain_services/payroll/PayrollSchedules.cc')
   assert.match(schedules, /payroll-schedules-tick/)

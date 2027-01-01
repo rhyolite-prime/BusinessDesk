@@ -1492,7 +1492,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
         "INSERT INTO pay_process_runs(tenant_id,accounting_unit_id,month,year,"
         "attempt,status,trigger_source,schedule_id,previous_run_id,checklist,"
         "notes,created_by_user_id) VALUES($1,$2,$3::int,$4::int,$5::int,"
-        "'processing',NULLIF($6,'')::varchar,$7::uuid,NULLIF($8,'')::uuid,"
+        "'processing',NULLIF($6,'')::varchar,NULLIF($7,'')::uuid,NULLIF($8,'')::uuid,"
         "$9::jsonb,$10,NULLIF($11,'')::uuid) RETURNING id::text AS id, "
         "started_at::text AS started_at",
         insertRunArgs);
