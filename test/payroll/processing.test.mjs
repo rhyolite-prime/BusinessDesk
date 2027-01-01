@@ -427,6 +427,22 @@ test('manual payroll runs store an empty schedule_id as NULL, not an empty uuid'
   assert.doesNotMatch(processing, /NULLIF\(\$6,'\'\)::varchar,\$7::uuid/)
 })
 
+test('the pay_process_runs checklist snapshot is stored as a jsonb array', () => {
+  // The checklist column has CHECK (jsonb_typeof(checklist) = 'array'), but
+  // the checklist serialises as an object. The insert must wrap it in a
+  // single-element array and the run-detail read must unwrap it back.
+  const processing = read('domain_services/payroll/PayrollProcessingService.cc')
+  assert.match(processing, /jsonTextChecklistArray\(checklist\.toJson\(\)\)/)
+  assert.match(
+    processing,
+    /Json::Value wrapped\(Json::arrayValue\);[\s\S]*?wrapped\.append\(value\);/,
+  )
+  assert.match(
+    processing,
+    /reader\.parse\(column\(row, "checklist"\), parsed\);[\s\S]*?if \(parsed\.isArray\(\) && parsed\.size\(\) == 1\)[\s\S]*?return parsed\[0\];/,
+  )
+})
+
 test('scheduled runs register the poller and the per-schedule callback', () => {
   const schedules = read('domain_services/payroll/PayrollSchedules.cc')
   assert.match(schedules, /payroll-schedules-tick/)
