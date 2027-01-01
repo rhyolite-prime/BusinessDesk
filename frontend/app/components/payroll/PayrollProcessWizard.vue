@@ -604,7 +604,7 @@ onMounted(async () => {
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div class="flex items-center gap-2">
-                <h2 class="text-base font-semibold text-ink">{{ activeRun.run.period }} · attempt {{ activeRun.run.attempt }}</h2>
+                <h2 class="text-base font-semibold text-ink">{{ activeRun.run.period }} · Attempt {{ activeRun.run.attempt }}</h2>
                 <Badge :tone="runStatusTone(activeRun.run.status)" dot size="sm">{{ runStatusLabel(activeRun.run.status) }}</Badge>
               </div>
               <p class="mt-1 text-[11px] text-ink-faint">

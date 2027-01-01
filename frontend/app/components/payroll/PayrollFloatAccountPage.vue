@@ -312,7 +312,7 @@ onMounted(async () => {
               class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5"
             >
               <div>
-                <p class="text-xs font-semibold text-ink">{{ periodLabel(run.month, run.year) }} · attempt {{ run.attempt }}</p>
+                <p class="text-xs font-semibold text-ink">{{ periodLabel(run.month, run.year) }} · Attempt {{ run.attempt }}</p>
                 <p class="text-[11px] text-ink-faint">
                   {{ run.unpaidCount }} employees · {{ formatMoney(run.unpaidTotal, currencyCode) }}
                   <span v-if="run.status !== 'posted'"> · post the journal before paying</span>
