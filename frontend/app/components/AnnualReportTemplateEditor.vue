@@ -10,6 +10,7 @@ import {
   type AnnualReportTableSection,
   type AnnualReportTemplate,
   type AnnualReportTemplateSection,
+  cloneAnnualReportTemplate,
 } from '../features/reports/annual-report'
 
 /**
@@ -34,7 +35,7 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:modelValue': [AnnualReportTemplate] }>()
 
 function normalizeTemplate(template: AnnualReportTemplate): AnnualReportTemplate {
-  const copy = structuredClone(template)
+  const copy = cloneAnnualReportTemplate(template)
   copy.cover = copy.cover || { kicker: '', tagline: '', summary: '', facts: [] }
   copy.cover.facts = copy.cover.facts || []
   copy.performanceHighlights = copy.performanceHighlights || []
@@ -62,7 +63,7 @@ watch(
   draft,
   () => {
     if (props.readOnly) return
-    const snapshot = structuredClone(draft) as AnnualReportTemplate
+    const snapshot = cloneAnnualReportTemplate(draft)
     lastEmitted = JSON.stringify(snapshot)
     emit('update:modelValue', snapshot)
   },

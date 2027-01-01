@@ -182,6 +182,16 @@ export type AnnualReportTemplateSection =
   | AnnualReportSignatureSection
   | AnnualReportTableSection
 
+/**
+ * Deep copy of a template document. Templates are plain JSON, so a JSON round
+ * trip is used rather than `structuredClone`: the values are usually read out of
+ * Vue refs or reactive state, and `structuredClone` cannot copy a reactive proxy
+ * (it throws DataCloneError).
+ */
+export function cloneAnnualReportTemplate<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
 /** Replaces the `__MARKER__` placeholders in every string of a template. */
 function replaceMarkers(value: unknown, markers: Record<string, string>): unknown {
   if (typeof value === 'string') {
