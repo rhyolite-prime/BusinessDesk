@@ -644,16 +644,17 @@ test('payroll input loaders carry the type ids and names the ledger needs', () =
   assert.match(service, /employee_loan_repayment_schedule_id/)
 })
 
-test('the migration sequence stays contiguous through 068', () => {
+test('the migration sequence stays contiguous through 069', () => {
   const files = readdirSync(new URL('database/migrations/', root))
   const numbers = new Set(
     files.map((file) => parseInt(file, 10)).filter(Number.isFinite),
   )
   assert.ok(numbers.has(67))
   assert.ok(numbers.has(68))
-  assert.equal(Math.max(...numbers), 68)
+  assert.ok(numbers.has(69))
+  assert.equal(Math.max(...numbers), 69)
   assert.ok(
-    existsSync(new URL('database/migrations/068_payroll_monthly_ledger.down.sql', root)),
+    existsSync(new URL('database/migrations/069_payroll_special_earnings.down.sql', root)),
   )
 })
 

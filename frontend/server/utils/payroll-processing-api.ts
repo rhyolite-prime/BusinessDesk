@@ -18,6 +18,13 @@ const tenantRoutes: Record<string, { method: string; path: string; page?: boolea
   'POST post': { method: 'POST', path: 'payroll-processing/runs' },
   'GET posting-accounts': { method: 'GET', path: 'payroll-processing/posting-accounts' },
   'PUT posting-accounts': { method: 'PUT', path: 'payroll-processing/posting-accounts' },
+  'GET special-earnings': { method: 'GET', path: 'payroll-processing/special-earnings' },
+  'POST special-earnings': { method: 'POST', path: 'payroll-processing/special-earnings' },
+  'GET special-earning': { method: 'GET', path: 'payroll-processing/special-earnings' },
+  'PUT special-earning': { method: 'PUT', path: 'payroll-processing/special-earnings' },
+  'DELETE special-earning': { method: 'DELETE', path: 'payroll-processing/special-earnings' },
+  'POST special-earning-preview': { method: 'POST', path: 'payroll-processing/special-earnings' },
+  'POST special-earning-process': { method: 'POST', path: 'payroll-processing/special-earnings' },
   'GET schedules': { method: 'GET', path: 'payroll-processing/schedules' },
   'POST schedules': { method: 'POST', path: 'payroll-processing/schedules' },
   'PUT schedule': { method: 'PUT', path: 'payroll-processing/schedules' },
@@ -145,7 +152,7 @@ export async function payrollProcessingRequest<T = unknown>(
   if (id && !uuidPattern.test(id))
     throw createError({ statusCode: 400, statusMessage: 'Invalid payroll record ID.' })
   const action = String(options.action || '')
-  if (action && action !== 'run-now')
+  if (action && action !== 'run-now' && action !== 'preview' && action !== 'process')
     throw createError({ statusCode: 400, statusMessage: 'Invalid payroll action.' })
 
   const query = { ...getQuery(event), ...(options.query || {}) }

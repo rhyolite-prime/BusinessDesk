@@ -26,6 +26,7 @@
 #include "PayrollProcessingService.h"
 #include "PayrollProcessingInternal.h"
 #include "PayrollScheduleInternal.h"
+#include "PayrollSpecialEarningsInternal.h"
 
 #include "domain_services/gl/JournalService.h"
 #include "domain_services/shared/AccountingUnitGuard.h"
@@ -2712,6 +2713,9 @@ PayrollProcessingService::execute(std::string resource, std::string action,
   if (resource == "schedules")
     co_return co_await payroll_schedules::execute(resource, action, id, body,
                                                   identity, unitId);
+  if (resource == "special-earnings")
+    co_return co_await payroll_special::execute(resource, action, id, body,
+                                                identity, unitId);
 
   try {
     auto db = drogon::app().getDbClient();

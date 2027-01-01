@@ -208,6 +208,96 @@ PayrollProcessingController::runSchedule(drogon::HttpRequestPtr req,
 }
 
 drogon::Task<drogon::HttpResponsePtr>
+PayrollProcessingController::specialEarnings(drogon::HttpRequestPtr req) {
+  if (req->getMethod() == drogon::Options)
+    co_return noContent();
+  co_return respond(co_await PayrollProcessingService::execute(
+      "special-earnings", "list", "", requestBody(req),
+      business_desk::utils::extractAuditIdentity(req), unitOf(req)));
+}
+
+drogon::Task<drogon::HttpResponsePtr>
+PayrollProcessingController::saveSpecialEarning(drogon::HttpRequestPtr req) {
+  if (req->getMethod() == drogon::Options)
+    co_return noContent();
+  co_return respond(
+      co_await PayrollProcessingService::execute(
+          "special-earnings", "create", "", requestBody(req),
+          business_desk::utils::extractAuditIdentity(req), unitOf(req)),
+      true);
+}
+
+drogon::Task<drogon::HttpResponsePtr>
+PayrollProcessingController::specialEarning(drogon::HttpRequestPtr req,
+                                            std::string id) {
+  if (req->getMethod() == drogon::Options)
+    co_return noContent();
+  co_return respond(co_await PayrollProcessingService::execute(
+      "special-earnings", "get", id, requestBody(req),
+      business_desk::utils::extractAuditIdentity(req), unitOf(req)));
+}
+
+drogon::Task<drogon::HttpResponsePtr>
+PayrollProcessingController::updateSpecialEarning(drogon::HttpRequestPtr req,
+                                                  std::string id) {
+  if (req->getMethod() == drogon::Options)
+    co_return noContent();
+  co_return respond(co_await PayrollProcessingService::execute(
+      "special-earnings", "update", id, requestBody(req),
+      business_desk::utils::extractAuditIdentity(req), unitOf(req)));
+}
+
+drogon::Task<drogon::HttpResponsePtr>
+PayrollProcessingController::deleteSpecialEarning(drogon::HttpRequestPtr req,
+                                                  std::string id) {
+  if (req->getMethod() == drogon::Options)
+    co_return noContent();
+  co_return respond(co_await PayrollProcessingService::execute(
+      "special-earnings", "delete", id, requestBody(req),
+      business_desk::utils::extractAuditIdentity(req), unitOf(req)));
+}
+
+drogon::Task<drogon::HttpResponsePtr>
+PayrollProcessingController::previewSpecialEarning(drogon::HttpRequestPtr req,
+                                                   std::string id) {
+  if (req->getMethod() == drogon::Options)
+    co_return noContent();
+  Json::Value body = requestBody(req);
+  for (const char *key : {"month", "year"}) {
+    const auto value = req->getParameter(key);
+    if (value.empty() || body.isMember(key))
+      continue;
+    try {
+      body[key] = std::stoi(value);
+    } catch (...) {
+    }
+  }
+  co_return respond(co_await PayrollProcessingService::execute(
+      "special-earnings", "preview", id, body,
+      business_desk::utils::extractAuditIdentity(req), unitOf(req)));
+}
+
+drogon::Task<drogon::HttpResponsePtr>
+PayrollProcessingController::processSpecialEarning(drogon::HttpRequestPtr req,
+                                                   std::string id) {
+  if (req->getMethod() == drogon::Options)
+    co_return noContent();
+  Json::Value body = requestBody(req);
+  for (const char *key : {"month", "year"}) {
+    const auto value = req->getParameter(key);
+    if (value.empty() || body.isMember(key))
+      continue;
+    try {
+      body[key] = std::stoi(value);
+    } catch (...) {
+    }
+  }
+  co_return respond(co_await PayrollProcessingService::execute(
+      "special-earnings", "process", id, body,
+      business_desk::utils::extractAuditIdentity(req), unitOf(req)));
+}
+
+drogon::Task<drogon::HttpResponsePtr>
 PayrollProcessingController::floatAccount(drogon::HttpRequestPtr req) {
   if (req->getMethod() == drogon::Options)
     co_return noContent();
