@@ -196,14 +196,16 @@ async function processPayroll() {
   actionError.value = ''
   actionNotice.value = ''
   try {
-    const result = await scoped<PayrollRun>('/api/payroll-processing/runs', {
+    // The run-create response nests the run under `run`; the id lives at
+    // result.run.id, not at the top level.
+    const result = await scoped<{ run?: PayrollRun }>('/api/payroll-processing/runs', {
       method: 'POST',
       body: { month: month.value, year: year.value, notes: processNotes.value.trim() },
       query: { accountingUnitId: businessId.value },
       timeout: 120000,
       retry: 0,
     })
-    await loadRun(result.id)
+    await loadRun(result.run?.id ?? '')
     await Promise.all([loadRuns(), loadChecklist()])
     const attempt = activeRun.value?.run.attempt ?? 1
     actionNotice.value =
@@ -221,6 +223,7 @@ async function processPayroll() {
 }
 
 async function loadRun(id: string) {
+  if (!id) return
   busy.value = busy.value || 'load'
   try {
     activeRun.value = await scoped<PayrollRunDetail>(

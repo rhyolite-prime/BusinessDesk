@@ -374,6 +374,16 @@ test('the payroll catalog exposes the live scheduler and float pages', () => {
   assert.match(workspace, /PayrollFloatAccountPage/)
 })
 
+test('the wizard reads the created run id from the nested run object', () => {
+  // The run-create endpoint nests the run under `run` (result.run.id).
+  // Reading a top-level result.id leaves the id undefined and the follow-up
+  // run-detail request goes to /runs/undefined, which the API rejects.
+  const wizard = read('frontend/app/components/payroll/PayrollProcessWizard.vue')
+  assert.match(wizard, /scoped<\{ run\?: PayrollRun \}>\('\/api\/payroll-processing\/runs'/)
+  assert.match(wizard, /loadRun\(result\.run\?\.id \?\? ''\)/)
+  assert.doesNotMatch(wizard, /loadRun\(result\.id\)/)
+})
+
 test('the salary-info checklist check links to the employees-without-salary page', () => {
   const processing = read('domain_services/payroll/PayrollProcessingService.cc')
   assert.match(
