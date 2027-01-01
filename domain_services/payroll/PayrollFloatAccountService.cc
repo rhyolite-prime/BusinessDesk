@@ -572,6 +572,17 @@ PayrollFloatAccountService::payoutRun(const std::string &tenant,
           "tenant_id=$1 AND accounting_unit_id=$2 AND process_run_id=$3::uuid "
           "AND is_deleted=false AND payment_status='pending'",
           {tenant, unit, runId, floatTransactionId, actorUserId});
+      // The posted-month archive (068 Hist) was copied at posting, before the
+      // payout existed; complete its payment state so the archived month
+      // reports the same payment facts as the live rows.
+      co_await exec(
+          tx,
+          "UPDATE pay_monthly_results_hist SET payment_status='paid', "
+          "paid_at=now(), float_transaction_id=$4::uuid, last_modified_at=now(), "
+          "last_modified_by_user_id=$5::uuid WHERE "
+          "tenant_id=$1 AND accounting_unit_id=$2 AND process_run_id=$3::uuid "
+          "AND payment_status='pending'",
+          {tenant, unit, runId, floatTransactionId, actorUserId});
       // Every client copy must be gone before the transaction can commit.
     }
     if (!(co_await utils::CommitTransaction{std::move(tx)}))
@@ -595,7 +606,7 @@ PayrollFloatAccountService::payoutRun(const std::string &tenant,
     LOG_ERROR << "Payroll float payout failed for run " << runId << ": "
               << e.what();
     co_return fail("database_error",
-                   "Float payout failed. Apply migration 067 and retry.");
+                   "Float payout failed. Apply migrations 067 and 068 and retry.");
   }
 }
 

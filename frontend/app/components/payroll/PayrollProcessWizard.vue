@@ -196,14 +196,16 @@ async function processPayroll() {
   actionError.value = ''
   actionNotice.value = ''
   try {
-    const result = await scoped<PayrollRun>('/api/payroll-processing/runs', {
+    // The run-create response nests the run under `run`; the id lives at
+    // result.run.id, not at the top level.
+    const result = await scoped<{ run?: PayrollRun }>('/api/payroll-processing/runs', {
       method: 'POST',
       body: { month: month.value, year: year.value, notes: processNotes.value.trim() },
       query: { accountingUnitId: businessId.value },
       timeout: 120000,
       retry: 0,
     })
-    await loadRun(result.id)
+    await loadRun(result.run?.id ?? '')
     await Promise.all([loadRuns(), loadChecklist()])
     const attempt = activeRun.value?.run.attempt ?? 1
     actionNotice.value =
@@ -221,6 +223,7 @@ async function processPayroll() {
 }
 
 async function loadRun(id: string) {
+  if (!id) return
   busy.value = busy.value || 'load'
   try {
     activeRun.value = await scoped<PayrollRunDetail>(
@@ -601,7 +604,7 @@ onMounted(async () => {
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div class="flex items-center gap-2">
-                <h2 class="text-base font-semibold text-ink">{{ activeRun.run.period }} · attempt {{ activeRun.run.attempt }}</h2>
+                <h2 class="text-base font-semibold text-ink">{{ activeRun.run.period }} · Attempt {{ activeRun.run.attempt }}</h2>
                 <Badge :tone="runStatusTone(activeRun.run.status)" dot size="sm">{{ runStatusLabel(activeRun.run.status) }}</Badge>
               </div>
               <p class="mt-1 text-[11px] text-ink-faint">
@@ -846,6 +849,7 @@ onMounted(async () => {
       </div>
       <p v-if="accountsError" class="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-900">{{ accountsError }}</p>
       <template #footer>
+        <NuxtLink to="/payroll/process/posting-accounts" class="mr-auto text-xs font-semibold text-primary hover:underline" @click="accountsOpen = false">Open the full posting accounts page</NuxtLink>
         <BaseButton variant="ghost" size="sm" @click="accountsOpen = false">Cancel</BaseButton>
         <BaseButton size="sm" :loading="accountsBusy" :disabled="accountsLoading" @click="saveAccounts">Save mapping</BaseButton>
       </template>
