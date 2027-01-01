@@ -35,6 +35,7 @@ void checkUnitGuard();
 void checkGlSoftDeletes();
 void checkUserRoutes();
 void checkCurrencies();
+void checkIndustryClassifications();
 int main() {
  checkGlSoftDeletes();
  checkAccountHeads();
@@ -42,6 +43,7 @@ int main() {
  checkAccountDetails();
  checkAccountingUnits();
  checkUnitGuard();
+ checkIndustryClassifications();
  checkCurrencies();
  checkUserRoutes();
  domain_services::UserService service;

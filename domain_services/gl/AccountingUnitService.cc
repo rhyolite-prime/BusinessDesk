@@ -21,7 +21,69 @@ std::string trim(std::string text) {auto first=text.find_first_not_of(" \r\n\t")
 Json::Value publicUnit(Json::Value row) {
     Json::Value result;
     for(const auto &[client,db]:std::vector<std::pair<std::string,std::string>>{{"id","id"},{"code","code"},{"name","name"},{"baseCurrencyId","base_currency_id"},{"timeZone","time_zone"},{"fiscalYearStartMonth","fiscal_year_start_month"},{"isActive","is_active"},{"createdAt","created_at"},{"lastModifiedAt","last_modified_at"}})result[client]=row[db];
+    // Industry classification: the business is always linked to one, and the
+    // Annual Reports page selects that classification's template.
+    result["industryClassificationId"]=row.get("industry_classification_id",Json::Value(Json::nullValue));
+    const auto code=row.get("classification_code",Json::Value(Json::nullValue));
+    const auto name=row.get("classification_name",Json::Value(Json::nullValue));
+    if(code.isString()&&!code.asString().empty()) {
+        Json::Value classification;
+        classification["id"]=result["industryClassificationId"];
+        classification["code"]=code;
+        classification["name"]=name;
+        result["industryClassification"]=classification;
+    } else result["industryClassification"]=Json::Value(Json::nullValue);
     return result;
+}
+// Row-agnostic field access: the production ORM row and the test seam both
+// expose as<T>() and can report a null column.
+template<class RowLike> std::string rowText(const RowLike &row,const std::string &column) {
+    const auto &field=row[column];
+    if constexpr(requires{field.isNull();}){if(field.isNull())return std::string{};}
+    return field.template as<std::string>();
+}
+// Attaches the business' industry classification columns to a model JSON row
+// (the generated model predates the column, so it is read separately).
+drogon::Task<Json::Value> withClassification(DbClientPtr db,Json::Value row) {
+    const auto id=row["id"].asString();
+    if(id.empty())co_return row;
+    const auto rows=co_await db->execSqlCoro(
+        "SELECT u.industry_classification_id::text AS classification_id,i.code AS classification_code,"
+        "i.name AS classification_name FROM core_accounting_units u "
+        "LEFT JOIN core_industry_classifications i ON i.id=u.industry_classification_id WHERE u.id=$1",id);
+    if(!rows.empty()) {
+        row["industry_classification_id"]=rowText(rows.front(),"classification_id");
+        row["classification_code"]=rowText(rows.front(),"classification_code");
+        row["classification_name"]=rowText(rows.front(),"classification_name");
+    }
+    co_return row;
+}
+// Enriches a paginated accounting-unit list with the classification the Annual
+// Reports page and the business switcher display.
+drogon::Task<void> attachClassifications(DbClientPtr db,const std::string &tenantId,Json::Value &rows) {
+    if(!rows.isArray()||rows.empty())co_return;
+    Json::Value ids(Json::arrayValue);
+    for(const auto &row:rows)ids.append(row["id"].asString());
+    const auto found=co_await db->execSqlCoro(
+        "SELECT u.id::text AS unit_id,u.industry_classification_id::text AS classification_id,"
+        "i.code AS classification_code,i.name AS classification_name FROM core_accounting_units u "
+        "LEFT JOIN core_industry_classifications i ON i.id=u.industry_classification_id "
+        "WHERE u.tenant_id=$1 AND u.id::text IN (SELECT jsonb_array_elements_text($2::jsonb))",
+        tenantId,Json::FastWriter().write(ids));
+    std::map<std::string,Json::Value> byUnit;
+    for(const auto &row:found) {
+        Json::Value classification;
+        classification["id"]=rowText(row,"classification_id");
+        classification["code"]=rowText(row,"classification_code");
+        classification["name"]=rowText(row,"classification_name");
+        byUnit[rowText(row,"unit_id")]=classification;
+    }
+    for(auto &row:rows) {
+        const auto match=byUnit.find(row["id"].asString());
+        row["industryClassificationId"]=match==byUnit.end()?Json::Value(Json::nullValue):match->second["id"];
+        row["industryClassification"]=match==byUnit.end()?Json::Value(Json::nullValue):match->second;
+    }
+    co_return;
 }
 template<class Model> drogon::Task<bool> hasLiveRows(DbClientPtr db,const std::string &id) {
     CoroMapper<Model> mapper(db);
@@ -67,7 +129,11 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string operation,std:
         result.result["totalCount"]=Json::UInt64(rows.size());
         co_return result;
     }
-    if(operation=="list")co_return co_await service.getAllAccountingUnits(page,size,query,identity,db);
+    if(operation=="list") {
+        auto listed=co_await service.getAllAccountingUnits(page,size,query,identity,db);
+        if(listed.success&&identity.hasTenant())co_await attachClassifications(db,identity.tenantId,listed.result["data"]);
+        co_return listed;
+    }
     CoreAccountingUnits unit;
     if(operation!="create"&&operation!="provision") {
         if(!uuid(id))co_return fail("validation_error","Invalid accounting unit UUID.");
@@ -145,7 +211,7 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string operation,std:
             result.result["allowedUserIds"]=ids;
             co_return result;
         }
-        if(operation=="get"){result.result=publicUnit(unit.toJson());co_return result;}
+        if(operation=="get"){result.result=publicUnit(co_await withClassification(db,unit.toJson()));co_return result;}
         if(operation=="delete")co_return co_await service.deleteAccountingUnit(id,identity,db);
         if(operation=="archive") {
             // Freeze a business for audit: deactivate it and close every open
@@ -169,20 +235,28 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string operation,std:
                 "last_modified_by_user_id=$3 WHERE id=$1 AND tenant_id=$2 AND is_deleted=false",
                 unit.getValueOfId(),identity.tenantId,identity.userId);
             unit.setIsActive(false);
-            result.success=true;result.result=publicUnit(unit.toJson());
+            result.success=true;result.result=publicUnit(co_await withClassification(db,unit.toJson()));
             co_return result;
         }
     }
     if(!input.isObject())co_return fail("validation_error","Expected an accounting unit object.");
-    for(const auto &key:input.getMemberNames())if(key!="code"&&key!="name"&&key!="baseCurrencyId"&&key!="timeZone"&&key!="fiscalYearStartMonth"&&key!="isActive"&&!(operation=="provision"&&key=="seed"))co_return fail("validation_error","Unexpected accounting unit field.");
-    for(const auto *key:{"code","name","baseCurrencyId","timeZone"})if(!input[key].isString())co_return fail("validation_error","Accounting unit text fields must be strings.");
+    for(const auto &key:input.getMemberNames())if(key!="code"&&key!="name"&&key!="baseCurrencyId"&&key!="timeZone"&&key!="fiscalYearStartMonth"&&key!="isActive"&&key!="industryClassificationId"&&!(operation=="provision"&&key=="seed"))co_return fail("validation_error","Unexpected accounting unit field.");
+    for(const auto *key:{"code","name","baseCurrencyId","timeZone","industryClassificationId"})if(!input[key].isString())co_return fail("validation_error","Accounting unit text fields must be strings.");
     const auto code=trim(input["code"].asString()),name=trim(input["name"].asString()),zone=trim(input["timeZone"].asString());
     if(code.empty()||code.size()>40||name.empty()||name.size()>160||zone.empty()||zone.size()>80||!uuid(input["baseCurrencyId"].asString()) ||
-       !input["fiscalYearStartMonth"].isInt()||input["fiscalYearStartMonth"].asInt()<1||input["fiscalYearStartMonth"].asInt()>12||!input["isActive"].isBool())
-        co_return fail("validation_error","Provide valid code, name, currency, time zone, fiscal month and active status.");
+       !input["fiscalYearStartMonth"].isInt()||input["fiscalYearStartMonth"].asInt()<1||input["fiscalYearStartMonth"].asInt()>12||!input["isActive"].isBool()||
+       !uuid(input["industryClassificationId"].asString()))
+        co_return fail("validation_error","Provide valid code, name, currency, time zone, industry classification, fiscal month and active status.");
     // PostgreSQL's zone catalogue is authoritative on the backend, including raw API calls.
     const auto zones=co_await db->execSqlCoro("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name=$1) AS valid",zone);
     if(zones.empty()||!zones[0]["valid"].as<bool>())co_return fail("validation_error","Unknown IANA time zone.");
+    // The industry classification is host-owned and must be live and selectable;
+    // it is what binds the business to an annual report template.
+    const auto classificationId=input["industryClassificationId"].asString();
+    const auto classifications=co_await db->execSqlCoro(
+        "SELECT id::text AS id FROM core_industry_classifications WHERE id=$1 AND is_deleted=false AND is_active=true",
+        classificationId);
+    if(classifications.empty())co_return fail("validation_error","Select an active industry classification for this business.");
     if(operation=="update" && unit.getValueOfBaseCurrencyId()!=input["baseCurrencyId"].asString()) {
         bool dependencies=co_await hasLiveRows<GlAccountGroups>(db,id);
         if(!dependencies) dependencies=co_await hasLiveRows<GlAccountControls>(db,id);
@@ -196,13 +270,29 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,std::string operation,std:
     dto.setTimeZone(zone);dto.setFiscalYearStartMonth(input["fiscalYearStartMonth"].asInt());dto.setIsActive(input["isActive"].asBool());
     dto::BaseApiResponse seedInfo;
     if(operation=="create"||operation=="provision") result=co_await service.createAccountingUnit(dto,identity,db);
-    else result=co_await service.updateAccountingUnit(dto,id,identity,db);
+    else {
+        result=co_await service.updateAccountingUnit(dto,id,identity,db);
+        if(result.success) {
+            co_await db->execSqlCoro(
+                "UPDATE core_accounting_units SET industry_classification_id=$1,last_modified_at=now(),"
+                "last_modified_by_user_id=$4 WHERE tenant_id=$2 AND id=$3",
+                classificationId,identity.tenantId,id,identity.userId);
+            result.result=co_await withClassification(db,result.result);
+        }
+    }
     // Provisioning runs in the same transaction: either the business and all
     // of its seed data exist, or nothing does (company profile excluded).
     if(result.success&&operation=="provision"){
         seedInfo=co_await BusinessProvisioningService::seed(db,result.result["id"].as<std::string>(),
             input.get("seed",Json::Value(Json::objectValue)),input["baseCurrencyId"].asString(),identity);
         if(!seedInfo.success)co_return seedInfo;
+    }
+    if(result.success&&(operation=="create"||operation=="provision")) {
+        const auto newUnitId=result.result["id"].asString();
+        co_await db->execSqlCoro(
+            "UPDATE core_accounting_units SET industry_classification_id=$1 WHERE tenant_id=$2 AND id=$3",
+            classificationId,identity.tenantId,newUnitId);
+        result.result=co_await withClassification(db,result.result);
     }
     if(result.success){result.result=publicUnit(result.result);if(operation=="provision")result.result["seed"]=seedInfo.result;}
     co_return result;

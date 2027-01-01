@@ -10,6 +10,8 @@
 
 #include "CoreCurrencies.h"
 
+#include "CoreIndustryClassifications.h"
+
 #include <drogon/utils/Utilities.h>
 
 #include <string>
@@ -51,6 +53,8 @@ const std::string CoreAccountingUnits::Cols::_deleted_at = "\"deleted_at\"";
 
 const std::string CoreAccountingUnits::Cols::_deleted_by_user_id = "\"deleted_by_user_id\"";
 
+const std::string CoreAccountingUnits::Cols::_industry_classification_id = "\"industry_classification_id\"";
+
 
 const std::string CoreAccountingUnits::primaryKeyName = "id";
 
@@ -74,7 +78,8 @@ const std::vector<typename CoreAccountingUnits::MetaData> CoreAccountingUnits::m
 {"last_modified_by_user_id","std::string","uuid",0,0,0,0},
 {"is_deleted","bool","boolean",1,0,0,1},
 {"deleted_at","::trantor::Date","timestamp with time zone",0,0,0,0},
-{"deleted_by_user_id","std::string","uuid",0,0,0,0}
+{"deleted_by_user_id","std::string","uuid",0,0,0,0},
+{"industry_classification_id","std::string","uuid",0,0,0,1}
 
 };
 const std::string &CoreAccountingUnits::getColumnName(size_t index) noexcept(false)
@@ -243,11 +248,18 @@ CoreAccountingUnits::CoreAccountingUnits(const Row &r, const ssize_t indexOffset
 
         }
 
+        if(!r["industry_classification_id"].isNull())
+        {
+
+            industryClassificationId_=std::make_shared<std::string>(r["industry_classification_id"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 15 > r.size())
+        if(offset + 16 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -425,13 +437,21 @@ CoreAccountingUnits::CoreAccountingUnits(const Row &r, const ssize_t indexOffset
 
         }
 
+        index = offset + 15;
+        if(!r[index].isNull())
+        {
+
+            industryClassificationId_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 CoreAccountingUnits::CoreAccountingUnits(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 15)
+    if(pMasqueradingVector.size() != 16)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -626,6 +646,15 @@ CoreAccountingUnits::CoreAccountingUnits(const Json::Value &pJson, const std::ve
         if(!pJson[pMasqueradingVector[14]].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[14]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[15].empty() && pJson.isMember(pMasqueradingVector[15]))
+    {
+        dirtyFlag_[15] = true;
+        if(!pJson[pMasqueradingVector[15]].isNull())
+        {
+            industryClassificationId_=std::make_shared<std::string>(pJson[pMasqueradingVector[15]].asString());
         }
     }
 
@@ -826,12 +855,21 @@ CoreAccountingUnits::CoreAccountingUnits(const Json::Value &pJson) noexcept(fals
         }
     }
 
+    if(pJson.isMember("industry_classification_id"))
+    {
+        dirtyFlag_[15]=true;
+        if(!pJson["industry_classification_id"].isNull())
+        {
+            industryClassificationId_=std::make_shared<std::string>(pJson["industry_classification_id"].asString());
+        }
+    }
+
 }
 
 void CoreAccountingUnits::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 15)
+    if(pMasqueradingVector.size() != 16)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -1028,6 +1066,15 @@ void CoreAccountingUnits::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[15].empty() && pJson.isMember(pMasqueradingVector[15]))
+    {
+        dirtyFlag_[15] = true;
+        if(!pJson[pMasqueradingVector[15]].isNull())
+        {
+            industryClassificationId_=std::make_shared<std::string>(pJson[pMasqueradingVector[15]].asString());
+        }
+    }
+
 }
 
 void CoreAccountingUnits::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -1221,6 +1268,15 @@ void CoreAccountingUnits::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["deleted_by_user_id"].isNull())
         {
             deletedByUserId_=std::make_shared<std::string>(pJson["deleted_by_user_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("industry_classification_id"))
+    {
+        dirtyFlag_[15] = true;
+        if(!pJson["industry_classification_id"].isNull())
+        {
+            industryClassificationId_=std::make_shared<std::string>(pJson["industry_classification_id"].asString());
         }
     }
 
@@ -1556,6 +1612,28 @@ void CoreAccountingUnits::setDeletedByUserIdToNull() noexcept
     dirtyFlag_[14] = true;
 }
 
+const std::string &CoreAccountingUnits::getValueOfIndustryClassificationId() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(industryClassificationId_)
+        return *industryClassificationId_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &CoreAccountingUnits::getIndustryClassificationId() const noexcept
+{
+    return industryClassificationId_;
+}
+void CoreAccountingUnits::setIndustryClassificationId(const std::string &pIndustryClassificationId) noexcept
+{
+    industryClassificationId_ = std::make_shared<std::string>(pIndustryClassificationId);
+    dirtyFlag_[15] = true;
+}
+void CoreAccountingUnits::setIndustryClassificationId(std::string &&pIndustryClassificationId) noexcept
+{
+    industryClassificationId_ = std::make_shared<std::string>(std::move(pIndustryClassificationId));
+    dirtyFlag_[15] = true;
+}
+
 void CoreAccountingUnits::updateId(const uint64_t id)
 {
 }
@@ -1578,7 +1656,8 @@ const std::vector<std::string> &CoreAccountingUnits::insertColumns() noexcept
         "last_modified_by_user_id",
         "is_deleted",
         "deleted_at",
-        "deleted_by_user_id"
+        "deleted_by_user_id",
+        "industry_classification_id"
 
     };
     return inCols;
@@ -1767,6 +1846,18 @@ void CoreAccountingUnits::outputArgs(drogon::orm::internal::SqlBinder &binder) c
         }
     }
 
+    if(dirtyFlag_[15])
+    {
+        if(getIndustryClassificationId())
+        {
+            binder << getValueOfIndustryClassificationId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> CoreAccountingUnits::updateColumns() const
@@ -1846,6 +1937,11 @@ const std::vector<std::string> CoreAccountingUnits::updateColumns() const
     if(dirtyFlag_[14])
     {
         ret.push_back(getColumnName(14));
+    }
+
+    if(dirtyFlag_[15])
+    {
+        ret.push_back(getColumnName(15));
     }
 
     return ret;
@@ -2034,6 +2130,18 @@ void CoreAccountingUnits::updateArgs(drogon::orm::internal::SqlBinder &binder) c
         }
     }
 
+    if(dirtyFlag_[15])
+    {
+        if(getIndustryClassificationId())
+        {
+            binder << getValueOfIndustryClassificationId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value CoreAccountingUnits::toJson() const
 {
@@ -2204,6 +2312,17 @@ Json::Value CoreAccountingUnits::toJson() const
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getIndustryClassificationId())
+    {
+
+        ret["industry_classification_id"]=getValueOfIndustryClassificationId();
+
+    }
+    else
+    {
+        ret["industry_classification_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2216,7 +2335,7 @@ Json::Value CoreAccountingUnits::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 15)
+    if(pMasqueradingVector.size() == 16)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -2429,6 +2548,20 @@ Json::Value CoreAccountingUnits::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[15].empty())
+        {
+            if(getIndustryClassificationId())
+            {
+
+                ret[pMasqueradingVector[15]]=getValueOfIndustryClassificationId();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[15]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -2598,6 +2731,17 @@ Json::Value CoreAccountingUnits::toMasqueradedJson(
         ret["deleted_by_user_id"]=Json::Value();
     }
 
+    if(getIndustryClassificationId())
+    {
+
+        ret["industry_classification_id"]=getValueOfIndustryClassificationId();
+
+    }
+    else
+    {
+        ret["industry_classification_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2718,13 +2862,25 @@ bool CoreAccountingUnits::validateJsonForCreation(const Json::Value &pJson, std:
             return false;
     }
 
+    if(pJson.isMember("industry_classification_id"))
+    {
+        if(!validJsonOfField(15, "industry_classification_id", pJson["industry_classification_id"], err, true))
+            return false;
+    }
+
+    else
+    {
+        err="The industry_classification_id column cannot be null";
+        return false;
+    }
+
     return true;
 }
 bool CoreAccountingUnits::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                              const std::vector<std::string> &pMasqueradingVector,
                                                              std::string &err)
 {
-    if(pMasqueradingVector.size() != 15)
+    if(pMasqueradingVector.size() != 16)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2905,6 +3061,22 @@ bool CoreAccountingUnits::validateMasqueradedJsonForCreation(const Json::Value &
 
       }
 
+      if(!pMasqueradingVector[15].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[15]))
+          {
+              if(!validJsonOfField(15, pMasqueradingVector[15], pJson[pMasqueradingVector[15]], err, true))
+                  return false;
+          }
+
+        else
+        {
+            err="The " + pMasqueradingVector[15] + " column cannot be null";
+            return false;
+        }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -3012,13 +3184,19 @@ bool CoreAccountingUnits::validateJsonForUpdate(const Json::Value &pJson, std::s
             return false;
     }
 
+    if(pJson.isMember("industry_classification_id"))
+    {
+        if(!validJsonOfField(15, "industry_classification_id", pJson["industry_classification_id"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool CoreAccountingUnits::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                            const std::vector<std::string> &pMasqueradingVector,
                                                            std::string &err)
 {
-    if(pMasqueradingVector.size() != 15)
+    if(pMasqueradingVector.size() != 16)
     {
         err = "Bad masquerading vector";
         return false;
@@ -3118,6 +3296,12 @@ bool CoreAccountingUnits::validateMasqueradedJsonForUpdate(const Json::Value &pJ
       if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
       {
           if(!validJsonOfField(14, pMasqueradingVector[14], pJson[pMasqueradingVector[14]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[15].empty() && pJson.isMember(pMasqueradingVector[15]))
+      {
+          if(!validJsonOfField(15, pMasqueradingVector[15], pJson[pMasqueradingVector[15]], err, false))
               return false;
       }
 
@@ -3397,6 +3581,22 @@ bool CoreAccountingUnits::validJsonOfField(size_t index,
 
             break;
 
+        case 15:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
         default:
             err="Internal error in the server";
             return false;
@@ -3443,6 +3643,50 @@ void CoreAccountingUnits::getCoreCurrencies(const DbClientPtr &clientPtr,
                     else
                     {
                         rcb(CoreCurrencies(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+CoreIndustryClassifications CoreAccountingUnits::getCoreIndustryClassifications(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from core_industry_classifications where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *industryClassificationId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return CoreIndustryClassifications(r[0]);
+}
+
+void CoreAccountingUnits::getCoreIndustryClassifications(const DbClientPtr &clientPtr,
+                                                         const std::function<void(CoreIndustryClassifications)> &rcb,
+                                                         const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from core_industry_classifications where id = $1";
+    *clientPtr << sql
+               << *industryClassificationId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(CoreIndustryClassifications(r[0]));
                     }
                }
                >> ecb;

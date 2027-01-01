@@ -49,6 +49,10 @@ const std::string PayTaxTableHistory::Cols::_deleted_by_user_id = "\"deleted_by_
 
 const std::string PayTaxTableHistory::Cols::_version = "\"version\"";
 
+const std::string PayTaxTableHistory::Cols::_last_restored_at = "\"last_restored_at\"";
+
+const std::string PayTaxTableHistory::Cols::_last_restored_by_user_id = "\"last_restored_by_user_id\"";
+
 
 const std::string PayTaxTableHistory::primaryKeyName = "id";
 
@@ -70,7 +74,9 @@ const std::vector<typename PayTaxTableHistory::MetaData> PayTaxTableHistory::met
 {"is_deleted","bool","boolean",1,0,0,1},
 {"deleted_at","::trantor::Date","timestamp with time zone",0,0,0,0},
 {"deleted_by_user_id","std::string","uuid",0,0,0,0},
-{"version","int32_t","integer",4,0,0,1}
+{"version","int32_t","integer",4,0,0,1},
+{"last_restored_at","::trantor::Date","timestamp with time zone",0,0,0,0},
+{"last_restored_by_user_id","std::string","uuid",0,0,0,0}
 
 };
 const std::string &PayTaxTableHistory::getColumnName(size_t index) noexcept(false)
@@ -225,11 +231,42 @@ PayTaxTableHistory::PayTaxTableHistory(const Row &r, const ssize_t indexOffset) 
 
         }
 
+        if(!r["last_restored_at"].isNull())
+        {
+            auto timeStr = r["last_restored_at"].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lastRestoredAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
+        if(!r["last_restored_by_user_id"].isNull())
+        {
+
+            lastRestoredByUserId_=std::make_shared<std::string>(r["last_restored_by_user_id"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 13 > r.size())
+        if(offset + 15 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -391,13 +428,46 @@ PayTaxTableHistory::PayTaxTableHistory(const Row &r, const ssize_t indexOffset) 
 
         }
 
+        index = offset + 13;
+        if(!r[index].isNull())
+        {
+            auto timeStr = r[index].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lastRestoredAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
+        index = offset + 14;
+        if(!r[index].isNull())
+        {
+
+            lastRestoredByUserId_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 PayTaxTableHistory::PayTaxTableHistory(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 13)
+    if(pMasqueradingVector.size() != 15)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -574,6 +644,43 @@ PayTaxTableHistory::PayTaxTableHistory(const Json::Value &pJson, const std::vect
         if(!pJson[pMasqueradingVector[12]].isNull())
         {
             version_=std::make_shared<int32_t>((int32_t)pJson[pMasqueradingVector[12]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
+    {
+        dirtyFlag_[13] = true;
+        if(!pJson[pMasqueradingVector[13]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[13]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lastRestoredAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson[pMasqueradingVector[14]].isNull())
+        {
+            lastRestoredByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[14]].asString());
         }
     }
 
@@ -756,12 +863,49 @@ PayTaxTableHistory::PayTaxTableHistory(const Json::Value &pJson) noexcept(false)
         }
     }
 
+    if(pJson.isMember("last_restored_at"))
+    {
+        dirtyFlag_[13]=true;
+        if(!pJson["last_restored_at"].isNull())
+        {
+            auto timeStr = pJson["last_restored_at"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lastRestoredAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(pJson.isMember("last_restored_by_user_id"))
+    {
+        dirtyFlag_[14]=true;
+        if(!pJson["last_restored_by_user_id"].isNull())
+        {
+            lastRestoredByUserId_=std::make_shared<std::string>(pJson["last_restored_by_user_id"].asString());
+        }
+    }
+
 }
 
 void PayTaxTableHistory::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 13)
+    if(pMasqueradingVector.size() != 15)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -940,6 +1084,43 @@ void PayTaxTableHistory::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
+    {
+        dirtyFlag_[13] = true;
+        if(!pJson[pMasqueradingVector[13]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[13]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lastRestoredAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson[pMasqueradingVector[14]].isNull())
+        {
+            lastRestoredByUserId_=std::make_shared<std::string>(pJson[pMasqueradingVector[14]].asString());
+        }
+    }
+
 }
 
 void PayTaxTableHistory::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -1115,6 +1296,43 @@ void PayTaxTableHistory::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["version"].isNull())
         {
             version_=std::make_shared<int32_t>((int32_t)pJson["version"].asInt64());
+        }
+    }
+
+    if(pJson.isMember("last_restored_at"))
+    {
+        dirtyFlag_[13] = true;
+        if(!pJson["last_restored_at"].isNull())
+        {
+            auto timeStr = pJson["last_restored_at"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lastRestoredAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(pJson.isMember("last_restored_by_user_id"))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson["last_restored_by_user_id"].isNull())
+        {
+            lastRestoredByUserId_=std::make_shared<std::string>(pJson["last_restored_by_user_id"].asString());
         }
     }
 
@@ -1411,6 +1629,55 @@ void PayTaxTableHistory::setVersion(const int32_t &pVersion) noexcept
     dirtyFlag_[12] = true;
 }
 
+const ::trantor::Date &PayTaxTableHistory::getValueOfLastRestoredAt() const noexcept
+{
+    static const ::trantor::Date defaultValue = ::trantor::Date();
+    if(lastRestoredAt_)
+        return *lastRestoredAt_;
+    return defaultValue;
+}
+const std::shared_ptr<::trantor::Date> &PayTaxTableHistory::getLastRestoredAt() const noexcept
+{
+    return lastRestoredAt_;
+}
+void PayTaxTableHistory::setLastRestoredAt(const ::trantor::Date &pLastRestoredAt) noexcept
+{
+    lastRestoredAt_ = std::make_shared<::trantor::Date>(pLastRestoredAt);
+    dirtyFlag_[13] = true;
+}
+void PayTaxTableHistory::setLastRestoredAtToNull() noexcept
+{
+    lastRestoredAt_.reset();
+    dirtyFlag_[13] = true;
+}
+
+const std::string &PayTaxTableHistory::getValueOfLastRestoredByUserId() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(lastRestoredByUserId_)
+        return *lastRestoredByUserId_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &PayTaxTableHistory::getLastRestoredByUserId() const noexcept
+{
+    return lastRestoredByUserId_;
+}
+void PayTaxTableHistory::setLastRestoredByUserId(const std::string &pLastRestoredByUserId) noexcept
+{
+    lastRestoredByUserId_ = std::make_shared<std::string>(pLastRestoredByUserId);
+    dirtyFlag_[14] = true;
+}
+void PayTaxTableHistory::setLastRestoredByUserId(std::string &&pLastRestoredByUserId) noexcept
+{
+    lastRestoredByUserId_ = std::make_shared<std::string>(std::move(pLastRestoredByUserId));
+    dirtyFlag_[14] = true;
+}
+void PayTaxTableHistory::setLastRestoredByUserIdToNull() noexcept
+{
+    lastRestoredByUserId_.reset();
+    dirtyFlag_[14] = true;
+}
+
 void PayTaxTableHistory::updateId(const uint64_t id)
 {
 }
@@ -1431,7 +1698,9 @@ const std::vector<std::string> &PayTaxTableHistory::insertColumns() noexcept
         "is_deleted",
         "deleted_at",
         "deleted_by_user_id",
-        "version"
+        "version",
+        "last_restored_at",
+        "last_restored_by_user_id"
 
     };
     return inCols;
@@ -1596,6 +1865,30 @@ void PayTaxTableHistory::outputArgs(drogon::orm::internal::SqlBinder &binder) co
         }
     }
 
+    if(dirtyFlag_[13])
+    {
+        if(getLastRestoredAt())
+        {
+            binder << getValueOfLastRestoredAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[14])
+    {
+        if(getLastRestoredByUserId())
+        {
+            binder << getValueOfLastRestoredByUserId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> PayTaxTableHistory::updateColumns() const
@@ -1665,6 +1958,16 @@ const std::vector<std::string> PayTaxTableHistory::updateColumns() const
     if(dirtyFlag_[12])
     {
         ret.push_back(getColumnName(12));
+    }
+
+    if(dirtyFlag_[13])
+    {
+        ret.push_back(getColumnName(13));
+    }
+
+    if(dirtyFlag_[14])
+    {
+        ret.push_back(getColumnName(14));
     }
 
     return ret;
@@ -1829,6 +2132,30 @@ void PayTaxTableHistory::updateArgs(drogon::orm::internal::SqlBinder &binder) co
         }
     }
 
+    if(dirtyFlag_[13])
+    {
+        if(getLastRestoredAt())
+        {
+            binder << getValueOfLastRestoredAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[14])
+    {
+        if(getLastRestoredByUserId())
+        {
+            binder << getValueOfLastRestoredByUserId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value PayTaxTableHistory::toJson() const
 {
@@ -1977,6 +2304,28 @@ Json::Value PayTaxTableHistory::toJson() const
         ret["version"]=Json::Value();
     }
 
+    if(getLastRestoredAt())
+    {
+
+        ret["last_restored_at"]=getLastRestoredAt()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["last_restored_at"]=Json::Value();
+    }
+
+    if(getLastRestoredByUserId())
+    {
+
+        ret["last_restored_by_user_id"]=getValueOfLastRestoredByUserId();
+
+    }
+    else
+    {
+        ret["last_restored_by_user_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -1989,7 +2338,7 @@ Json::Value PayTaxTableHistory::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 13)
+    if(pMasqueradingVector.size() == 15)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -2174,6 +2523,34 @@ Json::Value PayTaxTableHistory::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[13].empty())
+        {
+            if(getLastRestoredAt())
+            {
+
+                ret[pMasqueradingVector[13]]=getLastRestoredAt()->toDbStringLocal();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[13]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[14].empty())
+        {
+            if(getLastRestoredByUserId())
+            {
+
+                ret[pMasqueradingVector[14]]=getValueOfLastRestoredByUserId();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[14]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -2321,6 +2698,28 @@ Json::Value PayTaxTableHistory::toMasqueradedJson(
         ret["version"]=Json::Value();
     }
 
+    if(getLastRestoredAt())
+    {
+
+        ret["last_restored_at"]=getLastRestoredAt()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["last_restored_at"]=Json::Value();
+    }
+
+    if(getLastRestoredByUserId())
+    {
+
+        ret["last_restored_by_user_id"]=getValueOfLastRestoredByUserId();
+
+    }
+    else
+    {
+        ret["last_restored_by_user_id"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2423,13 +2822,25 @@ bool PayTaxTableHistory::validateJsonForCreation(const Json::Value &pJson, std::
             return false;
     }
 
+    if(pJson.isMember("last_restored_at"))
+    {
+        if(!validJsonOfField(13, "last_restored_at", pJson["last_restored_at"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("last_restored_by_user_id"))
+    {
+        if(!validJsonOfField(14, "last_restored_by_user_id", pJson["last_restored_by_user_id"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool PayTaxTableHistory::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                             const std::vector<std::string> &pMasqueradingVector,
                                                             std::string &err)
 {
-    if(pMasqueradingVector.size() != 13)
+    if(pMasqueradingVector.size() != 15)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2584,6 +2995,26 @@ bool PayTaxTableHistory::validateMasqueradedJsonForCreation(const Json::Value &p
 
       }
 
+      if(!pMasqueradingVector[13].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[13]))
+          {
+              if(!validJsonOfField(13, pMasqueradingVector[13], pJson[pMasqueradingVector[13]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[14].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[14]))
+          {
+              if(!validJsonOfField(14, pMasqueradingVector[14], pJson[pMasqueradingVector[14]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -2679,13 +3110,25 @@ bool PayTaxTableHistory::validateJsonForUpdate(const Json::Value &pJson, std::st
             return false;
     }
 
+    if(pJson.isMember("last_restored_at"))
+    {
+        if(!validJsonOfField(13, "last_restored_at", pJson["last_restored_at"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("last_restored_by_user_id"))
+    {
+        if(!validJsonOfField(14, "last_restored_by_user_id", pJson["last_restored_by_user_id"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool PayTaxTableHistory::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                           const std::vector<std::string> &pMasqueradingVector,
                                                           std::string &err)
 {
-    if(pMasqueradingVector.size() != 13)
+    if(pMasqueradingVector.size() != 15)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2773,6 +3216,18 @@ bool PayTaxTableHistory::validateMasqueradedJsonForUpdate(const Json::Value &pJs
       if(!pMasqueradingVector[12].empty() && pJson.isMember(pMasqueradingVector[12]))
       {
           if(!validJsonOfField(12, pMasqueradingVector[12], pJson[pMasqueradingVector[12]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[13].empty() && pJson.isMember(pMasqueradingVector[13]))
+      {
+          if(!validJsonOfField(13, pMasqueradingVector[13], pJson[pMasqueradingVector[13]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+      {
+          if(!validJsonOfField(14, pMasqueradingVector[14], pJson[pMasqueradingVector[14]], err, false))
               return false;
       }
 
@@ -3004,6 +3459,36 @@ bool PayTaxTableHistory::validJsonOfField(size_t index,
 
             break;
 
+        case 13:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 14:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
         default:
             err="Internal error in the server";
             return false;
@@ -3170,6 +3655,50 @@ void PayTaxTableHistory::getDeletedByUser(const DbClientPtr &clientPtr,
     static const std::string sql = "select * from users where id = $1";
     *clientPtr << sql
                << *deletedByUserId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(Users(r[0]));
+                    }
+               }
+               >> ecb;
+}
+
+Users PayTaxTableHistory::getLastRestoredByUser(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from users where id = $1";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *lastRestoredByUserId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return Users(r[0]);
+}
+
+void PayTaxTableHistory::getLastRestoredByUser(const DbClientPtr &clientPtr,
+                                               const std::function<void(Users)> &rcb,
+                                               const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from users where id = $1";
+    *clientPtr << sql
+               << *lastRestoredByUserId_
                >> [rcb = std::move(rcb), ecb](const Result &r){
                     if (r.size() == 0)
                     {

@@ -117,7 +117,14 @@ const ledgerGroups: NavigationGroup[] = [
           { label: 'Petty Cash Recipients', to: '/ledger/petty-cash-recipients', icon: 'users' },
         ],
       },
-      { label: 'Reports', to: '/ledger/reports', icon: 'chart-bar-square' },
+      {
+        label: 'Reports',
+        icon: 'chart-bar-square',
+        children: [
+          { label: 'General Reports', to: '/ledger/reports', icon: 'chart-bar-square' },
+          { label: 'Annual Reports', to: '/ledger/reports/annual', icon: 'document-text' },
+        ],
+      },
       {
         label: 'User Management',
         icon: 'shield-check',

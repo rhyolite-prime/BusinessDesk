@@ -2,7 +2,8 @@
 import { Plus, Pencil, Trash2, X, RefreshCw, Search, Archive, Rocket, ShieldCheck, Check } from '@lucide/vue'
 definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'Accounting Units' })
-interface AccountingUnit { id: string; code: string; name: string; baseCurrencyId: string; timeZone: string; fiscalYearStartMonth: number; isActive: boolean; allowedUserIds?: string[] }
+interface IndustryClassification { id: string; code: string; name: string }
+interface AccountingUnit { id: string; code: string; name: string; baseCurrencyId: string; industryClassificationId: string; industryClassification?: IndustryClassification | null; timeZone: string; fiscalYearStartMonth: number; isActive: boolean; allowedUserIds?: string[] }
 interface SystemUser { id: string; username: string; name?: string; firstName?: string; lastName?: string; email?: string; isActive?: boolean }
 interface Currency { id: string; code: string; name: string }
 const request = useRequestFetch()
@@ -10,6 +11,8 @@ const router = useRouter()
 const toast = useToast()
 const units = ref<AccountingUnit[]>([])
 const currencies = ref<Currency[]>([])
+const classifications = ref<IndustryClassification[]>([])
+const classificationError = ref('')
 const page = ref(1), total = ref(0), totalPages = ref(0), search = ref(''), query = ref('')
 const loading = ref(true), saving = ref(false), currencyLoading = ref(true)
 const loadError = ref(''), currencyError = ref(''), formError = ref(''), deleteError = ref('')
@@ -17,13 +20,14 @@ const showForm = ref(false), editingId = ref<string | null>(null), deleteTarget 
 const archiveTarget = ref<AccountingUnit | null>(null), archiveError = ref('')
 const permissionsDialog = ref(false), permissionsUnit = ref<AccountingUnit | null>(null), systemUsers = ref<SystemUser[]>([])
 const selectedUserIds = ref<Set<string>>(new Set()), permissionsLoading = ref(false), permissionsSaving = ref(false), permissionsError = ref(''), userSearch = ref('')
-const form = reactive({ code: '', name: '', baseCurrencyId: '', timeZone: 'UTC', fiscalYearStartMonth: 1, isActive: true })
+const form = reactive({ code: '', name: '', baseCurrencyId: '', industryClassificationId: '', timeZone: 'UTC', fiscalYearStartMonth: 1, isActive: true })
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const timeZones = ['UTC', 'Africa/Accra', 'Africa/Lagos', 'Africa/Johannesburg', 'Europe/London', 'America/New_York', 'Asia/Dubai']
 let version = 0
 let debounce: ReturnType<typeof setTimeout> | undefined
 const errorMessage = (error: any) => error?.data?.statusMessage || error?.message || 'Request failed. Please retry.'
 const currencyName = (id: string) => currencies.value.find(currency => currency.id === id)?.code || 'Unavailable currency'
+const classificationName = (unit: AccountingUnit) => unit.industryClassification?.name || classifications.value.find(item => item.id === unit.industryClassificationId)?.name || 'Not linked'
 async function loadUnits() {
   const current = ++version
   loading.value = true; loadError.value = ''
@@ -34,6 +38,13 @@ async function loadUnits() {
     if (page.value > Math.max(1, totalPages.value)) page.value = Math.max(1, totalPages.value)
   } catch (error) { if (current === version) { units.value = []; loadError.value = errorMessage(error) } }
   finally { if (current === version) loading.value = false }
+}
+async function loadClassifications() {
+  classificationError.value = ''
+  try {
+    const result = await request<{ data: IndustryClassification[] }>('/api/shared/industry-classifications', { query: { pageNo: 1, pageSize: 100, query: '' } })
+    classifications.value = (result.data || []).filter(item => (item as any).isActive !== false)
+  } catch (error) { classificationError.value = errorMessage(error) }
 }
 async function loadCurrencies() {
   currencyLoading.value = true; currencyError.value = ''
@@ -46,11 +57,11 @@ watch(search, value => {
   debounce = setTimeout(() => { query.value = value.trim(); page.value = 1 }, 300)
 })
 watch([page, query], () => { void loadUnits() })
-onMounted(() => { void loadUnits(); void loadCurrencies() })
+onMounted(() => { void loadUnits(); void loadCurrencies(); void loadClassifications() })
 onUnmounted(() => { clearTimeout(debounce); version++ })
 function openCreate() {
   editingId.value = null; formError.value = ''
-  Object.assign(form, { code: '', name: '', baseCurrencyId: currencies.value[0]?.id || '', timeZone: 'UTC', fiscalYearStartMonth: 1, isActive: true })
+  Object.assign(form, { code: '', name: '', baseCurrencyId: currencies.value[0]?.id || '', industryClassificationId: classifications.value[0]?.id || '', timeZone: 'UTC', fiscalYearStartMonth: 1, isActive: true })
   showForm.value = true
 }
 async function openEdit(id: string) {
@@ -59,7 +70,7 @@ async function openEdit(id: string) {
   try {
     const unit = await request<AccountingUnit>(`/api/ledger/accounting-units/${id}`)
     editingId.value = id
-    Object.assign(form, { code: unit.code, name: unit.name, baseCurrencyId: unit.baseCurrencyId, timeZone: unit.timeZone, fiscalYearStartMonth: unit.fiscalYearStartMonth, isActive: unit.isActive })
+    Object.assign(form, { code: unit.code, name: unit.name, baseCurrencyId: unit.baseCurrencyId, industryClassificationId: unit.industryClassificationId || '', timeZone: unit.timeZone, fiscalYearStartMonth: unit.fiscalYearStartMonth, isActive: unit.isActive })
     showForm.value = true
   } catch (error) { loadError.value = errorMessage(error) }
   finally { saving.value = false }
@@ -67,6 +78,7 @@ async function openEdit(id: string) {
 async function saveUnit() {
   if (saving.value) return
   formError.value = ''
+  if (!form.industryClassificationId) { formError.value = 'Select the industry classification this business belongs to.'; return }
   try { new Intl.DateTimeFormat('en', { timeZone: form.timeZone.trim() }).format() }
   catch { formError.value = 'Enter a valid IANA time zone.'; return }
   saving.value = true
@@ -191,12 +203,12 @@ async function deleteUnit() {
       </div>
       <div class="overflow-x-auto">
         <table class="w-full min-w-[800px] text-left text-sm">
-          <thead class="bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-900"><tr><th class="p-4">Code / name</th><th class="p-4">Base currency</th><th class="p-4">Time zone</th><th class="p-4">Fiscal year starts</th><th class="p-4">Status</th><th class="p-4 text-right">Actions</th></tr></thead>
+          <thead class="bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-900"><tr><th class="p-4">Code / name</th><th class="p-4">Base currency</th><th class="p-4">Industry classification</th><th class="p-4">Time zone</th><th class="p-4">Fiscal year starts</th><th class="p-4">Status</th><th class="p-4 text-right">Actions</th></tr></thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
             <tr v-if="loading"><td colspan="6" class="p-8 text-center" role="status">Loading accounting units…</td></tr>
             <tr v-for="unit in loading ? [] : units" :key="unit.id">
               <td class="p-4"><strong>{{ unit.code }}</strong><p class="mt-1 text-slate-500">{{ unit.name }}</p><span v-if="unit.allowedUserIds && unit.allowedUserIds.length" class="mt-1.5 inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-medium text-brand-700 dark:bg-brand-950 dark:text-brand-300" :title="`${unit.allowedUserIds.length} user(s) permitted to work in this business`"><ShieldCheck :size="11" />{{ unit.allowedUserIds.length }} user{{ unit.allowedUserIds.length === 1 ? '' : 's' }}</span></td>
-              <td class="p-4">{{ currencyName(unit.baseCurrencyId) }}</td><td class="p-4">{{ unit.timeZone }}</td><td class="p-4">{{ months[unit.fiscalYearStartMonth - 1] }}</td>
+              <td class="p-4">{{ currencyName(unit.baseCurrencyId) }}</td><td class="p-4">{{ classificationName(unit) }}</td><td class="p-4">{{ unit.timeZone }}</td><td class="p-4">{{ months[unit.fiscalYearStartMonth - 1] }}</td>
               <td class="p-4"><span :class="unit.isActive ? 'text-emerald-700' : 'text-slate-500'">{{ unit.isActive ? 'Active' : 'Inactive' }}</span></td>
               <td class="p-4 text-right"><button :disabled="saving" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50" aria-label="Set user permissions for accounting unit" title="Set which users may work in this business" @click="permissionsError = ''; openPermissions(unit)"><ShieldCheck :size="16" /></button><button v-if="unit.isActive" :disabled="saving" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50" aria-label="Archive accounting unit" title="Archive: freeze the business and close its open periods" @click="archiveError = ''; archiveTarget = unit"><Archive :size="16" /></button><button :disabled="saving" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50" aria-label="Edit accounting unit" @click="openEdit(unit.id)"><Pencil :size="16" /></button><button :disabled="saving" class="rounded-lg p-2 text-rose-600 hover:bg-rose-50 disabled:opacity-50" aria-label="Delete accounting unit" @click="deleteError = ''; deleteTarget = unit"><Trash2 :size="16" /></button></td>
             </tr>
@@ -217,6 +229,7 @@ async function deleteUnit() {
         <form class="mt-5" @submit.prevent="saveUnit"><fieldset :disabled="saving" class="space-y-4">
           <div class="grid gap-4 sm:grid-cols-2"><label class="block text-sm">Code<input v-model="form.code" required maxlength="40" class="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" placeholder="HQ" /></label><label class="block text-sm">Name<input v-model="form.name" required maxlength="160" class="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" placeholder="Head office" /></label></div>
           <label class="block text-sm">Base currency<select v-model="form.baseCurrencyId" required class="mt-1 w-full rounded-lg border bg-white px-3 py-2 dark:bg-slate-900"><option value="" disabled>Select a currency</option><option v-if="form.baseCurrencyId && !currencies.some(c => c.id === form.baseCurrencyId)" :value="form.baseCurrencyId" disabled>Current currency is inactive/unavailable</option><option v-for="currency in currencies" :key="currency.id" :value="currency.id">{{ currency.code }} — {{ currency.name }}</option></select></label>
+          <label class="block text-sm">Industry classification<select v-model="form.industryClassificationId" required class="mt-1 w-full rounded-lg border bg-white px-3 py-2 dark:bg-slate-900"><option value="" disabled>Select a classification</option><option v-if="form.industryClassificationId && !classifications.some(item => item.id === form.industryClassificationId)" :value="form.industryClassificationId" disabled>Current classification is unavailable</option><option v-for="classification in classifications" :key="classification.id" :value="classification.id">{{ classification.name }}</option></select><span class="mt-1 block text-[11px] text-slate-500">Selects the Annual Report &amp; Financial Statements template for this business.</span></label>
           <p v-if="editingId" class="text-xs text-slate-500">The base currency cannot be changed after this unit has ledger dependencies.</p>
           <label class="block text-sm">IANA time zone<input v-model="form.timeZone" required maxlength="80" list="unit-time-zones" class="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" placeholder="Africa/Accra" /><datalist id="unit-time-zones"><option v-for="zone in timeZones" :key="zone" :value="zone" /></datalist></label>
           <label class="block text-sm">Fiscal year start month<select v-model.number="form.fiscalYearStartMonth" class="mt-1 w-full rounded-lg border bg-white px-3 py-2 dark:bg-slate-900"><option v-for="(month, index) in months" :key="month" :value="index + 1">{{ month }}</option></select></label>
