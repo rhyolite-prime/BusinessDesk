@@ -39,6 +39,13 @@ RELATIONS = (
     ('PayMonthlyResults', 'getFloatTransaction', 'PayFloatTransactions', 'pay_float_transactions', 'floatTransactionId_'),
     ('PayFloatTransactions', 'getFloatAccount', 'PayFloatAccounts', 'pay_float_accounts', 'floatAccountId_'),
     ('PayFloatTransactions', 'getProcessRun', 'PayProcessRuns', 'pay_process_runs', 'processRunId_'),
+    # Payroll monthly ledger and posted-month archive tables (migration 068).
+    ('PayMonthlyLedger', 'getEmployee', 'HrEmployeeBiodata', 'hr_employee_biodata', 'employeeId_'),
+    ('PayMonthlyLedger', 'getProcessRun', 'PayProcessRuns', 'pay_process_runs', 'processRunId_'),
+    ('PayMonthlyResultsHist', 'getEmployee', 'HrEmployeeBiodata', 'hr_employee_biodata', 'employeeId_'),
+    ('PayMonthlyResultsHist', 'getProcessRun', 'PayProcessRuns', 'pay_process_runs', 'processRunId_'),
+    ('PayMonthlyLedgerHist', 'getEmployee', 'HrEmployeeBiodata', 'hr_employee_biodata', 'employeeId_'),
+    ('PayMonthlyLedgerHist', 'getProcessRun', 'PayProcessRuns', 'pay_process_runs', 'processRunId_'),
 )
 
 

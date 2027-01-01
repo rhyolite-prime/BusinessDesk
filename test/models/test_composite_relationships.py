@@ -153,7 +153,15 @@ class CompositeRelationshipTests(unittest.TestCase):
             folder = Path(tmp)
             fixture(folder)
             repair.repair(folder)
-            for model in ('PaySalaryIncrementHistory', 'PayMonthlyResults', 'PayFloatTransactions', 'PayProcessRuns'):
+            for model in (
+                'PaySalaryIncrementHistory',
+                'PayMonthlyResults',
+                'PayFloatTransactions',
+                'PayProcessRuns',
+                'PayMonthlyLedger',
+                'PayMonthlyResultsHist',
+                'PayMonthlyLedgerHist',
+            ):
                 header = (folder / f'{model}.h').read_text()
                 source = (folder / f'{model}.cc').read_text()
                 # Only the genuine tenant relationship survives; the parent
@@ -268,6 +276,18 @@ class CompositeRelationshipTests(unittest.TestCase):
                 rf'FOREIGN KEY \(tenant_id, {column}\)\s+'
                 rf'REFERENCES {target} \(tenant_id, id\)',
             )
+        monthly_ledger = (ROOT / 'database/migrations/068_payroll_monthly_ledger.sql').read_text()
+        for source_table in ('pay_monthly_ledger', 'pay_monthly_results_hist', 'pay_monthly_ledger_hist'):
+            table_sql = monthly_ledger.split(f'CREATE TABLE {source_table} (', 1)[1].split('\n);', 1)[0]
+            for column, target in (
+                ('employee_id', 'hr_employee_biodata'),
+                ('process_run_id', 'pay_process_runs'),
+            ):
+                self.assertRegex(
+                    table_sql,
+                    rf'FOREIGN KEY \(tenant_id, {column}\)\s+'
+                    rf'REFERENCES {target} \(tenant_id, id\)',
+                )
 
 
 if __name__ == '__main__':
