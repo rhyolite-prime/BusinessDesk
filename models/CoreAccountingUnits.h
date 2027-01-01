@@ -43,6 +43,8 @@ namespace BusinessDesk
 
 class CoreCurrencies;
 
+class CoreIndustryClassifications;
+
 
 class CoreAccountingUnits
 {
@@ -64,6 +66,7 @@ class CoreAccountingUnits
         static const std::string _is_deleted;
         static const std::string _deleted_at;
         static const std::string _deleted_by_user_id;
+        static const std::string _industry_classification_id;
 
     };
 
@@ -254,9 +257,18 @@ class CoreAccountingUnits
     void setDeletedByUserId(std::string &&pDeletedByUserId) noexcept;
     void setDeletedByUserIdToNull() noexcept;
 
+    /**  For column industry_classification_id  */
+    ///Get the value of the column industry_classification_id, returns the default value if the column is null
+    const std::string &getValueOfIndustryClassificationId() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getIndustryClassificationId() const noexcept;
+    ///Set the value of the column industry_classification_id
+    void setIndustryClassificationId(const std::string &pIndustryClassificationId) noexcept;
+    void setIndustryClassificationId(std::string &&pIndustryClassificationId) noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 15;  }
+
+    static size_t getColumnNumber() noexcept {  return 16;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -268,6 +280,11 @@ class CoreAccountingUnits
     void getCoreCurrencies(const drogon::orm::DbClientPtr &clientPtr,
                            const std::function<void(CoreCurrencies)> &rcb,
                            const drogon::orm::ExceptionCallback &ecb) const;
+
+    CoreIndustryClassifications getCoreIndustryClassifications(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getCoreIndustryClassifications(const drogon::orm::DbClientPtr &clientPtr,
+                                        const std::function<void(CoreIndustryClassifications)> &rcb,
+                                        const drogon::orm::ExceptionCallback &ecb) const;
 
   private:
     friend drogon::orm::Mapper<CoreAccountingUnits>;
@@ -299,6 +316,7 @@ class CoreAccountingUnits
     std::shared_ptr<bool> isDeleted_;
     std::shared_ptr<::trantor::Date> deletedAt_;
     std::shared_ptr<std::string> deletedByUserId_;
+    std::shared_ptr<std::string> industryClassificationId_;
 
     struct MetaData
     {
@@ -311,7 +329,7 @@ class CoreAccountingUnits
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[15]={ false };
+    bool dirtyFlag_[16]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -429,6 +447,12 @@ class CoreAccountingUnits
         if(dirtyFlag_[14])
         {
             sql += "deleted_by_user_id,";
+            ++parametersCount;
+        }
+
+        if(dirtyFlag_[15])
+        {
+            sql += "industry_classification_id,";
             ++parametersCount;
         }
 
@@ -588,6 +612,14 @@ class CoreAccountingUnits
         }
 
         if(dirtyFlag_[14])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[15])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
