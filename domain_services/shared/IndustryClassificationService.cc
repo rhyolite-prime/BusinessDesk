@@ -153,8 +153,6 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,const std::string &operati
         co_return fail("forbidden","The industry classification catalogue is host-managed.");
     if(operation=="list"){
         page=std::clamp(page,1,1000000);size=std::clamp(size,1,200);
-        const auto maximum=std::to_string(size);
-        (void)maximum;
         const std::string filter=host?"":" AND i.is_active=true";
         const auto counted=co_await db->execSqlCoro(
             std::string("SELECT count(*) AS total FROM core_industry_classifications i WHERE i.is_deleted=false")+
@@ -164,8 +162,11 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db,const std::string &operati
         const std::string sql=std::string("SELECT ")+listColumns+listFrom+
             " WHERE i.is_deleted=false"+filter+
             " AND ($1::text='' OR i.code ILIKE '%'||$1||'%' OR i.name ILIKE '%'||$1||'%')"
-            " ORDER BY i.sort_order,i.code LIMIT $2 OFFSET $3";
-        const auto rows=co_await db->execSqlCoro(sql,query,size,static_cast<int>((page-1)*size));
+            " ORDER BY i.sort_order,i.code LIMIT $2::bigint OFFSET $3::bigint";
+        // LIMIT and OFFSET are bigint on the server, so bind 64-bit values to match the wire format.
+        const int64_t limit=size;
+        const int64_t offset=(static_cast<int64_t>(page)-1)*limit;
+        const auto rows=co_await db->execSqlCoro(sql,query,limit,offset);
         result.result["data"]=Json::arrayValue;
         for(const auto &row:rows)result.result["data"].append(classificationRow(row,host));
         result.result["totalCount"]=Json::UInt64(total);
