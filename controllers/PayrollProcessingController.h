@@ -47,6 +47,27 @@ public:
   ADD_METHOD_TO(PayrollProcessingController::runSchedule,
                 "/api/v1/payroll-processing/schedules/{1}/run-now",
                 drogon::Post, "TenantJwtAuthFilter");
+  ADD_METHOD_TO(PayrollProcessingController::specialEarnings,
+                "/api/v1/payroll-processing/special-earnings", drogon::Get,
+                "TenantJwtAuthFilter");
+  ADD_METHOD_TO(PayrollProcessingController::saveSpecialEarning,
+                "/api/v1/payroll-processing/special-earnings", drogon::Post,
+                "TenantJwtAuthFilter");
+  ADD_METHOD_TO(PayrollProcessingController::specialEarning,
+                "/api/v1/payroll-processing/special-earnings/{1}", drogon::Get,
+                "TenantJwtAuthFilter");
+  ADD_METHOD_TO(PayrollProcessingController::updateSpecialEarning,
+                "/api/v1/payroll-processing/special-earnings/{1}", drogon::Put,
+                "TenantJwtAuthFilter");
+  ADD_METHOD_TO(PayrollProcessingController::deleteSpecialEarning,
+                "/api/v1/payroll-processing/special-earnings/{1}",
+                drogon::Delete, "TenantJwtAuthFilter");
+  ADD_METHOD_TO(PayrollProcessingController::previewSpecialEarning,
+                "/api/v1/payroll-processing/special-earnings/{1}/preview",
+                drogon::Post, "TenantJwtAuthFilter");
+  ADD_METHOD_TO(PayrollProcessingController::processSpecialEarning,
+                "/api/v1/payroll-processing/special-earnings/{1}/process",
+                drogon::Post, "TenantJwtAuthFilter");
   ADD_METHOD_TO(PayrollProcessingController::floatAccount,
                 "/api/v1/payroll-float/account", drogon::Get,
                 "TenantJwtAuthFilter");
@@ -89,6 +110,20 @@ public:
   deleteSchedule(drogon::HttpRequestPtr req, std::string id);
   drogon::Task<drogon::HttpResponsePtr>
   runSchedule(drogon::HttpRequestPtr req, std::string id);
+  drogon::Task<drogon::HttpResponsePtr>
+  specialEarnings(drogon::HttpRequestPtr req);
+  drogon::Task<drogon::HttpResponsePtr>
+  saveSpecialEarning(drogon::HttpRequestPtr req);
+  drogon::Task<drogon::HttpResponsePtr>
+  specialEarning(drogon::HttpRequestPtr req, std::string id);
+  drogon::Task<drogon::HttpResponsePtr>
+  updateSpecialEarning(drogon::HttpRequestPtr req, std::string id);
+  drogon::Task<drogon::HttpResponsePtr>
+  deleteSpecialEarning(drogon::HttpRequestPtr req, std::string id);
+  drogon::Task<drogon::HttpResponsePtr>
+  previewSpecialEarning(drogon::HttpRequestPtr req, std::string id);
+  drogon::Task<drogon::HttpResponsePtr>
+  processSpecialEarning(drogon::HttpRequestPtr req, std::string id);
   drogon::Task<drogon::HttpResponsePtr> floatAccount(drogon::HttpRequestPtr req);
   drogon::Task<drogon::HttpResponsePtr>
   floatTransactions(drogon::HttpRequestPtr req);
