@@ -5,6 +5,7 @@ definePageMeta({ layout: 'admin-ledger' })
 useHead({ title: 'Provision business' })
 
 interface Currency { id: string; code: string; name: string }
+interface IndustryClassification { id: string; code: string; name: string; description?: string; isActive?: boolean; template?: { id: string; templateVersion: number } | null }
 interface ProvisionResult {
   id: string
   code: string
@@ -29,12 +30,15 @@ const saving = ref(false)
 const error = ref('')
 const currencies = ref<Currency[]>([])
 const currencyLoading = ref(true)
+const classifications = ref<IndustryClassification[]>([])
+const classificationLoading = ref(true)
 const result = ref<ProvisionResult | null>(null)
 
 const form = reactive({
   code: '',
   name: '',
   baseCurrencyId: '',
+  industryClassificationId: '',
   timeZone: 'UTC',
   fiscalYearStartMonth: 1,
 })
@@ -69,8 +73,23 @@ async function loadCurrencies() {
   finally { currencyLoading.value = false }
 }
 
+async function loadClassifications() {
+  classificationLoading.value = true
+  try {
+    const result = await request<{ data: IndustryClassification[] }>('/api/shared/industry-classifications', {
+      query: { pageNo: 1, pageSize: 100, query: '' },
+    })
+    classifications.value = (result.data || []).filter((item) => item.isActive !== false)
+    // The business is always linked to a classification; preselect the first
+    // selectable one so a quick wizard run never creates an unlinked business.
+    if (!form.industryClassificationId && classifications.value.length) form.industryClassificationId = classifications.value[0]!.id
+  } catch (e: any) { error.value = errorMessage(e) }
+  finally { classificationLoading.value = false }
+}
+
 onMounted(() => {
   void loadCurrencies()
+  void loadClassifications()
   void loadBusinesses()
 })
 
@@ -78,6 +97,7 @@ function validateStep1(): string {
   if (!form.code.trim() || form.code.trim().length > 40) return 'Enter a business code (max 40 characters).'
   if (!form.name.trim() || form.name.trim().length > 160) return 'Enter a business name (max 160 characters).'
   if (!form.baseCurrencyId) return 'Select a base currency.'
+  if (!form.industryClassificationId) return 'Select the industry classification this business belongs to.'
   try { new Intl.DateTimeFormat('en', { timeZone: form.timeZone.trim() }).format() }
   catch { return 'Enter a valid IANA time zone, for example Africa/Accra.' }
   if (chartChoice.value === 'clone' && !sourceUnitId.value) return 'Choose the business to clone the chart from.'
@@ -103,6 +123,7 @@ async function submit() {
       code: form.code.trim(),
       name: form.name.trim(),
       baseCurrencyId: form.baseCurrencyId,
+      industryClassificationId: form.industryClassificationId,
       timeZone: form.timeZone.trim(),
       fiscalYearStartMonth: form.fiscalYearStartMonth,
       isActive: true,
@@ -163,6 +184,15 @@ function openBooks() {
             <option value="" disabled>{{ currencyLoading ? 'Loading currencies…' : 'Select a currency' }}</option>
             <option v-for="currency in currencies" :key="currency.id" :value="currency.id">{{ currency.code }} — {{ currency.name }}</option>
           </select>
+        </label>
+        <label class="block text-sm">Industry classification
+          <select v-model="form.industryClassificationId" :disabled="classificationLoading" required class="mt-1 w-full rounded-lg border bg-white px-3 py-2 dark:bg-slate-950">
+            <option value="" disabled>{{ classificationLoading ? 'Loading classifications…' : 'Select a classification' }}</option>
+            <option v-for="classification in classifications" :key="classification.id" :value="classification.id">{{ classification.name }}</option>
+          </select>
+          <span class="mt-1 block text-xs text-slate-500">
+            Links the business to its Annual Report &amp; Financial Statements template. Host-managed: ask a host administrator for a new classification.
+          </span>
         </label>
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-sm">Time zone

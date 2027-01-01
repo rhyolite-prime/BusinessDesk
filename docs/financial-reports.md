@@ -1,5 +1,10 @@
 # General Ledger reports — AccountType only
 
+The Reports menu now holds **General Reports** (this screen, `/ledger/reports`)
+and **Annual Reports** (`/ledger/reports/annual`). The annual report binds a
+host-published template to the same posted balances; see
+[Industry classifications and Annual Reports](annual-reports.md).
+
 ## Classification and workflow
 
 All reports use the existing `AccountType` enum as their sole classification:
