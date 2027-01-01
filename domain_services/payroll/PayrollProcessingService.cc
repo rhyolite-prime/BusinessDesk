@@ -13,6 +13,15 @@
 //   3. Re-processing a month soft deletes the previous live result set (the
 //      legacy engine hard deleted every monthly row, including other periods).
 //
+// The itemised rows the legacy engine wrote into its Monthly* tables
+// (MonthlyAllowance, MonthlyDeduction, ...) land in pay_monthly_ledger
+// (migration 068), one typed row per line; the legacy monthly table names and
+// Paymaster remain available as compatibility views over it and
+// pay_monthly_results. Posting a run archives that month: the posted run's
+// live rows are copied into pay_monthly_results_hist / pay_monthly_ledger_hist
+// in the posting transaction (PostPayroll parity), and the float payout keeps
+// the archive's payment state in step.
+//
 
 #include "PayrollProcessingService.h"
 #include "PayrollProcessingInternal.h"
@@ -752,6 +761,8 @@ struct AllowanceInput {
   double percentageBasic = 0;
   double maximumAmount = 0;
   bool prorate = false;
+  std::string typeId;
+  std::string typeName;
 };
 
 struct OvertimeInput {
@@ -762,6 +773,104 @@ struct OvertimeInput {
   bool hasRate = false;
   double factor = 1.0;
   double maximumAmount = 0;
+  std::string typeId;
+  std::string typeName;
+};
+
+// Itemised monthly lines. The legacy ProcessPayManager wrote one row per
+// allowance/deduction/relief/loan/advance/bonus in its Monthly* tables; these
+// carry the same rows into pay_monthly_ledger (migration 068) so the monthly
+// reports can rebuild every line instead of only the summary totals.
+struct BikItem {
+  std::string typeId;
+  std::string typeName;
+  double amount = 0;
+};
+
+struct ReliefItem {
+  std::string typeId;
+  std::string typeName;
+  double amount = 0;
+};
+
+struct DeductionItem {
+  std::string typeId;
+  std::string typeName;
+  double amount = 0;
+  double employerAmount = 0;
+};
+
+struct OnetimeDeductionItem {
+  std::string typeId;
+  std::string typeName;
+  double amount = 0;
+};
+
+struct LoanItem {
+  std::string loanId;
+  std::string loanTypeId;
+  std::string loanTypeName;
+  std::string scheduleId;
+  std::string scheduleDate;
+  double amount = 0;
+  double openingBalance = 0;
+  double closingBalance = 0;
+  double monthlyPayment = 0;
+  double principalPayment = 0;
+  double interestPayment = 0;
+  double principalBalance = 0;
+  double interestPlusPrincipalBalance = 0;
+  int period = 0;
+};
+
+struct AdvanceItem {
+  std::string loanTypeId;
+  std::string loanTypeName;
+  std::string loanDate;
+  double amount = 0;
+};
+
+struct BonusItem {
+  std::string earningTypeId;
+  std::string earningTypeName;
+  double amount = 0;
+  bool taxable = false;
+  bool ssf = false;
+  bool providentFund = false;
+  int allowanceDays = 0;
+};
+
+// One pay_monthly_ledger row. The wide column set mirrors the union of the
+// legacy Monthly* tables; entry_type says which legacy table the row belongs
+// to, and the compatibility views filter on it.
+struct LedgerEntry {
+  std::string entryType;
+  std::string entryTypeId;
+  std::string entryTypeName;
+  std::string description;
+  double amount = 0;
+  double employerAmount = 0;
+  bool taxable = false;
+  bool ssf = false;
+  bool providentFund = false;
+  int allowanceDays = 0;
+  bool isMonthly = false;
+  bool isSpecialEarning = false;
+  double overtimeHours = 0;
+  int loanPeriod = 0;
+  double openingBalance = 0;
+  double closingBalance = 0;
+  double monthlyPayment = 0;
+  double principalPayment = 0;
+  double interestPayment = 0;
+  double principalBalance = 0;
+  double interestPlusPrincipalBalance = 0;
+  std::string scheduleDate;
+  std::string employeeLoanId;
+  std::string scheduleId;
+  std::string loanTypeId;
+  std::string loanDate;
+  int sortOrder = 0;
 };
 
 struct EmployeeCalc {
@@ -798,6 +907,13 @@ struct EmployeeCalc {
   double superEmployerPct = 0;
   std::vector<AllowanceInput> allowances;
   std::vector<OvertimeInput> overtime;
+  std::vector<BikItem> biks;
+  std::vector<ReliefItem> reliefItems;
+  std::vector<DeductionItem> deductions;
+  std::vector<OnetimeDeductionItem> onetimeDeductions;
+  std::vector<LoanItem> loans;
+  std::vector<AdvanceItem> advances;
+  std::vector<BonusItem> bonuses;
   double oneTimeTaxable = 0;
   double oneTimeNonTaxable = 0;
   double benefitsInKind = 0;
@@ -806,6 +922,47 @@ struct EmployeeCalc {
   double loanDeduction = 0;
   double advanceDeduction = 0;
 };
+
+Json::Value ledgerEntryJson(const EmployeeCalc &employee,
+                            const LedgerEntry &entry) {
+  Json::Value j;
+  j["employeeId"] = employee.employeeId;
+  j["employeeIdentifier"] = employee.employeeIdentifier;
+  j["employeeName"] = employee.employeeName;
+  j["categoryName"] = employee.categoryName;
+  j["departmentName"] = employee.departmentName;
+  j["entryType"] = entry.entryType;
+  j["entryTypeId"] = entry.entryTypeId;
+  j["entryTypeName"] = entry.entryTypeName;
+  j["description"] = entry.description;
+  j["amount"] = moneyValue(entry.amount);
+  j["employerAmount"] = moneyValue(entry.employerAmount);
+  j["taxable"] = entry.taxable;
+  j["ssf"] = entry.ssf;
+  j["providentFund"] = entry.providentFund;
+  j["allowanceDays"] = entry.allowanceDays;
+  j["isMonthly"] = entry.isMonthly;
+  j["isSpecialEarning"] = entry.isSpecialEarning;
+  j["overtimeHours"] = moneyValue(entry.overtimeHours);
+  j["loanPeriod"] = entry.loanPeriod;
+  j["openingBalance"] = moneyValue(entry.openingBalance);
+  j["closingBalance"] = moneyValue(entry.closingBalance);
+  j["monthlyPayment"] = moneyValue(entry.monthlyPayment);
+  j["principalPayment"] = moneyValue(entry.principalPayment);
+  j["interestPayment"] = moneyValue(entry.interestPayment);
+  j["principalBalance"] = moneyValue(entry.principalBalance);
+  j["interestPlusPrincipalBalance"] =
+      moneyValue(entry.interestPlusPrincipalBalance);
+  j["scheduleDate"] = entry.scheduleDate;
+  j["employeeLoanId"] = entry.employeeLoanId;
+  j["scheduleId"] = entry.scheduleId;
+  j["loanTypeId"] = entry.loanTypeId;
+  j["loanDate"] = entry.loanDate;
+  j["currencyId"] = employee.currencyId;
+  j["sortOrder"] = entry.sortOrder;
+  return j;
+}
+
 
 std::string employeeName(const Row &row) {
   std::string name;
@@ -900,6 +1057,7 @@ Json::Value linesFor(const EmployeeCalc &employee, const ComputedPay &pay,
   lines["allowances"] = Json::arrayValue;
   for (const auto &allowance : employee.allowances) {
     Json::Value item;
+    item["name"] = allowance.typeName;
     item["amount"] = moneyValue(allowance.amount);
     item["taxable"] = allowance.taxable;
     lines["allowances"].append(item);
@@ -1077,7 +1235,9 @@ drogon::Task<dto::BaseApiResponse> processRun(
   const auto allowanceRows = co_await exec(
       db,
       "SELECT a.employee_id::text AS employee_id, a.amount::text AS amount, "
-      "a.taxable, a.is_monthly, a.allowance_days, "
+      "a.taxable, a.is_monthly, a.ssf, a.provident_fund, a.allowance_days, "
+      "a.allowance_type_id::text AS allowance_type_id, "
+      "COALESCE(t.name,'') AS allowance_type_name, "
       "COALESCE(r.fixed_amount,false) AS fixed_amount, "
       "COALESCE(r.amount,0)::text AS rate_amount, "
       "COALESCE(r.percentage_basic,0)::text AS percentage_basic, "
@@ -1085,6 +1245,9 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "COALESCE(r.prorate,false) AS prorate "
       "FROM pay_employee_allowances a JOIN hr_employee_biodata e ON "
       "e.id=a.employee_id AND e.tenant_id=a.tenant_id "
+      "LEFT JOIN pay_allowance_types t ON t.id=a.allowance_type_id AND "
+      "t.tenant_id=a.tenant_id AND t.accounting_unit_id=a.accounting_unit_id "
+      "AND t.is_deleted=false "
       "LEFT JOIN LATERAL (SELECT r.* FROM pay_allowance_rates r WHERE "
       "r.tenant_id=a.tenant_id AND r.accounting_unit_id=a.accounting_unit_id "
       "AND r.allowance_type_id=a.allowance_type_id AND r.is_deleted=false AND "
@@ -1107,6 +1270,10 @@ drogon::Task<dto::BaseApiResponse> processRun(
     a.percentageBasic = number(row, "percentage_basic");
     a.maximumAmount = number(row, "maximum_amount");
     a.prorate = row["prorate"].as<bool>();
+    a.ssf = row["ssf"].as<bool>();
+    a.providentFund = row["provident_fund"].as<bool>();
+    a.typeId = column(row, "allowance_type_id");
+    a.typeName = column(row, "allowance_type_name");
     employees[it->second].allowances.push_back(a);
   }
 
@@ -1114,8 +1281,15 @@ drogon::Task<dto::BaseApiResponse> processRun(
   const auto bonusRows = co_await exec(
       db,
       "SELECT b.employee_id::text AS employee_id, b.amount::text AS amount, "
-      "b.percentage::text AS percentage, b.is_fixed_amount, b.is_taxable "
-      "FROM pay_bonus_onetime_allowances b WHERE b.tenant_id=$1 AND "
+      "b.percentage::text AS percentage, b.is_fixed_amount, b.is_taxable, "
+      "b.is_ssf, b.is_pf, b.allowance_days, "
+      "b.allowance_type_id::text AS earning_type_id, "
+      "COALESCE(t.name,'') AS earning_type_name "
+      "FROM pay_bonus_onetime_allowances b "
+      "LEFT JOIN pay_allowance_types t ON t.id=b.allowance_type_id AND "
+      "t.tenant_id=b.tenant_id AND t.accounting_unit_id=b.accounting_unit_id "
+      "AND t.is_deleted=false "
+      "WHERE b.tenant_id=$1 AND "
       "b.accounting_unit_id=$2 AND b.is_deleted=false AND b.month=$3 AND "
       "b.year=$4",
       {tenant, unit, std::to_string(month), std::to_string(year)});
@@ -1133,13 +1307,24 @@ drogon::Task<dto::BaseApiResponse> processRun(
       e.oneTimeTaxable += amount;
     else
       e.oneTimeNonTaxable += amount;
+    BonusItem item;
+    item.earningTypeId = column(row, "earning_type_id");
+    item.earningTypeName = column(row, "earning_type_name");
+    item.amount = round2(amount);
+    item.taxable = row["is_taxable"].as<bool>();
+    item.ssf = row["is_ssf"].as<bool>();
+    item.providentFund = row["is_pf"].as<bool>();
+    item.allowanceDays = row["allowance_days"].as<int>();
+    e.bonuses.push_back(item);
   }
 
   // Benefits in kind only enter the tax base (they are not cash pay).
   const auto bikRows = co_await exec(
       db,
       "SELECT k.employee_id::text AS employee_id, k.amount::text AS amount, "
-      "t.taxable FROM pay_employee_benefits_in_kind k JOIN pay_bik_types t ON "
+      "k.benefit_in_kind_type_id::text AS benefit_in_kind_type_id, "
+      "t.name AS benefit_in_kind_type_name, t.taxable "
+      "FROM pay_employee_benefits_in_kind k JOIN pay_bik_types t ON "
       "t.id=k.benefit_in_kind_type_id AND t.is_deleted=false "
       "WHERE k.tenant_id=$1 AND k.accounting_unit_id=$2 AND k.is_deleted=false",
       {tenant, unit});
@@ -1147,84 +1332,183 @@ drogon::Task<dto::BaseApiResponse> processRun(
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end() || !row["taxable"].as<bool>())
       continue;
-    employees[it->second].benefitsInKind += number(row, "amount");
+    auto &e = employees[it->second];
+    e.benefitsInKind += number(row, "amount");
+    BikItem item;
+    item.typeId = column(row, "benefit_in_kind_type_id");
+    item.typeName = column(row, "benefit_in_kind_type_name");
+    item.amount = round2(number(row, "amount"));
+    e.biks.push_back(item);
   }
 
   const auto reliefRows = co_await exec(
       db,
-      "SELECT employee_id::text AS employee_id, amount::text AS amount FROM "
-      "pay_employee_reliefs WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
-      "is_deleted=false",
+      "SELECT r.employee_id::text AS employee_id, r.amount::text AS amount, "
+      "r.relief_type_id::text AS relief_type_id, "
+      "COALESCE(t.name,'') AS relief_type_name "
+      "FROM pay_employee_reliefs r "
+      "LEFT JOIN pay_tax_reliefs t ON t.id=r.relief_type_id AND "
+      "t.tenant_id=r.tenant_id AND t.accounting_unit_id=r.accounting_unit_id "
+      "AND t.is_deleted=false "
+      "WHERE r.tenant_id=$1 AND r.accounting_unit_id=$2 AND r.is_deleted=false",
       {tenant, unit});
   for (const auto &row : reliefRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
       continue;
-    employees[it->second].reliefs += number(row, "amount");
+    auto &e = employees[it->second];
+    e.reliefs += number(row, "amount");
+    ReliefItem item;
+    item.typeId = column(row, "relief_type_id");
+    item.typeName = column(row, "relief_type_name");
+    item.amount = round2(number(row, "amount"));
+    e.reliefItems.push_back(item);
   }
 
   const auto deductionRows = co_await exec(
       db,
-      "SELECT employee_id::text AS employee_id, amount::text AS amount FROM "
-      "pay_employee_deductions WHERE tenant_id=$1 AND accounting_unit_id=$2 "
-      "AND is_deleted=false",
+      "SELECT d.employee_id::text AS employee_id, d.amount::text AS amount, "
+      "d.employer_amount::text AS employer_amount, "
+      "d.deduction_type_id::text AS deduction_type_id, "
+      "COALESCE(t.name,'') AS deduction_type_name "
+      "FROM pay_employee_deductions d "
+      "LEFT JOIN pay_deduction_types t ON t.id=d.deduction_type_id AND "
+      "t.tenant_id=d.tenant_id AND t.accounting_unit_id=d.accounting_unit_id "
+      "AND t.is_deleted=false "
+      "WHERE d.tenant_id=$1 AND d.accounting_unit_id=$2 AND d.is_deleted=false",
       {tenant, unit});
   for (const auto &row : deductionRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
       continue;
-    employees[it->second].otherDeductions += number(row, "amount");
+    auto &e = employees[it->second];
+    e.otherDeductions += number(row, "amount");
+    DeductionItem item;
+    item.typeId = column(row, "deduction_type_id");
+    item.typeName = column(row, "deduction_type_name");
+    item.amount = round2(number(row, "amount"));
+    item.employerAmount = round2(number(row, "employer_amount"));
+    e.deductions.push_back(item);
   }
 
   const auto onetimeDeductionRows = co_await exec(
       db,
-      "SELECT employee_id::text AS employee_id, amount::text AS amount, "
-      "percentage::text AS percentage, is_fixed_amount FROM "
-      "pay_employee_onetime_deductions WHERE tenant_id=$1 AND "
-      "accounting_unit_id=$2 AND is_deleted=false AND month=$3 AND year=$4",
+      "SELECT o.employee_id::text AS employee_id, o.amount::text AS amount, "
+      "o.percentage::text AS percentage, o.is_fixed_amount, "
+      "o.deduction_type_id::text AS deduction_type_id, "
+      "COALESCE(t.name,'') AS deduction_type_name "
+      "FROM pay_employee_onetime_deductions o "
+      "LEFT JOIN pay_deduction_types t ON t.id=o.deduction_type_id AND "
+      "t.tenant_id=o.tenant_id AND t.accounting_unit_id=o.accounting_unit_id "
+      "AND t.is_deleted=false "
+      "WHERE o.tenant_id=$1 AND "
+      "o.accounting_unit_id=$2 AND o.is_deleted=false AND o.month=$3 AND "
+      "o.year=$4",
       {tenant, unit, std::to_string(month), std::to_string(year)});
   for (const auto &row : onetimeDeductionRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
       continue;
     auto &e = employees[it->second];
-    e.otherDeductions +=
+    const double amount =
         row["is_fixed_amount"].as<bool>()
             ? number(row, "amount")
             : e.monthlySalary * number(row, "percentage") / 100.0;
+    e.otherDeductions += amount;
+    OnetimeDeductionItem item;
+    item.typeId = column(row, "deduction_type_id");
+    item.typeName = column(row, "deduction_type_name");
+    item.amount = round2(amount);
+    e.onetimeDeductions.push_back(item);
   }
 
   // Approved loan recoveries, capped by the outstanding balance.
   const auto loanRows = co_await exec(
       db,
-      "SELECT employee_id::text AS employee_id, "
-      "COALESCE(SUM(monthly_deduction),0)::text AS monthly, "
-      "COALESCE(SUM(current_balance),0)::text AS balance FROM "
-      "pay_employee_loans WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
-      "is_deleted=false AND is_approved=true AND status='Approved' GROUP BY "
-      "employee_id",
+      "SELECT l.employee_id::text AS employee_id, l.id::text AS loan_id, "
+      "l.loan_type_id::text AS loan_type_id, "
+      "COALESCE(lt.name,'') AS loan_type_name, "
+      "l.monthly_deduction::text AS monthly_deduction, "
+      "l.current_balance::text AS current_balance, "
+      "l.next_deduction::text AS next_deduction, "
+      "COALESCE(s.id::text,'') AS schedule_id, "
+      "COALESCE(s.schedule_date::text,'') AS schedule_date, "
+      "COALESCE(s.monthly_payment,0)::text AS schedule_monthly_payment, "
+      "COALESCE(s.principal_payment,0)::text AS principal_payment, "
+      "COALESCE(s.interest_payment,0)::text AS interest_payment, "
+      "COALESCE(s.principal_balance,0)::text AS principal_balance, "
+      "COALESCE(s.interest_plus_principal_balance,0)::text AS "
+      "interest_plus_principal_balance "
+      "FROM pay_employee_loans l "
+      "JOIN pay_loan_types lt ON lt.id=l.loan_type_id AND "
+      "lt.tenant_id=l.tenant_id AND lt.accounting_unit_id=l.accounting_unit_id "
+      "AND lt.is_deleted=false "
+      "LEFT JOIN LATERAL (SELECT s.* FROM pay_loan_repayment_schedules s "
+      "WHERE s.tenant_id=l.tenant_id AND s.employee_loan_id=l.id AND "
+      "s.period=l.next_deduction AND s.is_deleted=false "
+      "ORDER BY s.created_at LIMIT 1) s ON true "
+      "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND "
+      "l.is_deleted=false AND l.is_approved=true AND l.status='Approved'",
       {tenant, unit});
   for (const auto &row : loanRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
       continue;
-    employees[it->second].loanDeduction =
-        std::min(number(row, "monthly"), number(row, "balance"));
+    auto &e = employees[it->second];
+    const double monthly = number(row, "monthly_deduction");
+    const double balance = number(row, "current_balance");
+    const double amount = std::min(monthly, balance);
+    e.loanDeduction += amount;
+    const double scheduleClosing =
+        number(row, "interest_plus_principal_balance");
+    LoanItem item;
+    item.loanId = column(row, "loan_id");
+    item.loanTypeId = column(row, "loan_type_id");
+    item.loanTypeName = column(row, "loan_type_name");
+    item.scheduleId = column(row, "schedule_id");
+    item.scheduleDate = column(row, "schedule_date");
+    item.amount = round2(amount);
+    item.openingBalance = round2(balance);
+    item.closingBalance = round2(scheduleClosing > 0
+                                    ? scheduleClosing
+                                    : std::max(0.0, balance - amount));
+    item.monthlyPayment = round2(number(row, "schedule_monthly_payment") > 0
+                                     ? number(row, "schedule_monthly_payment")
+                                     : monthly);
+    item.principalPayment = round2(number(row, "principal_payment"));
+    item.interestPayment = round2(number(row, "interest_payment"));
+    item.principalBalance = round2(number(row, "principal_balance"));
+    item.interestPlusPrincipalBalance = round2(scheduleClosing);
+    item.period = static_cast<int>(number(row, "next_deduction"));
+    e.loans.push_back(item);
   }
 
   const auto advanceRows = co_await exec(
       db,
-      "SELECT employee_id::text AS employee_id, "
-      "COALESCE(SUM(amount),0)::text AS amount FROM "
-      "pay_employee_salary_advances WHERE tenant_id=$1 AND "
-      "accounting_unit_id=$2 AND is_deleted=false AND is_approved=true AND "
-      "is_paid=false GROUP BY employee_id",
+      "SELECT a.employee_id::text AS employee_id, a.amount::text AS amount, "
+      "a.loan_date::text AS loan_date, "
+      "a.loan_type_id::text AS loan_type_id, "
+      "COALESCE(lt.name,'') AS loan_type_name "
+      "FROM pay_employee_salary_advances a "
+      "LEFT JOIN pay_loan_types lt ON lt.id=a.loan_type_id AND "
+      "lt.tenant_id=a.tenant_id AND lt.accounting_unit_id=a.accounting_unit_id "
+      "AND lt.is_deleted=false "
+      "WHERE a.tenant_id=$1 AND "
+      "a.accounting_unit_id=$2 AND a.is_deleted=false AND a.is_approved=true "
+      "AND a.is_paid=false",
       {tenant, unit});
   for (const auto &row : advanceRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
       continue;
-    employees[it->second].advanceDeduction = number(row, "amount");
+    auto &e = employees[it->second];
+    e.advanceDeduction += number(row, "amount");
+    AdvanceItem item;
+    item.loanTypeId = column(row, "loan_type_id");
+    item.loanTypeName = column(row, "loan_type_name");
+    item.loanDate = column(row, "loan_date");
+    item.amount = round2(number(row, "amount"));
+    e.advances.push_back(item);
   }
 
   // Overtime for the period.
@@ -1232,11 +1516,16 @@ drogon::Task<dto::BaseApiResponse> processRun(
       db,
       "SELECT t.employee_id::text AS employee_id, "
       "t.overtime_hours::text AS hours, t.overtime_minutes::text AS minutes, "
-      "t.taxable, COALESCE(r.is_factor,false) AS is_factor, "
+      "t.taxable, t.overtime_type_id::text AS overtime_type_id, "
+      "COALESCE(ot.name,'') AS overtime_type_name, "
+      "COALESCE(r.is_factor,false) AS is_factor, "
       "COALESCE(r.factor,0)::text AS factor, "
       "COALESCE(r.maximum_amount,0)::text AS maximum_amount, "
       "(r.id IS NOT NULL) AS has_rate "
       "FROM pay_overtime_timesheets t "
+      "LEFT JOIN pay_overtime_types ot ON ot.id=t.overtime_type_id AND "
+      "ot.tenant_id=t.tenant_id AND ot.accounting_unit_id=t.accounting_unit_id "
+      "AND ot.is_deleted=false "
       "JOIN hr_employee_biodata e ON e.id=t.employee_id AND "
       "e.tenant_id=t.tenant_id "
       "LEFT JOIN LATERAL (SELECT rr.* FROM pay_overtime_rates rr WHERE "
@@ -1261,11 +1550,14 @@ drogon::Task<dto::BaseApiResponse> processRun(
     if (entry.factor <= 0)
       entry.factor = 1.0;
     entry.maximumAmount = number(row, "maximum_amount");
+    entry.typeId = column(row, "overtime_type_id");
+    entry.typeName = column(row, "overtime_type_name");
     employees[it->second].overtime.push_back(entry);
   }
 
   // Assemble the result rows.
   Json::Value results(Json::arrayValue);
+  Json::Value ledgerRows(Json::arrayValue);
   double totalGross = 0, totalAllowances = 0, totalTaxable = 0, totalTax = 0;
   double totalSsnitEmployee = 0, totalSsnitEmployer = 0, totalPf = 0;
   double totalDeductions = 0, totalNet = 0, totalEmployerCost = 0;
@@ -1367,6 +1659,211 @@ drogon::Task<dto::BaseApiResponse> processRun(
     pay.net = round2(std::max(0.0, pay.gross - pay.totalDeductions));
     pay.employerCost = round2(pay.gross + pay.ssnitEmployer + pay.pfEmployer +
                               pay.superEmployer);
+
+    // ------------------------------------------------------------------
+    // Itemised monthly ledger rows (migration 068). These are the rows the
+    // legacy ProcessPayManager wrote one table at a time into the Monthly*
+    // tables; entry_type says which legacy table each row belongs to.
+    // ------------------------------------------------------------------
+    int sortOrder = 0;
+    auto pushLedger = [&](LedgerEntry entry) {
+      entry.sortOrder = sortOrder++;
+      ledgerRows.append(ledgerEntryJson(employee, entry));
+    };
+    auto legacyName = [](const std::string &name, const char *fallback) {
+      return name.empty() ? std::string(fallback) : name;
+    };
+
+    for (const auto &allowance : employee.allowances) {
+      const double amount = allowanceAmount(allowance, pay.basic, daysInPeriod);
+      if (amount <= 0)
+        continue;
+      LedgerEntry e;
+      e.entryType = "allowance";
+      e.entryTypeId = allowance.typeId;
+      e.entryTypeName = legacyName(allowance.typeName, "Allowance");
+      e.description = e.entryTypeName;
+      e.amount = round2(amount);
+      e.taxable = allowance.taxable;
+      e.ssf = allowance.ssf;
+      e.providentFund = allowance.providentFund;
+      e.allowanceDays = allowance.allowanceDays;
+      e.isMonthly = allowance.isMonthly;
+      pushLedger(e);
+    }
+    for (const auto &bonus : employee.bonuses) {
+      LedgerEntry e;
+      e.entryType = "bonus";
+      e.entryTypeId = bonus.earningTypeId;
+      e.entryTypeName = legacyName(bonus.earningTypeName, "Bonus");
+      e.description = e.entryTypeName;
+      e.amount = bonus.amount;
+      e.taxable = bonus.taxable;
+      e.ssf = bonus.ssf;
+      e.providentFund = bonus.providentFund;
+      e.allowanceDays = bonus.allowanceDays;
+      e.isSpecialEarning = true;
+      pushLedger(e);
+    }
+    for (const auto &entry : employee.overtime) {
+      const double hours = entry.hours + entry.minutes / 60.0;
+      const double amount =
+          overtimeAmount(entry, pay.basic, employee.dailyHours, daysInPeriod);
+      if (amount <= 0)
+        continue;
+      LedgerEntry e;
+      e.entryType = "overtime";
+      e.entryTypeId = entry.typeId;
+      e.entryTypeName = legacyName(entry.typeName, "Overtime");
+      e.description = e.entryTypeName;
+      e.amount = round2(amount);
+      e.taxable = entry.taxable;
+      e.overtimeHours = round2(hours);
+      pushLedger(e);
+    }
+    for (const auto &bik : employee.biks) {
+      LedgerEntry e;
+      e.entryType = "benefit_in_kind";
+      e.entryTypeId = bik.typeId;
+      e.entryTypeName = legacyName(bik.typeName, "Benefits in kind");
+      e.description = e.entryTypeName;
+      e.amount = bik.amount;
+      pushLedger(e);
+    }
+    for (const auto &relief : employee.reliefItems) {
+      LedgerEntry e;
+      e.entryType = "relief";
+      e.entryTypeId = relief.typeId;
+      e.entryTypeName = legacyName(relief.typeName, "Tax relief");
+      e.description = e.entryTypeName;
+      e.amount = relief.amount;
+      pushLedger(e);
+    }
+    // Recoveries and voluntary deductions are scaled when the gross cannot
+    // cover them; the ledger rows must keep summing to the summary columns,
+    // so the same scale is applied to the itemised rows.
+    const double rawLoan = employee.loanDeduction;
+    const double loanScale =
+        rawLoan > 0 && pay.loanDeduction < rawLoan ? pay.loanDeduction / rawLoan
+                                                   : 1.0;
+    for (const auto &loan : employee.loans) {
+      LedgerEntry e;
+      e.entryType = "loan_deduction";
+      e.employeeLoanId = loan.loanId;
+      e.scheduleId = loan.scheduleId;
+      e.loanTypeId = loan.loanTypeId;
+      e.entryTypeName = legacyName(loan.loanTypeName, "Loan");
+      e.description = e.entryTypeName;
+      e.amount = round2(loan.amount * loanScale);
+      e.loanPeriod = loan.period;
+      e.openingBalance = loan.openingBalance;
+      e.closingBalance =
+          loanScale < 1.0
+              ? round2(std::max(0.0, loan.openingBalance - e.amount))
+              : loan.closingBalance;
+      e.monthlyPayment = loan.monthlyPayment;
+      e.principalPayment = loan.principalPayment;
+      e.interestPayment = loan.interestPayment;
+      e.principalBalance = loan.principalBalance;
+      e.interestPlusPrincipalBalance = loan.interestPlusPrincipalBalance;
+      e.scheduleDate = loan.scheduleDate;
+      pushLedger(e);
+    }
+    const double rawAdvance = employee.advanceDeduction;
+    const double advanceScale =
+        rawAdvance > 0 && pay.advanceDeduction < rawAdvance
+            ? pay.advanceDeduction / rawAdvance
+            : 1.0;
+    for (const auto &advance : employee.advances) {
+      LedgerEntry e;
+      e.entryType = "salary_advance";
+      e.loanTypeId = advance.loanTypeId;
+      e.entryTypeName = legacyName(advance.loanTypeName, "Salary advance");
+      e.description = e.entryTypeName;
+      e.amount = round2(advance.amount * advanceScale);
+      e.loanDate = advance.loanDate;
+      pushLedger(e);
+    }
+    const double rawOther =
+        employee.otherDeductions > 0 ? employee.otherDeductions : 1.0;
+    const double otherScale =
+        employee.otherDeductions > 0 && pay.otherDeductions < rawOther
+            ? pay.otherDeductions / employee.otherDeductions
+            : 1.0;
+    for (const auto &deduction : employee.deductions) {
+      LedgerEntry e;
+      e.entryType = "deduction";
+      e.entryTypeId = deduction.typeId;
+      e.entryTypeName = legacyName(deduction.typeName, "Deduction");
+      e.description = e.entryTypeName;
+      e.amount = round2(deduction.amount * otherScale);
+      e.employerAmount = round2(deduction.employerAmount * otherScale);
+      pushLedger(e);
+    }
+    for (const auto &deduction : employee.onetimeDeductions) {
+      LedgerEntry e;
+      e.entryType = "onetime_deduction";
+      e.entryTypeId = deduction.typeId;
+      e.entryTypeName = legacyName(deduction.typeName, "One-time deduction");
+      e.description = e.entryTypeName;
+      e.amount = round2(deduction.amount * otherScale);
+      pushLedger(e);
+    }
+    if (pay.ssnitEmployee > 0 || pay.ssnitEmployer > 0) {
+      LedgerEntry e;
+      e.entryType = "ssnit";
+      e.entryTypeName = "Social security";
+      e.description = "Social security (employee)";
+      e.amount = pay.ssnitEmployee;
+      e.employerAmount = pay.ssnitEmployer;
+      e.ssf = true;
+      pushLedger(e);
+    }
+    if (pay.pfEmployee > 0 || pay.pfEmployer > 0) {
+      LedgerEntry e;
+      e.entryType = "provident_fund";
+      e.entryTypeName = "Provident fund";
+      e.description = "Provident fund (employee)";
+      e.amount = pay.pfEmployee;
+      e.employerAmount = pay.pfEmployer;
+      e.providentFund = true;
+      pushLedger(e);
+    }
+    if (pay.secondPfEmployee > 0) {
+      LedgerEntry e;
+      e.entryType = "second_provident_fund";
+      e.entryTypeName = "Second provident fund";
+      e.description = "Second provident fund (employee)";
+      e.amount = pay.secondPfEmployee;
+      e.providentFund = true;
+      pushLedger(e);
+    }
+    if (pay.superEmployee > 0 || pay.superEmployer > 0) {
+      LedgerEntry e;
+      e.entryType = "super_annuation";
+      e.entryTypeName = "Superannuation";
+      e.description = "Superannuation (employee)";
+      e.amount = pay.superEmployee;
+      e.employerAmount = pay.superEmployer;
+      e.providentFund = true;
+      pushLedger(e);
+    }
+    if (pay.incomeTax > 0) {
+      LedgerEntry e;
+      e.entryType = "irs_tax";
+      e.entryTypeName = "Income tax";
+      e.description = "Income tax";
+      e.amount = pay.incomeTax;
+      pushLedger(e);
+    }
+    if (pay.totalDeductions > 0) {
+      LedgerEntry e;
+      e.entryType = "cumulative_deduction";
+      e.entryTypeName = "Cumulative deduction";
+      e.description = "Total deductions";
+      e.amount = pay.totalDeductions;
+      pushLedger(e);
+    }
 
     Json::Value row;
     row["employeeId"] = employee.employeeId;
@@ -1483,6 +1980,13 @@ drogon::Task<dto::BaseApiResponse> processRun(
         "deleted_by_user_id=NULLIF($5,'')::uuid WHERE tenant_id=$1 AND "
         "accounting_unit_id=$2 AND month=$3 AND year=$4 AND is_deleted=false",
         clearArgs);
+    // Same for the itemised ledger rows of the previous live runs (068).
+    co_await exec(
+        tx,
+        "UPDATE pay_monthly_ledger SET is_deleted=true, deleted_at=now(), "
+        "deleted_by_user_id=NULLIF($5,'')::uuid WHERE tenant_id=$1 AND "
+        "accounting_unit_id=$2 AND month=$3 AND year=$4 AND is_deleted=false",
+        clearArgs);
 
     const std::vector<std::string> insertRunArgs{
         tenant,
@@ -1567,6 +2071,57 @@ drogon::Task<dto::BaseApiResponse> processRun(
         "\"bankName\" text,\"bankBranchName\" text,\"accountNumber\" text,"
         "lines jsonb)",
         resultArgs);
+
+    // Itemised monthly ledger rows (migration 068): the rows the legacy
+    // ProcessPayManager wrote into its Monthly* tables, one insert statement
+    // for the whole run. Written inside the same transaction as the summary
+    // rows so a run is always all-or-nothing.
+    if (ledgerRows.size() > 0) {
+      const std::vector<std::string> ledgerArgs{
+          jsonText(ledgerRows), tenant, unit, runId, std::to_string(month),
+          std::to_string(year), actorUserId};
+      co_await exec(
+          tx,
+          "INSERT INTO pay_monthly_ledger(tenant_id,accounting_unit_id,"
+          "process_run_id,employee_id,employee_identifier,employee_name,"
+          "category_name,department_name,month,year,entry_type,entry_type_id,"
+          "entry_type_name,description,amount,employer_amount,taxable,ssf,"
+          "provident_fund,allowance_days,is_monthly,is_special_earning,"
+          "overtime_hours,loan_period,opening_balance,closing_balance,"
+          "monthly_payment,principal_payment,interest_payment,"
+          "principal_balance,interest_plus_principal_balance,schedule_date,"
+          "employee_loan_id,employee_loan_repayment_schedule_id,loan_type_id,"
+          "loan_date,currency_id,sort_order,created_by_user_id) "
+          "SELECT $2::uuid,$3::uuid,$4::uuid,(v.\"employeeId\")::uuid,"
+          "v.\"employeeIdentifier\",v.\"employeeName\",v.\"categoryName\","
+          "v.\"departmentName\",$5::int,$6::int,v.\"entryType\","
+          "NULLIF(v.\"entryTypeId\",'')::uuid,v.\"entryTypeName\","
+          "v.\"description\",v.\"amount\",v.\"employerAmount\",v.\"taxable\","
+          "v.\"ssf\",v.\"providentFund\",v.\"allowanceDays\",v.\"isMonthly\","
+          "v.\"isSpecialEarning\",v.\"overtimeHours\",v.\"loanPeriod\","
+          "v.\"openingBalance\",v.\"closingBalance\",v.\"monthlyPayment\","
+          "v.\"principalPayment\",v.\"interestPayment\",v.\"principalBalance\","
+          "v.\"interestPlusPrincipalBalance\",NULLIF(v.\"scheduleDate\",'')::date,"
+          "NULLIF(v.\"employeeLoanId\",'')::uuid,"
+          "NULLIF(v.\"scheduleId\",'')::uuid,NULLIF(v.\"loanTypeId\",'')::uuid,"
+          "NULLIF(v.\"loanDate\",'')::date,NULLIF(v.\"currencyId\",'')::uuid,"
+          "v.\"sortOrder\",NULLIF($7,'')::uuid FROM jsonb_to_recordset($1::jsonb) "
+          "AS v(\"employeeId\" text,\"employeeIdentifier\" text,"
+          "\"employeeName\" text,\"categoryName\" text,\"departmentName\" text,"
+          "\"entryType\" text,\"entryTypeId\" text,\"entryTypeName\" text,"
+          "\"description\" text,\"amount\" numeric,\"employerAmount\" numeric,"
+          "\"taxable\" boolean,\"ssf\" boolean,\"providentFund\" boolean,"
+          "\"allowanceDays\" int,\"isMonthly\" boolean,"
+          "\"isSpecialEarning\" boolean,\"overtimeHours\" numeric,"
+          "\"loanPeriod\" int,\"openingBalance\" numeric,"
+          "\"closingBalance\" numeric,\"monthlyPayment\" numeric,"
+          "\"principalPayment\" numeric,\"interestPayment\" numeric,"
+          "\"principalBalance\" numeric,\"interestPlusPrincipalBalance\" numeric,"
+          "\"scheduleDate\" text,\"employeeLoanId\" text,\"scheduleId\" text,"
+          "\"loanTypeId\" text,\"loanDate\" text,\"currencyId\" text,"
+          "\"sortOrder\" int)",
+          ledgerArgs);
+    }
 
     const std::vector<std::string> finalArgs{runId,
                                              std::to_string(skippedCount)};
@@ -1659,7 +2214,8 @@ drogon::Task<dto::BaseApiResponse> processRun(
     LOG_ERROR << "Payroll processing failed for unit=" << unit << " "
               << month << "/" << year << ": " << e.what();
     co_return fail("database_error",
-                   "Payroll processing failed. Apply migration 067 and retry.");
+                   "Payroll processing failed. Apply migrations 067 and 068 "
+                   "and retry.");
   }
 }
 
@@ -2432,6 +2988,65 @@ PayrollProcessingService::execute(std::string resource, std::string action,
           item["accountNumber"] = column(line, "account_number");
           r.result["employees"].append(item);
         }
+        // Itemised monthly ledger rows for this run (068): the line data the
+        // legacy Monthly* tables carried, now one table filtered by run.
+        const auto ledgerLines = co_await exec(
+            db,
+            "SELECT employee_id::text AS employee_id, entry_type, "
+            "COALESCE(entry_type_id::text,'') AS entry_type_id, "
+            "entry_type_name, description, amount::text AS amount, "
+            "employer_amount::text AS employer_amount, taxable, ssf, "
+            "provident_fund, allowance_days, is_monthly, is_special_earning, "
+            "overtime_hours::text AS overtime_hours, loan_period, "
+            "opening_balance::text AS opening_balance, closing_balance::text AS "
+            "closing_balance, monthly_payment::text AS monthly_payment, "
+            "principal_payment::text AS principal_payment, "
+            "interest_payment::text AS interest_payment, "
+            "principal_balance::text AS principal_balance, "
+            "interest_plus_principal_balance::text AS "
+            "interest_plus_principal_balance, "
+            "COALESCE(schedule_date::text,'') AS schedule_date, "
+            "COALESCE(employee_loan_id::text,'') AS employee_loan_id, "
+            "COALESCE(loan_type_id::text,'') AS loan_type_id, "
+            "COALESCE(loan_date::text,'') AS loan_date, sort_order "
+            "FROM pay_monthly_ledger WHERE tenant_id=$1 AND "
+            "accounting_unit_id=$2 AND process_run_id=$3::uuid AND "
+            "is_deleted=false ORDER BY employee_id, sort_order LIMIT 5000",
+            params);
+        r.result["ledger"] = Json::arrayValue;
+        for (const auto &line : ledgerLines) {
+          Json::Value item;
+          item["employeeId"] = column(line, "employee_id");
+          item["entryType"] = column(line, "entry_type");
+          item["entryTypeId"] = column(line, "entry_type_id");
+          item["entryTypeName"] = column(line, "entry_type_name");
+          item["description"] = column(line, "description");
+          item["amount"] = moneyValue(number(line, "amount"));
+          item["employerAmount"] = moneyValue(number(line, "employer_amount"));
+          item["taxable"] = line["taxable"].as<bool>();
+          item["ssf"] = line["ssf"].as<bool>();
+          item["providentFund"] = line["provident_fund"].as<bool>();
+          item["allowanceDays"] = line["allowance_days"].as<int>();
+          item["isMonthly"] = line["is_monthly"].as<bool>();
+          item["isSpecialEarning"] = line["is_special_earning"].as<bool>();
+          item["overtimeHours"] = moneyValue(number(line, "overtime_hours"));
+          item["loanPeriod"] = line["loan_period"].as<int>();
+          item["openingBalance"] = moneyValue(number(line, "opening_balance"));
+          item["closingBalance"] = moneyValue(number(line, "closing_balance"));
+          item["monthlyPayment"] = moneyValue(number(line, "monthly_payment"));
+          item["principalPayment"] =
+              moneyValue(number(line, "principal_payment"));
+          item["interestPayment"] = moneyValue(number(line, "interest_payment"));
+          item["principalBalance"] = moneyValue(number(line, "principal_balance"));
+          item["interestPlusPrincipalBalance"] =
+              moneyValue(number(line, "interest_plus_principal_balance"));
+          item["scheduleDate"] = column(line, "schedule_date");
+          item["employeeLoanId"] = column(line, "employee_loan_id");
+          item["loanTypeId"] = column(line, "loan_type_id");
+          item["loanDate"] = column(line, "loan_date");
+          item["sortOrder"] = line["sort_order"].as<int>();
+          r.result["ledger"].append(item);
+        }
         co_return r;
       }
 
@@ -2566,6 +3181,26 @@ PayrollProcessingService::execute(std::string resource, std::string action,
             "last_modified_by_user_id=$9::uuid, version=version+1 WHERE "
             "tenant_id=$1 AND accounting_unit_id=$2 AND id=$3::uuid",
             updateParams);
+        // PostPayroll parity: posting a month archives it. The posted run's
+        // live summary and itemised ledger rows are copied into the Hist
+        // tables in this same transaction, so the archive always matches
+        // exactly what the journal posted and can never be rewritten by a
+        // later re-process or payout edit. Archived rows keep the id of the
+        // live row they came from (ON CONFLICT keeps a retried post a no-op).
+        co_await exec(
+            tx,
+            "INSERT INTO pay_monthly_results_hist SELECT * FROM "
+            "pay_monthly_results WHERE tenant_id=$1 AND accounting_unit_id=$2 "
+            "AND process_run_id=$3::uuid AND is_deleted=false ON CONFLICT "
+            "(tenant_id, id) DO NOTHING",
+            {identity.tenantId, unitId, id});
+        co_await exec(
+            tx,
+            "INSERT INTO pay_monthly_ledger_hist SELECT * FROM "
+            "pay_monthly_ledger WHERE tenant_id=$1 AND accounting_unit_id=$2 "
+            "AND process_run_id=$3::uuid AND is_deleted=false ON CONFLICT "
+            "(tenant_id, id) DO NOTHING",
+            {identity.tenantId, unitId, id});
         if (!(co_await utils::CommitTransaction{std::move(tx)}))
           co_return fail("database_error",
                          "Journal posted but the payroll run could not be "
