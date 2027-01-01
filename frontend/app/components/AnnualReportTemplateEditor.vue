@@ -207,9 +207,9 @@ function toggle(key: string) {
         </label>
       </div>
       <p class="mt-3 rounded-lg bg-slate-50 p-2 text-[10px] leading-relaxed text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">
-        Placeholders bind live amounts and identity: <code class="font-mono">{{ '{{company.name}}' }}</code>,
-        <code class="font-mono">{{ '{{period.endLong}}' }}</code>, <code class="font-mono">{{ '{{metrics.revenue}}' }}</code>,
-        <code class="font-mono">{{ '{{metrics.profitForYear.prior}}' }}</code>.
+        Placeholders bind live amounts and identity: <code v-pre class="font-mono">{{company.name}}</code>,
+        <code v-pre class="font-mono">{{period.endLong}}</code>, <code v-pre class="font-mono">{{metrics.revenue}}</code>,
+        <code v-pre class="font-mono">{{metrics.profitForYear.prior}}</code>.
       </p>
     </section>
 
