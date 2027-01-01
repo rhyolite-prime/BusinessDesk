@@ -19,7 +19,7 @@ import { requireBusinessDeskSession } from './auth'
 const pageSize = 200
 const maxPages = 500
 
-async function allSetupPages(event: H3Event, resource: 'accounts' | 'account-controls' | 'account-heads', accountingUnitId: string) {
+export async function allSetupPages(event: H3Event, resource: 'accounts' | 'account-controls' | 'account-heads', accountingUnitId: string) {
   const rows: any[] = []
   for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
     const result = await ledgerSetupRequest(event, resource, 'GET', {
@@ -36,7 +36,7 @@ async function allSetupPages(event: H3Event, resource: 'accounts' | 'account-con
 }
 
 /** Chart headings and Default GL earnings mappings for the balance sheets. */
-async function balanceSheetChart(event: H3Event, accountingUnitId: string): Promise<BalanceSheetChart> {
+export async function balanceSheetChart(event: H3Event, accountingUnitId: string): Promise<BalanceSheetChart> {
   const [controls, heads, defaults] = await Promise.all([
     allSetupPages(event, 'account-controls', accountingUnitId),
     allSetupPages(event, 'account-heads', accountingUnitId),
@@ -69,7 +69,7 @@ interface BalanceQuery {
 }
 
 /** Posted totals per account: the database filters and adds up the ledger lines. */
-async function postedBalances(event: H3Event, accountingUnitId: string, query: BalanceQuery): Promise<BalanceSnapshot> {
+export async function postedBalances(event: H3Event, accountingUnitId: string, query: BalanceQuery): Promise<BalanceSnapshot> {
   const { accessToken } = await requireBusinessDeskSession(event)
   const config = useRuntimeConfig(event)
   const base = String(config.ledgerApiBaseUrl || config.authApiBaseUrl || '').replace(/\/$/, '')

@@ -26,6 +26,8 @@ add_executable(${PROJECT_NAME} main.${DEFAULT_SOURCE_EXTENSION}
         domain_services/gl/AccountingPeriodService.cc
         domain_services/gl/PeriodClosingService.cc
         domain_services/reports/FinancialReportService.cc
+        domain_services/reports/AnnualReportService.cc
+        domain_services/reports/AnnualReportTemplateSchema.cc
         domain_services/reports/GlTransactionReportService.cc
         domain_services/gl/JournalService.cc
         domain_services/gl/LedgerDashboardService.cc
@@ -48,6 +50,7 @@ add_executable(${PROJECT_NAME} main.${DEFAULT_SOURCE_EXTENSION}
         domain_services/shared/SupplierService.cc
         domain_services/shared/BankService.cc
         domain_services/shared/CurrencyService.cc
+        domain_services/shared/IndustryClassificationService.cc
         domain_services/shared/AccountingUnitGuard.cc
         domain_services/gl/AccountDetailService.cc
         domain_services/gl/AccountControlService.cc
