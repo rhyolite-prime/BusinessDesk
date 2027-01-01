@@ -84,6 +84,39 @@ const statements = computed(() => props.document.sections.filter(section => sect
         </table>
       </template>
 
+      <template v-else-if="section.kind === 'table'">
+        <table class="mt-2 w-full text-sm">
+          <thead>
+            <tr class="border-b text-[10px] uppercase tracking-wide text-slate-400">
+              <th
+                v-for="(column, index) in section.columns"
+                :key="index"
+                class="py-1 font-semibold"
+                :class="[column.align === 'right' ? 'text-right' : 'text-left', column.bold ? 'text-slate-600 dark:text-slate-200' : '']"
+              >
+                {{ column.label }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(row, rowIndex) in section.rows" :key="rowIndex" class="border-b border-slate-100 last:border-0 dark:border-slate-700/40">
+              <td
+                v-for="(cell, cellIndex) in row.cells"
+                :key="cellIndex"
+                class="py-1.5"
+                :class="[
+                  section.columns[cellIndex]?.align === 'right' ? 'text-right tabular-nums' : 'text-left',
+                  cell.bold || section.columns[cellIndex]?.bold ? 'font-semibold' : '',
+                ]"
+              >
+                {{ cell.text }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="section.footer" class="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{{ section.footer }}</p>
+      </template>
+
       <template v-else-if="section.kind === 'notes'">
         <div v-for="note in section.notes" :key="note.number" class="mt-3">
           <h3 class="text-sm font-semibold">{{ note.number }}. {{ note.title }}</h3>

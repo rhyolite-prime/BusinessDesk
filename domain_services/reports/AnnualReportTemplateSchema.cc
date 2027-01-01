@@ -51,7 +51,7 @@ const std::vector<std::string> metricNames{"revenue",
                                            "netCashChange",
                                            "openingCash",
                                            "closingCash"};
-const std::vector<std::string> types{"narrative", "statement", "cash-flow", "notes", "signature"};
+const std::vector<std::string> types{"narrative", "statement", "cash-flow", "notes", "signature", "table"};
 
 bool known(const std::vector<std::string> &allowed, const std::string &value) {
     return std::find(allowed.begin(), allowed.end(), value) != allowed.end();
@@ -262,6 +262,96 @@ bool cover(const Json::Value &value, std::string &error) {
     if (value.isMember("facts") && !facts(value["facts"], error)) return false;
     return true;
 }
+bool tableBlock(const Json::Value &columns, const Json::Value &rows, const Json::Value &footer,
+           std::string &error) {
+    if (!columns.isArray() || columns.empty() || columns.size() > 8) {
+        error = "A table must declare between 1 and 8 columns.";
+        return false;
+    }
+    for (Json::ArrayIndex index = 0; index < columns.size(); ++index) {
+        const auto &column = columns[index];
+        if (!column.isObject()) {
+            error = "Each table column must be an object.";
+            return false;
+        }
+        for (const auto &key : column.getMemberNames())
+            if (key != "label" && key != "align" && key != "bold") {
+                error = "Unknown table column field: " + key + ".";
+                return false;
+            }
+        if (!column.isMember("label") || !text(column["label"], "Table column label", 0, 80, error)) return false;
+        if (column.isMember("align") && (!column["align"].isString() || (column["align"].asString() != "left" &&
+                                                                        column["align"].asString() != "right"))) {
+            error = "Table column align must be left or right.";
+            return false;
+        }
+        if (column.isMember("bold") && !column["bold"].isBool()) {
+            error = "Table column bold must be true or false.";
+            return false;
+        }
+    }
+    if (!rows.isArray() || rows.empty() || rows.size() > 60) {
+        error = "A table must declare between 1 and 60 rows.";
+        return false;
+    }
+    for (Json::ArrayIndex index = 0; index < rows.size(); ++index) {
+        const auto &row = rows[index];
+        if (!row.isObject() || row.getMemberNames().size() != 1 || !row.isMember("cells")) {
+            error = "Each table row must be an object with only a cells list.";
+            return false;
+        }
+        const auto &cells = row["cells"];
+        if (!cells.isArray() || cells.size() != columns.size()) {
+            error = "Each table row must carry one cell per column.";
+            return false;
+        }
+        for (Json::ArrayIndex cellIndex = 0; cellIndex < cells.size(); ++cellIndex) {
+            const auto &cell = cells[cellIndex];
+            if (!cell.isObject()) {
+                error = "Each table cell must be an object.";
+                return false;
+            }
+            for (const auto &key : cell.getMemberNames())
+                if (key != "text" && key != "metric" && key != "prior" && key != "bold") {
+                    error = "Unknown table cell field: " + key + ".";
+                    return false;
+                }
+            const bool hasText = cell.isMember("text");
+            const bool hasMetric = cell.isMember("metric");
+            if (hasText == hasMetric) {
+                error = "Each table cell must carry either text or a metric.";
+                return false;
+            }
+            if (hasText && !text(cell["text"], "Table cell text", 0, 300, error)) return false;
+            if (hasMetric) {
+                if (!cell["metric"].isString()) {
+                    error = "Table cell metric must be text.";
+                    return false;
+                }
+                if (!known(metricNames, cell["metric"].asString())) {
+                    error = "Unknown metric in a table cell: " + cell["metric"].asString() + ".";
+                    return false;
+                }
+            }
+            for (const auto *flagName : {"prior", "bold"})
+                if (cell.isMember(flagName) && !cell[flagName].isBool()) {
+                    error = "Table cell flags must be true or false.";
+                    return false;
+                }
+        }
+    }
+    if (footer.isNull()) return true;
+    if (!footer.isString() || trim(footer.asString()).size() > 600) {
+        error = "Table footer must be at most 600 characters of text.";
+        return false;
+    }
+    return true;
+}
+bool tables_footer(const Json::Value &footer, std::string &error) {
+    return footer.isString() && trim(footer.asString()).size() <= 600
+               ? true
+               : (error = "Table footer must be at most 600 characters of text.", false);
+}
 bool section(const Json::Value &value, std::size_t index, std::string &error) {
     const auto label = "Section " + std::to_string(index + 1);
     if (!value.isObject()) {
@@ -270,7 +360,8 @@ bool section(const Json::Value &value, std::size_t index, std::string &error) {
     }
     for (const auto &key : value.getMemberNames())
         if (key != "key" && key != "type" && key != "title" && key != "subtitle" && key != "body" &&
-            key != "lines" && key != "labels" && key != "detail" && key != "notes") {
+            key != "lines" && key != "labels" && key != "detail" && key != "notes" && key != "columns" &&
+            key != "rows" && key != "footer") {
             error = label + " has an unknown field: " + key + ".";
             return false;
         }
@@ -322,6 +413,14 @@ bool section(const Json::Value &value, std::size_t index, std::string &error) {
         }
     } else if (type == "notes") {
         if (!value.isMember("notes") || !notes(value["notes"], error)) return false;
+    } else if (type == "table") {
+        if (!value.isMember("columns") || !value.isMember("rows")) {
+            error = label + " needs table columns and rows.";
+            return false;
+        }
+        if (!tableBlock(value["columns"], value["rows"], value.isMember("footer") ? value["footer"] : Json::Value(),
+                        error))
+            return false;
     } else if (type == "signature") {
         if (!value.isMember("body") || !paragraphs(value["body"], label.c_str(), 10, 2000, error)) return false;
         if (value.isMember("lines")) {

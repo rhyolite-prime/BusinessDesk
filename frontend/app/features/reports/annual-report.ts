@@ -1,6 +1,7 @@
 import type { BalanceSheetChart } from './balance-sheet'
 import { micros, type BalanceSnapshot, type ReportAccount } from './financial-reports'
 import { formatReportDate } from './report-timestamp'
+import { STANDARD_ANNUAL_REPORT_TEMPLATE } from './annual-report-standard-template'
 
 /**
  * Annual Report & Financial Statements engine.
@@ -150,137 +151,69 @@ export interface AnnualReportSignatureSection {
   body: string[]
   lines?: { label: string; value?: string }[]
 }
+export interface AnnualReportTableColumn {
+  label: string
+  align?: 'left' | 'right'
+  bold?: boolean
+}
+export interface AnnualReportTableCell {
+  text?: string
+  metric?: AnnualReportMetricKey
+  prior?: boolean
+  bold?: boolean
+}
+export interface AnnualReportTableRow {
+  cells: AnnualReportTableCell[]
+}
+export interface AnnualReportTableSection {
+  key: string
+  type: 'table'
+  title: string
+  subtitle?: string
+  columns: AnnualReportTableColumn[]
+  rows: AnnualReportTableRow[]
+  footer?: string
+}
 export type AnnualReportTemplateSection =
   | AnnualReportNarrativeSection
   | AnnualReportStatementSection
   | AnnualReportCashFlowSection
   | AnnualReportNotesSection
   | AnnualReportSignatureSection
+  | AnnualReportTableSection
+
+/** Replaces the `__MARKER__` placeholders in every string of a template. */
+function replaceMarkers(value: unknown, markers: Record<string, string>): unknown {
+  if (typeof value === 'string') {
+    let text = value
+    for (const [marker, replacement] of Object.entries(markers)) text = text.replaceAll(marker, replacement)
+    return text
+  }
+  if (Array.isArray(value)) return value.map((item) => replaceMarkers(item, markers))
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceMarkers(item, markers)]))
+  return value
+}
 
 /**
- * The smallest document the host schema accepts, used when a classification has
- * no published generic template yet. The host can then add sections, wording and
- * highlights in the editor and publish version 1.
+ * The standard Annual Report & Financial Statements layout for a classification
+ * that has no published host template yet: the same document migration 071 seeds,
+ * with the classification code, name and accent colour filled in. The host edits
+ * it in the template editor and publishes version 1.
  */
 export function starterAnnualReportTemplate(code: string, name: string, accentColor = '#176B53'): AnnualReportTemplate {
-  return {
-    schemaVersion: 1,
-    classification: code,
-    title: 'Annual Report & Financial Statements',
-    subtitle: 'For the financial year ended {{period.endLong}}',
-    accentColor,
-    cover: {
-      kicker: 'Annual Report {{period.year}}',
-      tagline: name,
-      summary: '{{company.name}} annual report and financial statements for the financial year ended {{period.endLong}}.',
-      facts: [
-        { label: 'Financial year', value: '{{period.label}}' },
-        { label: 'Reporting currency', value: '{{unit.currencyCode}}' },
-        { label: 'Industry classification', value: '{{classification.name}}' },
-      ],
-    },
-    performanceHighlights: [
-      { label: 'Revenue', metric: 'revenue' },
-      { label: 'Profit for the year', metric: 'profitForYear' },
-      { label: 'Total assets', metric: 'totalAssets' },
-      { label: 'Total equity', metric: 'totalEquity' },
-    ],
-    sections: [
-      {
-        key: 'directors-report',
-        type: 'narrative',
-        title: "Directors' Report",
-        body: [
-          'The directors present their annual report and the financial statements of {{company.name}} for the financial year from {{period.startLong}} to {{period.endLong}}. The company operates in the {{classification.name}} industry classification.',
-          'The financial statements are presented in {{unit.currencyCode}}.',
-        ],
-      },
-      {
-        key: 'statement-of-financial-position',
-        type: 'statement',
-        title: 'Statement of Financial Position',
-        subtitle: 'As at {{period.endLong}}',
-        lines: [
-          { label: 'Assets', source: 'heading', style: 'heading' },
-          { label: 'Cash and cash equivalents', source: 'category', keys: ['cash'], indent: 1 },
-          { label: 'Current assets', source: 'metric', keys: ['currentAssets'], style: 'subtotal' },
-          { label: 'Non-current assets', source: 'metric', keys: ['noncurrentAssets'], style: 'subtotal' },
-          { label: 'Total assets', source: 'metric', keys: ['totalAssets'], style: 'total' },
-          { label: 'Liabilities', source: 'heading', style: 'heading' },
-          { label: 'Current liabilities', source: 'metric', keys: ['currentLiabilities'], style: 'subtotal' },
-          { label: 'Non-current liabilities', source: 'metric', keys: ['noncurrentLiabilities'], style: 'subtotal' },
-          { label: 'Total liabilities', source: 'metric', keys: ['totalLiabilities'], style: 'total' },
-          { label: 'Equity', source: 'heading', style: 'heading' },
-          { label: 'Total equity', source: 'metric', keys: ['totalEquity'], style: 'total' },
-        ],
-      },
-      {
-        key: 'statement-of-profit-or-loss',
-        type: 'statement',
-        title: 'Statement of Profit or Loss',
-        subtitle: 'For the financial year ended {{period.endLong}}',
-        lines: [
-          { label: 'Revenue', source: 'metric', keys: ['revenue'] },
-          { label: 'Cost of sales', source: 'category', keys: ['cost_of_sales'], indent: 1 },
-          { label: 'Gross profit', source: 'metric', keys: ['grossProfit'], style: 'subtotal' },
-          { label: 'Operating expenses', source: 'category', keys: ['operating_expense'], indent: 1 },
-          { label: 'Depreciation', source: 'category', keys: ['depreciation'], indent: 1 },
-          { label: 'Operating profit', source: 'metric', keys: ['operatingProfit'], style: 'subtotal' },
-          { label: 'Finance costs', source: 'category', keys: ['finance_cost'], indent: 1 },
-          { label: 'Profit before tax', source: 'metric', keys: ['profitBeforeTax'], style: 'subtotal' },
-          { label: 'Income tax', source: 'category', keys: ['income_tax'], indent: 1 },
-          { label: 'Profit for the year', source: 'metric', keys: ['profitForYear'], style: 'total' },
-        ],
-      },
-      {
-        key: 'statement-of-cash-flows',
-        type: 'cash-flow',
-        title: 'Statement of Cash Flows',
-        subtitle: 'For the financial year ended {{period.endLong}}',
-        detail: true,
-        labels: {
-          operating: 'Net cash from operating activities',
-          investing: 'Net cash used in investing activities',
-          financing: 'Net cash from financing activities',
-          netChange: 'Net increase/(decrease) in cash',
-          opening: 'Cash at the beginning of the year',
-          closing: 'Cash at the end of the year',
-        },
-      },
-      {
-        key: 'notes',
-        type: 'notes',
-        title: 'Notes to the Financial Statements',
-        notes: [
-          {
-            number: '1',
-            title: 'Reporting entity',
-            body: [
-              '{{company.name}} is a company operating in the {{classification.name}} industry classification. Its registered office is {{company.address}}, {{company.city}}, {{company.country}}.',
-            ],
-          },
-          {
-            number: '2',
-            title: 'Basis of preparation',
-            body: [
-              'The financial statements are prepared from the accounting records maintained in BusinessDesk and are presented in {{unit.currencyCode}}.',
-            ],
-          },
-        ],
-      },
-      {
-        key: 'approval',
-        type: 'signature',
-        title: 'Approval of the Financial Statements',
-        body: ['The financial statements were approved by the board of directors on {{generated.date}}.'],
-        lines: [
-          { label: 'Director', value: '' },
-          { label: 'Director', value: '' },
-          { label: 'Company secretary', value: '' },
-        ],
-      },
-    ],
-  }
+  return replaceMarkers(structuredClone(STANDARD_ANNUAL_REPORT_TEMPLATE), {
+    __CODE__: code,
+    __NAME__: name,
+    __ACCENT__: accentColor,
+    // Industry wording the host refines in the editor; the seeded templates carry
+    // classification-specific text already.
+    __SUMMARY__: `Annual report, financial statements and notes for a business in the ${name} industry classification.`,
+    __SECTOR__: `The company operates in the ${name} industry classification.`,
+    __REVIEW__: 'The directors review trading performance, working capital and the cash position each quarter.',
+    __DRIVERS__: 'revenue quality, margin, working capital and the cash position',
+    __POLICY__: 'Revenue is recognised when control of the goods or services passes to the customer. Expenses are recognised in the period to which they relate, and balances are drawn from the posted general ledger.',
+  }) as AnnualReportTemplate
 }
 
 export interface AnnualReportTemplate {
@@ -392,6 +325,15 @@ export type ResolvedAnnualReportSection =
     }
   | { key: string; kind: 'notes'; title: string; notes: { number: string; title: string; paragraphs: string[] }[] }
   | { key: string; kind: 'signature'; title: string; paragraphs: string[]; lines: { label: string; value: string }[] }
+  | {
+      key: string
+      kind: 'table'
+      title: string
+      subtitle?: string
+      columns: { label: string; align: 'left' | 'right'; bold: boolean }[]
+      rows: { cells: { text: string; bold: boolean }[] }[]
+      footer?: string
+    }
 
 export interface AnnualReportDocument {
   /** Template identity, so a printed report says which template produced it. */
@@ -754,6 +696,8 @@ export function resolvePlaceholders(text: string, scope: PlaceholderScope, unkno
       case 'period.startLong': return longDate(window.start)
       case 'period.endLong': return longDate(window.end)
       case 'period.priorEndLong': return longDate(window.priorEnd)
+      case 'period.priorStartLong': return longDate(window.priorStart)
+      case 'period.priorYear': return String(window.fiscalYear - 1)
       case 'generated.date': return scope.generatedAt
       default: break
     }
@@ -845,6 +789,32 @@ export function buildAnnualReport(input: {
         warnings.push(`The indirect cash-flow statement does not fully reconcile to the movement in cash and cash equivalents: ${moneyText(difference, decimals)}. Non-cash movements or unclassified accounts explain the difference.`)
       }
       return { key: section.key, kind: 'cash-flow', title: resolve(section.title), ...(section.subtitle ? { subtitle: resolve(section.subtitle) } : {}), rows }
+    }
+    if (section.type === 'table') {
+      const columns = section.columns.map((column) => ({
+        label: resolve(column.label),
+        align: column.align === 'right' ? ('right' as const) : ('left' as const),
+        bold: column.bold === true,
+      }))
+      const rows = section.rows.map((row) => ({
+        cells: row.cells.map((cell) => {
+          const bold = cell.bold === true
+          if (cell.metric) {
+            const value = metrics[cell.metric]
+            return { text: value ? formatMetric(cell.prior ? value.prior : value.current, value.kind, decimals) : '—', bold }
+          }
+          return { text: resolve(cell.text || ''), bold }
+        }),
+      }))
+      return {
+        key: section.key,
+        kind: 'table',
+        title: resolve(section.title),
+        ...(section.subtitle ? { subtitle: resolve(section.subtitle) } : {}),
+        columns,
+        rows,
+        ...(section.footer ? { footer: resolve(section.footer) } : {}),
+      }
     }
     if (section.type === 'notes')
       return { key: section.key, kind: 'notes', title: resolve(section.title), notes: section.notes.map((note) => ({ number: resolve(note.number), title: resolve(note.title), paragraphs: note.body.map(resolve) })) }

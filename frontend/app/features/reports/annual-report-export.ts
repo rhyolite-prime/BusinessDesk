@@ -132,6 +132,38 @@ export function annualReportPdfDefinition(doc: AnnualReportDocument): TDocumentD
         margin: [0, 0, 0, 4],
       })
       content.push({ text: currencyNote, fontSize: 7.5, color: '#8a9793', margin: [0, 6, 0, 0] })
+    } else if (section.kind === 'table') {
+      const header: TableCell[] = section.columns.map((column) => ({
+        text: column.label,
+        bold: true,
+        fontSize: 8.5,
+        alignment: column.align === 'right' ? 'right' : 'left',
+        margin: [0, 2, 6, 2],
+      }))
+      const body: TableCell[][] = [
+        header,
+        ...section.rows.map((row) =>
+          row.cells.map((cell, index): TableCell => ({
+            text: cell.text,
+            fontSize: 9,
+            bold: cell.bold || section.columns[index]?.bold === true,
+            alignment: section.columns[index]?.align === 'right' ? 'right' : 'left',
+            margin: [0, 2, 6, 2],
+          })),
+        ),
+      ]
+      const definition: Content = {
+        table: { headerRows: 1, widths: section.columns.map(() => 'auto'), body },
+        layout: {
+          hLineWidth: (line: number) => (line === 1 ? 0.8 : 0.25),
+          vLineWidth: () => 0,
+          hLineColor: (line: number) => (line === 1 ? `#${accent}` : '#dfe6e3'),
+          paddingBottom: () => 2,
+        },
+        margin: [0, 0, 0, 4],
+      }
+      content.push(definition)
+      if (section.footer) content.push({ text: section.footer, fontSize: 8, color: '#8a9793', margin: [0, 6, 0, 0] })
     } else if (section.kind === 'notes') {
       for (const note of section.notes) {
         content.push({ text: `${note.number}. ${note.title}`, bold: true, fontSize: 10, margin: [0, 8, 0, 3] })
@@ -276,6 +308,31 @@ export async function createAnnualReportWord(doc: AnnualReportDocument): Promise
         }),
       )
       children.push(text(`All amounts in ${doc.currencyCode}.`, { size: 14, color: '8a9793' }))
+    } else if (section.kind === 'table') {
+      children.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: { top: { style: BorderStyle.NONE }, bottom: { style: BorderStyle.NONE }, left: { style: BorderStyle.NONE }, right: { style: BorderStyle.NONE }, insideHorizontal: { style: BorderStyle.NONE }, insideVertical: { style: BorderStyle.NONE } },
+          rows: [
+            new TableRow({
+              tableHeader: true,
+              children: section.columns.map((column) => new TableCell({
+                children: [text(column.label, { bold: true, size: 17, alignment: column.align === 'right' ? AlignmentType.RIGHT : AlignmentType.LEFT })],
+              })),
+            }),
+            ...section.rows.map((row) => new TableRow({
+              children: row.cells.map((cell, index) => new TableCell({
+                children: [text(cell.text, {
+                  bold: cell.bold || section.columns[index]?.bold === true,
+                  size: 18,
+                  alignment: section.columns[index]?.align === 'right' ? AlignmentType.RIGHT : AlignmentType.LEFT,
+                })],
+              })),
+            })),
+          ],
+        }),
+      )
+      if (section.footer) children.push(text(section.footer, { size: 14, color: '8a9793' }))
     } else if (section.kind === 'notes') {
       for (const note of section.notes) {
         children.push(text(`${note.number}. ${note.title}`, { bold: true, size: 20 }))
@@ -367,6 +424,16 @@ export async function createAnnualReportExcel(doc: AnnualReportDocument): Promis
         line.getCell(3).alignment = { horizontal: 'right' }
       }
       sheet.addRow([`All amounts in ${doc.currencyCode}.`]).font = { italic: true, size: 9 }
+    } else if (section.kind === 'table') {
+      sheet.addRow(section.columns.map((column) => column.label)).font = { bold: true }
+      for (const row of section.rows) {
+        const line = sheet.addRow(row.cells.map((cell) => cell.text))
+        line.font = { bold: row.cells.some((cell) => cell.bold) }
+        row.cells.forEach((cell, index) => {
+          if (section.columns[index]?.align === 'right') line.getCell(index + 1).alignment = { horizontal: 'right' }
+        })
+      }
+      if (section.footer) sheet.addRow([section.footer]).font = { italic: true, size: 9 }
     } else if (section.kind === 'notes') {
       for (const note of section.notes) {
         sheet.addRow([`${note.number}. ${note.title}`]).font = { bold: true }

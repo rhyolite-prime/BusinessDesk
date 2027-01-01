@@ -41,7 +41,7 @@ The eleven seeded classifications are the list requested for the ledger upgrade:
 | Table | Purpose |
 | --- | --- |
 | `core_industry_classifications` | Host catalogue: `code` (lowercase slug, `^[a-z][a-z0-9-]{1,39}$`), `name`, `description`, `sort_order`, `is_active`, audit/soft-delete columns. |
-| `host_annual_report_templates` | One live generic template per classification (`uq_host_annual_report_templates_classification`), `code = '<classification>-annual-report'`, `structure` jsonb, `template_version`. |
+| `host_annual_report_templates` | One live generic template per classification (`uq_host_annual_report_templates_classification`), `code = '<classification>-annual-report'`, `structure` jsonb, `template_version`. The seeded document is the 14-section standard layout described below. |
 | `tenant_annual_report_templates` | Tenant copies: `tenant_id`, `industry_classification_id`, optional `based_on_template_id`, `name`, `description`, `structure` jsonb, `template_version`, `is_active`. Unique per tenant on `lower(name)` where `is_deleted = false`. |
 
 `core_accounting_units.industry_classification_id` is `NOT NULL`, references the
@@ -80,14 +80,30 @@ Section types:
   movements.
 - `notes` — numbered notes with paragraphs.
 - `signature` — approval paragraphs and signature lines.
+- `table` — a template-authored table with 1–8 columns and 1–60 rows. Every cell
+  is either `text` (placeholders allowed) or `metric` (+ optional `prior`), so a
+  contents page, a statement of changes in equity or a movement note stays bound
+  to posted balances. Columns can be right-aligned and `footer` carries the note
+  beneath the table.
 
 A classification created after the seed has no generic template yet; the host
-editor starts from the smallest valid document (`starterAnnualReportTemplate`) so
+editor starts from the same standard document (`starterAnnualReportTemplate`,
+source in `frontend/app/features/reports/annual-report-standard-template.ts`) so
 version 1 can be published immediately.
 
-The seeded generic template has the sections `directors-report`,
-`operating-review`, `statement-of-financial-position`,
-`statement-of-profit-or-loss`, `statement-of-cash-flows`, `notes` and `approval`.
+The standard layout mirrors the worked example supplied in
+`report-templates/Asempa_Fibre_Packaging_2026_Annual_Report.pdf` (14 pages) and is
+seeded for every classification with the sections `contents`,
+`company-information`, `chairpersons-statement`, `directors-report`,
+`independent-auditors-report`, `statement-of-profit-or-loss`,
+`statement-of-financial-position`, `statement-of-changes-in-equity`,
+`statement-of-cash-flows`, `notes-policies`, `notes-operating-results`,
+`notes-operating-assets`, `notes-equity-borrowings` and `approval`.
+
+Figures the ledger cannot derive (dividend movements, directors, auditor,
+share capital detail) are printed as editable placeholders in the host template
+rather than invented, so the tenant completes them in the editor before
+generating the report.
 
 Tokens: `{{period.*}}`, `{{company.*}}`, `{{unit.*}}`, `{{classification.*}}`,
 `{{generated.date}}` and `{{metrics.<metric>}}` / `{{metrics.<metric>.prior}}`.
@@ -191,6 +207,9 @@ with warnings listed on the page.
   custom template create/rename/delete and the annual report context.
 - `test/users/accounting_unit_service_test.cc`: a business without a valid
   industry classification is rejected before any write.
+- The seeded and starter documents were validated with the real
+  `AnnualReportTemplateSchema` (14 sections, 18 KB, within the 200 KB cap) and
+  rendered through `buildAnnualReport` with a synthetic posted-balance source.
 
 ## Known follow-ups
 
@@ -198,8 +217,10 @@ with warnings listed on the page.
   write them with parameterised SQL. Generate `CoreIndustryClassifications`,
   `HostAnnualReportTemplates` and `TenantAnnualReportTemplates` with `drogon_ctl`
   before other code starts using `CoroMapper` for them.
-- The seeded generic templates follow the seven-section structure described in the
-  requirement. If the source `Asempa_Fibre_Packaging_2026_Annual_Report.pdf` is
-  supplied, compare its wording and figures layout against the seeded narrative
-  and update `host_annual_report_templates.structure` (the version bump keeps
-  tenant copies intact).
+- The standard layout is seeded from migration 071 and duplicated in
+  `annual-report-standard-template.ts` for classifications created later. Keep the
+  two copies in step when the standard report changes; a host re-publish bumps
+  `template_version` and leaves tenant copies intact.
+- Narrative wording is generic. Sector-specific paragraphs come from the per
+  classification seed text (`__SECTOR__`, `__REVIEW__`, `__DRIVERS__`,
+  `__POLICY__`) and can be refined per classification in the host editor.

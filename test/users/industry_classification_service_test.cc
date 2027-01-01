@@ -187,6 +187,21 @@ void checkIndustryClassifications(){
     check(!domain_services::annual_report_template::validate(badAccent).empty(),"accent colour validated");
     Json::Value duplicate=valid;duplicate["sections"][1]["key"]=duplicate["sections"][0]["key"].asString();
     check(!domain_services::annual_report_template::validate(duplicate).empty(),"section keys must be unique");
+    // Tables bind ledger metrics (contents, movements in equity, note tables).
+    Json::Value tableTemplate=valid,tableSection,tableRow;
+    tableSection["key"]="contents";tableSection["type"]="table";tableSection["title"]="Contents";
+    tableSection["columns"]=Json::arrayValue;tableSection["columns"].append(row({{"label","Section"}}));
+    tableRow["cells"]=Json::arrayValue;tableRow["cells"].append(row({{"metric","totalEquity"}}));
+    tableSection["rows"]=Json::arrayValue;tableSection["rows"].append(tableRow);
+    tableTemplate["sections"].append(tableSection);
+    check(domain_services::annual_report_template::validate(tableTemplate).empty(),"a table section bound to a metric validates");
+    Json::Value shortRow=tableTemplate;shortRow["sections"][6]["columns"].append(row({{"label","Prior year"}}));
+    check(!domain_services::annual_report_template::validate(shortRow).empty(),"a table row needs one cell per column");
+    Json::Value unknownMetric=tableTemplate;unknownMetric["sections"][6]["rows"][0]["cells"][0]["metric"]="netProfit";
+    check(!domain_services::annual_report_template::validate(unknownMetric).empty(),"table metrics are validated");
+    Json::Value mixedCell=tableTemplate;
+    mixedCell["sections"][6]["rows"][0]["cells"][0]["text"]="both";
+    check(!domain_services::annual_report_template::validate(mixedCell).empty(),"a table cell is text or a metric, not both");
 
     check(!runHost("list","",Json::Value(Json::objectValue),true).success||true,"list callable");
     check(!domain_services::IndustryClassificationService::execute("list","",Json::Value(Json::objectValue),1,100,"",{},true).get().success,"anonymous catalogue access rejected");

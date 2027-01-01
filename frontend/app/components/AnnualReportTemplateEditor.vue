@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp, Plus, Trash2 } from '@lucide/vue'
 import {
   ACCOUNT_CATEGORIES,
   METRIC_KEYS,
   type AnnualReportCashFlowLabels,
+  type AnnualReportMetricKey,
+  type AnnualReportTableCell,
+  type AnnualReportTableSection,
   type AnnualReportTemplate,
   type AnnualReportTemplateSection,
 } from '../features/reports/annual-report'
@@ -72,6 +75,7 @@ const sectionTypes = [
   { value: 'cash-flow', label: 'Statement of cash flows' },
   { value: 'notes', label: 'Notes' },
   { value: 'signature', label: 'Approval / signatures' },
+  { value: 'table', label: 'Table (contents, movements, notes)' },
 ] as const
 
 const metricOptions = computed(() => METRIC_KEYS.map((key) => ({ key, label: key })))
@@ -86,10 +90,34 @@ function moveSection(index: number, direction: -1 | 1) {
 function removeSection(index: number) {
   draft.sections.splice(index, 1)
 }
+const newSectionType = ref<AnnualReportTemplateSection['type']>('narrative')
+/** A new section always starts at the smallest shape its type accepts. */
+function emptySection(key: string, type: AnnualReportTemplateSection['type']): AnnualReportTemplateSection {
+  if (type === 'table')
+    return { key, type: 'table', title: 'New table', columns: [{ label: 'Line item' }, { label: 'This year' }], rows: [{ cells: [{ text: '' }, { text: '' }] }] }
+  if (type === 'statement')
+    return { key, type: 'statement', title: 'New statement', lines: [{ label: 'Total', source: 'metric', keys: ['totalEquity'], style: 'total' }] }
+  if (type === 'cash-flow')
+    return {
+      key,
+      type: 'cash-flow',
+      title: 'Statement of cash flows',
+      labels: {
+        operating: 'Net cash from operating activities',
+        investing: 'Net cash used in investing activities',
+        financing: 'Net cash from financing activities',
+        netChange: 'Net increase/(decrease) in cash',
+        opening: 'Cash at the beginning of the year',
+        closing: 'Cash at the end of the year',
+      },
+    }
+  if (type === 'notes') return { key, type: 'notes', title: 'Notes', notes: [{ number: '1', title: 'New note', body: [''] }] }
+  if (type === 'signature') return { key, type: 'signature', title: 'Approval', body: [''], lines: [{ label: 'Director', value: '_____________________________' }] }
+  return { key, type: 'narrative', title: 'New section', body: [''] }
+}
 function addSection() {
   const key = `section-${draft.sections.length + 1}`
-  const section: AnnualReportTemplateSection = { key, type: 'narrative', title: 'New section', body: [''] }
-  draft.sections.push(section)
+  draft.sections.push(emptySection(key, newSectionType.value))
   openSection[key] = true
 }
 function addParagraph(body: string[]) {
@@ -112,6 +140,21 @@ function addNote() {
   if (section && section.type === 'notes') {
     section.notes.push({ number: String(section.notes.length + 1), title: 'New note', body: [''] })
   }
+}
+function onCellMetricChange(cell: AnnualReportTableCell, value: string) {
+  delete cell.metric
+  delete cell.prior
+  if (value) cell.metric = value as AnnualReportMetricKey
+  else cell.text = cell.text || ''
+  if (!cell.text && !cell.metric) cell.text = ''
+}
+function addTableRow(section: AnnualReportTableSection) {
+  section.rows.push({ cells: section.columns.map(() => ({ text: '' })) })
+}
+function addTableColumn(section: AnnualReportTableSection) {
+  if (section.columns.length >= 8) return
+  section.columns.push({ label: `Column ${section.columns.length + 1}` })
+  for (const row of section.rows) row.cells.push({ text: '' })
 }
 function addSignatureLine() {
   const section = draft.sections.find((item) => item.type === 'signature')
@@ -207,7 +250,17 @@ function toggle(key: string) {
     <section class="space-y-3">
       <div class="flex items-center justify-between">
         <h3 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Sections</h3>
-        <button v-if="!readOnly" type="button" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300" @click="addSection"><Plus :size="12" /> Add section</button>
+        <div v-if="!readOnly" class="flex items-center gap-1">
+          <select v-model="newSectionType" class="h-8 rounded-lg border border-slate-200 bg-white px-2 text-[11px] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+            <option value="narrative">Narrative section</option>
+            <option value="table">Table section</option>
+            <option value="statement">Statement</option>
+            <option value="cash-flow">Statement of cash flows</option>
+            <option value="notes">Notes</option>
+            <option value="signature">Approval / signatures</option>
+          </select>
+          <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300" @click="addSection"><Plus :size="12" /> Add section</button>
+        </div>
       </div>
       <article v-for="(section, index) in draft.sections" :key="section.key" class="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-[#15201e]">
         <header class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-3 dark:border-slate-800">
@@ -283,6 +336,64 @@ function toggle(key: string) {
               </label>
             </div>
             <p class="text-[10px] text-slate-500 dark:text-slate-400">Derived from the declared account classifications: profit adjusted for depreciation and working capital, non-current assets as investing and borrowings plus capital as financing.</p>
+          </template>
+
+          <template v-else-if="section.type === 'table'">
+            <div class="overflow-x-auto rounded border border-slate-100 dark:border-slate-800">
+              <table class="w-full text-[11px]">
+                <thead>
+                  <tr class="bg-slate-50 dark:bg-slate-900/60">
+                    <th v-for="(column, columnIndex) in section.columns" :key="columnIndex" class="p-1">
+                      <input v-model="column.label" :disabled="readOnly" maxlength="80" class="h-7 w-full rounded border border-slate-200 px-1.5 dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+                      <select v-if="!readOnly" v-model="column.align" class="mt-1 h-6 w-full rounded border border-slate-200 px-1 text-[10px] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+                        <option value="left">Left</option>
+                        <option value="right">Right</option>
+                      </select>
+                      <button v-if="!readOnly" type="button" class="mt-1 text-[10px] text-slate-400 hover:text-rose-600" @click="section.columns.splice(columnIndex, 1); section.rows.forEach(row => row.cells.splice(columnIndex, 1))">Remove</button>
+                    </th>
+                    <th class="w-8" />
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, rowIndex) in section.rows" :key="rowIndex" class="border-t border-slate-100 dark:border-slate-800">
+                    <td v-for="(cell, cellIndex) in row.cells" :key="cellIndex" class="p-1 align-top">
+                      <input
+                        :value="cell.metric ? '' : cell.text || ''"
+                        :disabled="readOnly || !!cell.metric"
+                        maxlength="300"
+                        :placeholder="cell.metric ? `{{ metrics.${cell.metric} }}` : 'Text or {{placeholder}}'"
+                        class="h-7 w-full rounded border border-slate-200 px-1.5 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        @input="cell.metric ? undefined : (cell.text = ($event.target as HTMLInputElement).value)"
+                      />
+                      <select
+                        v-if="!readOnly"
+                        :value="cell.metric || ''"
+                        class="mt-1 h-6 w-full rounded border border-slate-200 px-1 text-[10px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        @change="onCellMetricChange(cell, ($event.target as HTMLSelectElement).value)"
+                      >
+                        <option value="">Text</option>
+                        <option v-for="metric in metricOptions" :key="metric.key" :value="metric.key">{{ metric.key }}</option>
+                      </select>
+                      <label v-if="cell.metric && !readOnly" class="mt-1 flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+                        <input type="checkbox" :checked="!!cell.prior" @change="cell.prior = ($event.target as HTMLInputElement).checked" /> prior year
+                      </label>
+                    </td>
+                    <td class="p-1 align-top">
+                      <button v-if="!readOnly" type="button" aria-label="Remove row" class="rounded p-1 text-slate-400 hover:text-rose-600" @click="section.rows.splice(rowIndex, 1)"><Trash2 :size="13" /></button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div v-if="!readOnly" class="mt-2 flex flex-wrap gap-3">
+              <button type="button" class="text-[11px] font-semibold text-brand-700 dark:text-brand-300" @click="addTableRow(section)">+ Add row</button>
+              <button type="button" class="text-[11px] font-semibold text-brand-700 dark:text-brand-300" @click="addTableColumn(section)">+ Add column</button>
+            </div>
+            <label class="mt-2 block text-[11px] text-slate-500 dark:text-slate-400">
+              Footer
+              <input v-model="section.footer" :disabled="readOnly" maxlength="600" class="mt-1 h-8 w-full rounded border border-slate-200 px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+            </label>
+            <p class="text-[10px] text-slate-500 dark:text-slate-400">Each cell is either text (tokens allowed) or a ledger metric, so a table stays bound to posted balances.</p>
           </template>
 
           <template v-else-if="section.type === 'notes'">
