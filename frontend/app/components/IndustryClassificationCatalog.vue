@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { Check, FileText, Pencil, Plus, RefreshCw, Search, Trash2, X } from '@lucide/vue'
-import { starterAnnualReportTemplate, type AnnualReportTemplate } from '../features/reports/annual-report'
+import { cloneAnnualReportTemplate, starterAnnualReportTemplate, type AnnualReportTemplate } from '../features/reports/annual-report'
 
 /**
  * Host administration of the shared industry classification catalogue and the
@@ -152,7 +152,7 @@ async function openTemplate(row: Classification) {
     // A classification created after the seed has no generic template yet: start
     // from the smallest valid document so the host can publish version 1.
     templateStructure.value = template
-      ? structuredClone(template.structure)
+      ? cloneAnnualReportTemplate(template.structure)
       : starterAnnualReportTemplate(row.code, row.name)
     templateVersion.value = template?.templateVersion || 0
     Object.assign(templateMeta, {

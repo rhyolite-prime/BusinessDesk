@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { FileDown, FileSpreadsheet, FileText, Loader2, Pencil, Printer, RefreshCw, Save, Trash2, X } from '@lucide/vue'
 import {
   buildAnnualReport,
+  cloneAnnualReportTemplate,
   type AnnualReportContext,
   type AnnualReportCustomTemplate,
   type AnnualReportDocument,
@@ -94,7 +95,7 @@ async function applyHostTemplate() {
   templateSource.value = 'host'
   customTemplateId.value = ''
   templateDirty.value = false
-  template.value = host ? structuredClone(host.structure) : null
+  template.value = host ? cloneAnnualReportTemplate(host.structure) : null
   editing.value = false
 }
 
@@ -110,7 +111,7 @@ async function openCustomTemplate(id: string) {
   error.value = ''
   try {
     const row = await request<AnnualReportCustomTemplate & { structure: AnnualReportTemplate }>(`/api/ledger/annual-report-templates/${id}`)
-    template.value = structuredClone(row.structure)
+    template.value = cloneAnnualReportTemplate(row.structure)
     templateSource.value = 'custom'
     customTemplateId.value = row.id
     templateDirty.value = false
