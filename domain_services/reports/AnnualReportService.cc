@@ -40,19 +40,6 @@ drogon::Task<bool> activeUser(DbClientPtr db,const utils::AuditIdentity &identit
         "AND is_active=true AND is_locked_out=false",identity.userId,identity.tenantId);
     co_return !rows.empty();
 }
-Json::Value templateSummary(const Json::Value &row,bool withStructure){
-    Json::Value item;
-    item["id"]=row["id"];
-    item["name"]=row["name"];
-    item["description"]=row["description"];
-    item["templateVersion"]=row["templateVersion"];
-    item["industryClassificationId"]=row["industryClassificationId"];
-    if(row.isMember("basedOnTemplateId"))item["basedOnTemplateId"]=row["basedOnTemplateId"];
-    item["isActive"]=row["isActive"];
-    if(row.isMember("lastModifiedAt"))item["lastModifiedAt"]=row["lastModifiedAt"];
-    if(withStructure)item["structure"]=row["structure"];
-    return item;
-}
 // Reads one tenant template, enforcing tenant ownership and liveness.
 drogon::Task<Json::Value> loadTemplate(DbClientPtr db,const std::string &tenantId,const std::string &id){
     const auto rows=co_await db->execSqlCoro(

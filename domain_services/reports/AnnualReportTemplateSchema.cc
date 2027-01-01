@@ -347,11 +347,6 @@ bool tableBlock(const Json::Value &columns, const Json::Value &rows, const Json:
     }
     return true;
 }
-bool tables_footer(const Json::Value &footer, std::string &error) {
-    return footer.isString() && trim(footer.asString()).size() <= 600
-               ? true
-               : (error = "Table footer must be at most 600 characters of text.", false);
-}
 bool section(const Json::Value &value, std::size_t index, std::string &error) {
     const auto label = "Section " + std::to_string(index + 1);
     if (!value.isObject()) {
