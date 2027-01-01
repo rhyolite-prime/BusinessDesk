@@ -2037,7 +2037,9 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
       const std::vector<std::string> args_1276{who.tenantId, unit};
       auto rows = co_await exec(
           tx,
-          "SELECT * FROM pay_tax_table_history WHERE tenant_id=$1 AND "
+          "SELECT *, COALESCE(last_restored_at::text,'') AS last_restored_at, "
+          "COALESCE(last_restored_by_user_id::text,'') AS last_restored_by "
+          "FROM pay_tax_table_history WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND is_deleted=false ORDER BY created_at "
           "DESC,id",
           args_1276);
@@ -2049,6 +2051,8 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
         item["title"] = row["title"].as<std::string>();
         item["createdAt"] = row["created_at"].as<std::string>();
         item["taxTableList"] = parseJson(row["tax_tables"].as<std::string>());
+        item["lastRestoredAt"] = row["last_restored_at"].as<std::string>();
+        item["lastRestoredBy"] = row["last_restored_by"].as<std::string>();
         list.append(item);
       }
       if (!(co_await utils::CommitTransaction{std::move(tx)}))
@@ -2081,6 +2085,14 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
         item["upperLimitOfAmount"] = row["upper_limit_of_amount"].as<double>();
         snapshot.append(item);
       }
+      // An empty snapshot could only restore into an empty table, which would
+      // leave the business without PAYE bands; refuse to record one.
+      if (snapshot.empty()) {
+        tx->rollback();
+        co_return fail("validation_error",
+                       "The live tax table has no bands to snapshot. Add the "
+                       "bands first.");
+      }
       const std::vector<std::string> args_1321{who.tenantId, unit, title, jsonText(snapshot), who.userId};
       auto inserted = co_await exec(
           tx,
@@ -2089,10 +2101,40 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
           "RETURNING *",
           args_1321);
       r.result["id"] = inserted[0]["id"].as<std::string>();
+      r.result["version"] = inserted[0]["version"].as<int>();
       r.result["title"] = inserted[0]["title"].as<std::string>();
       r.result["taxTableList"] = snapshot;
       if (!(co_await utils::CommitTransaction{std::move(tx)}))
         co_return fail("database_error", "Unable to save tax table history.");
+      r.success = true;
+      co_return r;
+    }
+    if (action == "get") {
+      // Single snapshot read: the same record the list returns, for direct
+      // links and for the frontend to refresh one snapshot after an action.
+      const std::vector<std::string> args_get{who.tenantId, unit, id};
+      auto rows = co_await exec(
+          tx,
+          "SELECT *, COALESCE(last_restored_at::text,'') AS last_restored_at, "
+          "COALESCE(last_restored_by_user_id::text,'') AS last_restored_by "
+          "FROM pay_tax_table_history WHERE tenant_id=$1 AND "
+          "accounting_unit_id=$2 AND id=$3 AND is_deleted=false",
+          args_get);
+      if (rows.empty()) {
+        tx->rollback();
+        co_return fail("not_found", "Tax table history not found.");
+      }
+      Json::Value item;
+      item["id"] = rows[0]["id"].as<std::string>();
+      item["version"] = rows[0]["version"].as<int>();
+      item["title"] = rows[0]["title"].as<std::string>();
+      item["createdAt"] = rows[0]["created_at"].as<std::string>();
+      item["taxTableList"] = parseJson(rows[0]["tax_tables"].as<std::string>());
+      item["lastRestoredAt"] = rows[0]["last_restored_at"].as<std::string>();
+      item["lastRestoredBy"] = rows[0]["last_restored_by"].as<std::string>();
+      if (!(co_await utils::CommitTransaction{std::move(tx)}))
+        co_return fail("database_error", "Unable to read tax table history.");
+      r.result = item;
       r.success = true;
       co_return r;
     }
@@ -2107,7 +2149,22 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
         tx->rollback();
         co_return fail("not_found", "Tax table history not found.");
       }
+      // Optimistic concurrency: the frontend sends the version it previewed,
+      // so a snapshot edited (restored/renamed) elsewhere cannot be applied
+      // from a stale screen. Same contract as the generic setup resources.
+      if (b.isMember("version") && b["version"].isInt() &&
+          rows[0]["version"].as<int>() != b["version"].asInt()) {
+        tx->rollback();
+        co_return fail("conflict",
+                       "Snapshot changed. Reload before restoring.");
+      }
       const auto snapshot = parseJson(rows[0]["tax_tables"].as<std::string>());
+      // Restoring an empty snapshot would wipe the live table; refuse.
+      if (!snapshot.isArray() || snapshot.empty()) {
+        tx->rollback();
+        co_return fail("validation_error",
+                       "This snapshot has no tax bands to restore.");
+      }
       const std::vector<std::string> args_1347{who.tenantId, unit};
       co_await exec(
           tx,
@@ -2124,9 +2181,22 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
             "upper_limit_of_amount,created_by_user_id) VALUES($1,$2,$3,$4,$5)",
             args_1353);
       }
+      // Record the restoration on the snapshot so the history shows what the
+      // snapshot was used for and the version moves for other screens.
+      const std::vector<std::string> args_restored{
+              who.tenantId, unit, id, who.userId,
+              std::to_string(rows[0]["version"].as<int>() + 1)};
+      co_await exec(
+          tx,
+          "UPDATE pay_tax_table_history SET last_restored_at=now(), "
+          "last_restored_by_user_id=$4, version=$5 WHERE tenant_id=$1 AND "
+          "accounting_unit_id=$2 AND id=$3 AND is_deleted=false",
+          args_restored);
       if (!(co_await utils::CommitTransaction{std::move(tx)}))
         co_return fail("database_error", "Unable to restore tax table history.");
       r.result["restored"] = true;
+      r.result["bands"] = Json::UInt64(snapshot.size());
+      r.result["version"] = rows[0]["version"].as<int>() + 1;
       r.success = true;
       co_return r;
     }
@@ -2134,19 +2204,26 @@ drogon::Task<dto::BaseApiResponse> runSpecial(const std::string &resource,
       const std::vector<std::string> args_1368{who.tenantId, unit, id};
       auto rows = co_await exec(
           tx,
-          "SELECT id FROM pay_tax_table_history WHERE tenant_id=$1 AND "
+          "SELECT * FROM pay_tax_table_history WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND id=$3 AND is_deleted=false FOR UPDATE",
           args_1368);
       if (rows.empty()) {
         tx->rollback();
         co_return fail("not_found", "Tax table history not found.");
       }
+      if (b.isMember("version") && b["version"].isInt() &&
+          rows[0]["version"].as<int>() != b["version"].asInt()) {
+        tx->rollback();
+        co_return fail("conflict",
+                       "Snapshot changed. Reload before deleting.");
+      }
       const std::vector<std::string> args_1377{who.tenantId, unit, id, who.userId};
       co_await exec(
           tx,
           "UPDATE pay_tax_table_history SET is_deleted=true,deleted_at=now(),"
-          "deleted_by_user_id=$4,version=version+1 WHERE tenant_id=$1 AND "
-          "accounting_unit_id=$2 AND id=$3",
+          "deleted_by_user_id=$4,last_modified_at=now(),"
+          "last_modified_by_user_id=$4,version=version+1 WHERE tenant_id=$1 "
+          "AND accounting_unit_id=$2 AND id=$3",
           args_1377);
       if (!(co_await utils::CommitTransaction{std::move(tx)}))
         co_return fail("database_error", "Unable to delete tax table history.");

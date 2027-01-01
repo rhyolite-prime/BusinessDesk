@@ -200,6 +200,14 @@ requires a valid `accountingUnitId`:
 * `frontend/server/api/payroll-processing/**` and `payroll-float/**`
 * `frontend/server/api/host/payroll-float-fee.{get,put}.ts`
 
+Note the Nitro shadowing gotcha in `frontend/server/api/payroll/`: the static
+`tax-table-history/` directory takes precedence over the `[resource]/`
+catch-all for its whole subtree, so every tax-table-history operation (list,
+save, get, delete, restore) needs its own handler file inside that directory —
+a bare directory with only `restore.post.ts` leaves the other operations
+without any handler (they fall through to the auth redirect instead of
+reaching the payroll API).
+
 Shared, framework-free helpers (fee maths, checklist progress, schedule
 summaries, cron previews, draft validation) live in
 `frontend/app/features/payroll/processing.ts` and are covered by
