@@ -692,7 +692,7 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
       std::to_string(c.mappedAccounts) +
           " of 11 payroll posting accounts are mapped. You can still process; "
           "posting needs every account the run uses.",
-      "/payroll/process/run-payroll", "Map accounts"));
+      "/payroll/process/posting-accounts", "Map accounts"));
   review.checks.push_back(makeCheck(
       "previous-run", "Previous results for this period",
       "pass",

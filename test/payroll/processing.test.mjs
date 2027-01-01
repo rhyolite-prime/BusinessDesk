@@ -723,3 +723,61 @@ test('the float payout keeps the posted archive in step with payments', () => {
   assert.ok(live > -1 && hist > -1)
   assert.ok(live < hist)
 })
+
+// ---------------------------------------------------------------------------
+// Payroll posting accounts page (the fix surface for the mapping warning)
+// ---------------------------------------------------------------------------
+
+test('the posting-accounts check links to the dedicated posting accounts page', () => {
+  const service = read('domain_services/payroll/PayrollProcessingService.cc')
+  const check = service.slice(service.indexOf('"posting-accounts", "Payroll posting accounts"'))
+  assert.match(check, /"\/payroll\/process\/posting-accounts", "Map accounts"/)
+  assert.ok(
+    !check.slice(0, check.indexOf('Map accounts')).includes('/payroll/process/run-payroll'),
+    'the mapping warning must not send users back to the wizard itself',
+  )
+})
+
+test('the posting accounts page is registered in the payroll catalog', () => {
+  const catalog = read('frontend/app/features/payroll/catalog.ts')
+  assert.match(
+    catalog,
+    /"id": "process-posting-accounts", "title": "Payroll Posting Accounts", "section": "process", "kind": "process", "path": "\/payroll\/process\/posting-accounts", "icon": "book-open"/,
+  )
+  assert.match(catalog, /"process-posting-accounts"/)
+})
+
+test('the posting accounts page exists and renders the catalog component', () => {
+  const page = read('frontend/app/pages/payroll/process/posting-accounts.vue')
+  assert.match(page, /layout: 'admin-payroll'/)
+  assert.match(page, /<PayrollPostingAccountsCatalog \/>/)
+})
+
+test('the catalog component mirrors the Default GL Numbers page for the 11 payroll accounts', () => {
+  const component = read('frontend/app/components/payroll/PayrollPostingAccountsCatalog.vue')
+  // Same fix surface as the wizard dialog: all eleven kAccountSpecs keys.
+  for (const key of [
+    'salaryExpense', 'allowanceExpense', 'employerContributionExpense',
+    'payePayable', 'ssnitPayable', 'pensionPayable', 'deductionsPayable',
+    'loansReceivable', 'advancesReceivable', 'netPayPayable', 'floatClearing',
+  ]) {
+    assert.ok(component.includes(`'${key}'`), key)
+  }
+  // It reads and writes the same posting-accounts API the wizard uses.
+  assert.match(component, /'\/api\/payroll-processing\/posting-accounts'/)
+  assert.match(component, /method: 'PUT'/)
+  assert.match(component, /body: \{ accounts \}/)
+  // GL account choices come from the ledger default-GL options endpoint, and
+  // the picker is the same AccountControlPicker used by Default GL Numbers.
+  assert.match(component, /'\/api\/ledger\/default-gl-numbers\/options'/)
+  assert.match(component, /AccountControlPicker show-label portal/)
+  assert.match(component, /kind="accounts"/)
+  // The unit selector follows the shared active-business context.
+  assert.match(component, /'ledger-accounting-unit'/)
+  assert.match(component, /\/api\/ledger\/accounting-units/)
+})
+
+test('the wizard dialog links to the full posting accounts page', () => {
+  const wizard = read('frontend/app/components/payroll/PayrollProcessWizard.vue')
+  assert.match(wizard, /to="\/payroll\/process\/posting-accounts"/)
+})

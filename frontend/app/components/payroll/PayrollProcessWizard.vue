@@ -849,6 +849,7 @@ onMounted(async () => {
       </div>
       <p v-if="accountsError" class="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-900">{{ accountsError }}</p>
       <template #footer>
+        <NuxtLink to="/payroll/process/posting-accounts" class="mr-auto text-xs font-semibold text-primary hover:underline" @click="accountsOpen = false">Open the full posting accounts page</NuxtLink>
         <BaseButton variant="ghost" size="sm" @click="accountsOpen = false">Cancel</BaseButton>
         <BaseButton size="sm" :loading="accountsBusy" :disabled="accountsLoading" @click="saveAccounts">Save mapping</BaseButton>
       </template>
