@@ -34,8 +34,9 @@ and a funded float account that pays net salaries.
    `POST /api/v1/run-scheduled-activity` answers `503 not_configured` instead of
    trusting an unauthenticated caller.
 5. Map the payroll posting accounts per business (**Posting accounts** on the
-   Process Pay screen). They must be live, active, manually-postable,
-   non-control GL accounts in the business base currency.
+   Process Pay screen, or the dedicated **Payroll Posting Accounts** page at
+   `/payroll/process/posting-accounts`). They must be live, active,
+   manually-postable, non-control GL accounts in the business base currency.
 
 ## 1. Pre-payroll checklist (the wizard)
 
