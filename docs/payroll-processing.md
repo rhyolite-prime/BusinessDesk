@@ -200,10 +200,32 @@ requires a valid `accountingUnitId`:
 * `frontend/server/api/payroll-processing/**` and `payroll-float/**`
 * `frontend/server/api/host/payroll-float-fee.{get,put}.ts`
 
+Note the Nitro shadowing gotcha in `frontend/server/api/payroll/`: the static
+`tax-table-history/` directory takes precedence over the `[resource]/`
+catch-all for its whole subtree, so every tax-table-history operation (list,
+save, get, delete, restore) needs its own handler file inside that directory —
+a bare directory with only `restore.post.ts` leaves the other operations
+without any handler (they fall through to the auth redirect instead of
+reaching the payroll API).
+
 Shared, framework-free helpers (fee maths, checklist progress, schedule
 summaries, cron previews, draft validation) live in
 `frontend/app/features/payroll/processing.ts` and are covered by
 `node --test test/payroll/processing.test.mjs`.
+
+## 6b. Special earnings
+
+Named special earnings with Excel-like formulas (`basic salary*2`) are a
+special type of payroll processing: `/payroll/process/special-earnings` manages
+definitions, and processing a period writes the computed per-employee values
+into `pay_bonus_onetime_allowances`, where the regular Process Pay run
+calculates, taxes and posts them (migration 069; see
+`docs/payroll-special-earnings.md`). Employees can be exempted by employee
+category, salary grade/notch or manual selection; with no exemptions every
+eligible employee is included. The engine lives in
+`domain_services/payroll/PayrollSpecialEarnings.cc`, dispatched from
+`PayrollProcessingService::execute`, with BFF wrappers under
+`frontend/server/api/payroll-processing/special-earnings/`.
 
 ## 7. Known operational notes
 
