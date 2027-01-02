@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TenantAccount } from '../../../features/tenant-account'
 definePageMeta({ layout: 'host-admin' })
+const toast = useToast()
 const route = useRoute(),
   id = String(route.params.id)
 const { data, error, pending, refresh } = await useAsyncData(
@@ -10,6 +11,13 @@ const { data, error, pending, refresh } = await useAsyncData(
       `/api/host/tenants/${encodeURIComponent(id)}`,
     ),
 )
+async function tenantDeleted(account: TenantAccount) {
+  await navigateTo('/host/tenants')
+  toast.success(
+    'Tenant account deleted',
+    `${account.name} was suspended. Business and audit records were retained.`,
+  )
+}
 </script>
 <template>
   <div class="space-y-5">
@@ -30,6 +38,7 @@ const { data, error, pending, refresh } = await useAsyncData(
         :account="data"
         host
         @refresh="refresh()"
+        @deleted="tenantDeleted"
       />
     </div>
   </div>
