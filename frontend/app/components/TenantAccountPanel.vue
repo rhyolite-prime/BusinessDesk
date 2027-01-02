@@ -5,10 +5,16 @@ import {
   type TenantAccount,
 } from '../features/tenant-account'
 const props = defineProps<{ account: TenantAccount; host?: boolean }>()
-const emit = defineEmits<{ refresh: [] }>()
+const emit = defineEmits<{
+  refresh: []
+  deleted: [account: TenantAccount]
+}>()
 const tab = ref('Overview'),
   busy = ref(false),
+  deleting = ref(false),
+  confirmDelete = ref(false),
   error = ref(''),
+  deleteError = ref(''),
   success = ref('')
 const draft = ref<TenantAccount>(structuredClone(toRaw(props.account)))
 watch(
@@ -16,6 +22,8 @@ watch(
   (value) => {
     draft.value = structuredClone(toRaw(value))
     error.value = ''
+    deleteError.value = ''
+    confirmDelete.value = false
   },
 )
 const tabs = computed(() => [
@@ -75,6 +83,38 @@ async function save() {
     'Account changes saved and audited.',
   )
 }
+function openDeleteConfirmation() {
+  if (!props.host || busy.value) return
+  deleteError.value = ''
+  confirmDelete.value = true
+}
+function cancelDelete() {
+  if (!busy.value) confirmDelete.value = false
+}
+async function deleteAccount() {
+  if (!props.host || busy.value) return
+  busy.value = true
+  deleting.value = true
+  error.value = ''
+  success.value = ''
+  deleteError.value = ''
+  try {
+    await $fetch(`/api/host/tenants/${encodeURIComponent(props.account.id)}`, {
+      method: 'DELETE',
+    })
+    confirmDelete.value = false
+    emit('deleted', props.account)
+  } catch (e: any) {
+    confirmDelete.value = false
+    const reason = e?.data?.statusMessage || e?.data?.message
+    deleteError.value = reason
+      ? `Delete request failed. ${reason}`
+      : 'Delete request failed. Tenant deletion could not be confirmed; reload before retrying.'
+  } finally {
+    busy.value = false
+    deleting.value = false
+  }
+}
 async function requestChange() {
   await action(async () => {
     await $fetch('/api/account/requests', {
@@ -116,7 +156,7 @@ function dateValue(value: string | null) {
         class="rounded-lg bg-brand-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
         @click="save"
       >
-        {{ busy ? 'Saving…' : 'Save account changes' }}
+        {{ deleting ? 'Deleting account…' : busy ? 'Saving…' : 'Save account changes' }}
       </button>
     </div>
     <nav
@@ -378,6 +418,48 @@ function dateValue(value: string | null) {
           }}</pre>
       </details>
     </div>
+    <div
+      v-if="host"
+      class="space-y-3 rounded-xl border border-rose-200 bg-rose-50/50 p-4 dark:border-rose-900 dark:bg-rose-950/20"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-semibold text-rose-800 dark:text-rose-200">
+            Delete tenant account
+          </h3>
+          <p class="mt-1 max-w-2xl text-xs text-rose-700 dark:text-rose-300">
+            Soft deletion suspends tenant access immediately. Business and audit
+            records are retained; tenant data is not permanently erased.
+          </p>
+        </div>
+        <BaseButton
+          variant="danger"
+          size="sm"
+          :disabled="busy"
+          @click="openDeleteConfirmation"
+        >
+          Delete tenant account
+        </BaseButton>
+      </div>
+      <p
+        v-if="deleteError"
+        role="alert"
+        class="rounded-lg bg-rose-100 p-3 text-xs text-rose-800 dark:bg-rose-900/40 dark:text-rose-200"
+      >
+        {{ deleteError }}
+      </p>
+    </div>
+    <ConfirmDialog
+      v-if="host"
+      :open="confirmDelete"
+      title="Delete tenant account?"
+      message="This suspends the tenant and soft-deletes the account. Business and audit records are retained; tenant data is not permanently erased."
+      confirm-label="Delete and suspend tenant"
+      tone="danger"
+      :loading="deleting"
+      @cancel="cancelDelete"
+      @confirm="deleteAccount"
+    />
   </section>
 </template>
 <style scoped>

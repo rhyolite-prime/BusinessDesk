@@ -14,13 +14,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <div class="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px]" @click="emit('close')" />
         <Transition name="pop" appear>
           <div v-if="open" class="relative w-full" :class="props.width">
-            <div class="bg-surface rounded-2xl shadow-2xl border border-line my-8">
+            <div role="dialog" aria-modal="true" :aria-label="props.title" class="bg-surface rounded-2xl shadow-2xl border border-line my-8">
               <header class="flex items-start justify-between gap-4 px-6 py-4 border-b border-line">
                 <div>
                   <h2 class="text-base font-semibold text-ink">{{ title }}</h2>
                   <p v-if="subtitle" class="text-xs text-ink-faint mt-0.5">{{ subtitle }}</p>
                 </div>
-                <button class="text-ink-faint hover:text-ink p-1 -m-1 rounded-md hover:bg-canvas" @click="emit('close')">
+                <button aria-label="Close dialog" class="text-ink-faint hover:text-ink p-1 -m-1 rounded-md hover:bg-canvas" @click="emit('close')">
                   <AppIcon name="x-mark" :size="18" />
                 </button>
               </header>

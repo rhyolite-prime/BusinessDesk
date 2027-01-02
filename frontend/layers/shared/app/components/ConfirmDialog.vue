@@ -21,7 +21,7 @@ const emit = defineEmits<{ confirm: []; cancel: [] }>()
       <p class="text-sm text-ink-soft leading-relaxed pt-2">{{ message }}</p>
     </div>
     <template #footer>
-      <BaseButton variant="secondary" size="sm" @click="emit('cancel')">Cancel</BaseButton>
+      <BaseButton variant="secondary" size="sm" :disabled="props.loading" @click="emit('cancel')">Cancel</BaseButton>
       <BaseButton :variant="props.tone === 'danger' ? 'danger' : 'primary'" size="sm"
         :disabled="props.loading" @click="emit('confirm')">
         {{ props.loading ? 'Working…' : (props.confirmLabel ?? 'Confirm') }}
