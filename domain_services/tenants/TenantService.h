@@ -22,6 +22,10 @@ namespace business_desk::domain_services {
 
         drogon::Task<dto::BaseApiResponse> createTenant(const dto::TenantDto &dto, const utils::AuditIdentity &identity);
 
+        // Creates the tenant, administrator and commercial account in one
+        // transaction. The account body uses the existing account-update schema.
+        drogon::Task<dto::BaseApiResponse> onboardTenant(const dto::TenantDto &dto, const Json::Value &account, const utils::AuditIdentity &identity);
+
         drogon::Task<dto::BaseApiResponse> updateTenant(const dto::TenantDto &dto, const std::string &tenantId, const utils::AuditIdentity &identity);
 
         drogon::Task<dto::BaseApiResponse> activateTenant(const std::string &tenantId, const utils::AuditIdentity &identity);

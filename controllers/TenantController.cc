@@ -6,7 +6,7 @@
 
 namespace {
 using namespace business_desk;
-enum class Action { List, Get, Create, Update, Delete, Activate, Deactivate };
+enum class Action { List, Get, Create, Onboard, Update, Delete, Activate, Deactivate };
 drogon::HttpResponsePtr respond(const dto::BaseApiResponse &body, bool created=false) {
     auto response=drogon::HttpResponse::newHttpJsonResponse(body.toJson());
     response->addHeader("Cache-Control","no-store");
@@ -15,7 +15,8 @@ drogon::HttpResponsePtr respond(const dto::BaseApiResponse &body, bool created=f
         auto code=body.error["code"].asString();
         response->setStatusCode(code=="validation_error"?drogon::k400BadRequest:
             code=="not_found"?drogon::k404NotFound:code=="conflict"?drogon::k409Conflict:
-            code=="forbidden"?drogon::k403Forbidden:drogon::k500InternalServerError);
+            code=="forbidden"?drogon::k403Forbidden:code=="unauthorized"?drogon::k401Unauthorized:
+            code=="schema_not_ready"?drogon::k503ServiceUnavailable:drogon::k500InternalServerError);
     }
     return response;
 }
@@ -36,7 +37,7 @@ drogon::Task<drogon::HttpResponsePtr> dispatch(drogon::HttpRequestPtr request,st
     }
     const auto identity=utils::extractAuditIdentity(request);
     const std::string permission = (action==Action::List || action==Action::Get)?"tenants.read":
-        action==Action::Create?"tenants.create":action==Action::Delete?"tenants.delete":
+        (action==Action::Create || action==Action::Onboard)?"tenants.create":action==Action::Delete?"tenants.delete":
         (action==Action::Activate || action==Action::Deactivate)?"tenants.activate":"tenants.update";
 
     if (identity.hasTenant() || !identity.hasUser() || !(domain_services::PermissionService::hasPermission(request,permission) ||  domain_services::PermissionService::hasPermission(request,"tenants.manage")))
@@ -62,9 +63,14 @@ drogon::Task<drogon::HttpResponsePtr> dispatch(drogon::HttpRequestPtr request,st
         }
         dto::TenantDto input; input.fromJson(*json);
         if (action==Action::Create) body=co_await service.createTenant(input,identity);
+        else if (action==Action::Onboard) {
+            if (!json->isMember("account") || !(*json)["account"].isObject())
+                co_return invalid("account settings must be a JSON object.");
+            body=co_await service.onboardTenant(input,(*json)["account"],identity);
+        }
         else body=co_await service.updateTenant(input,id,identity);
     }
-    co_return respond(body,action==Action::Create);
+    co_return respond(body,action==Action::Create || action==Action::Onboard);
 }
 }
 drogon::Task<drogon::HttpResponsePtr> TenantController::list(drogon::HttpRequestPtr request) {
@@ -72,6 +78,9 @@ drogon::Task<drogon::HttpResponsePtr> TenantController::list(drogon::HttpRequest
 }
 drogon::Task<drogon::HttpResponsePtr> TenantController::create(drogon::HttpRequestPtr request) {
     co_return co_await dispatch(request,"",Action::Create);
+}
+drogon::Task<drogon::HttpResponsePtr> TenantController::onboard(drogon::HttpRequestPtr request) {
+    co_return co_await dispatch(request,"",Action::Onboard);
 }
 drogon::Task<drogon::HttpResponsePtr> TenantController::get(drogon::HttpRequestPtr request,std::string id) {
     co_return co_await dispatch(request,std::move(id),Action::Get);
