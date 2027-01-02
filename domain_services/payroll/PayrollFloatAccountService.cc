@@ -338,13 +338,14 @@ postPayoutJournal(const DbClientPtr &db, const std::string &tenant,
     co_return fail("conflict",
                    "Payout accounts must share one currency.");
 
+  const std::vector<std::string> args_341{tenant, unit, runId};
   const auto runRows = co_await exec(
       db,
       "SELECT year, month, attempt, COALESCE(posted_at::text,'') AS posted_at, "
       "COALESCE(journal_batch_id::text,'') AS journal_batch_id FROM "
       "pay_process_runs WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
       "id=$3::uuid AND is_deleted=false",
-      {tenant, unit, runId});
+      args_341);
   if (runRows.empty() || column(runRows[0], "posted_at").empty())
     co_return fail("conflict",
                    "Post the payroll run before paying salaries from the "
@@ -362,12 +363,13 @@ postPayoutJournal(const DbClientPtr &db, const std::string &tenant,
                    "No open accounting period covers today's payout date.");
 
   // Local journals must use the business base currency at rate 1.
+  const std::vector<std::string> args_365{tenant, unit};
   const auto unitRows = co_await exec(
       db,
       "SELECT base_currency_id::text AS base_currency FROM "
       "core_accounting_units WHERE tenant_id=$1 AND id=$2::uuid AND "
       "is_deleted=false",
-      {tenant, unit});
+      args_365);
   if (unitRows.empty())
     co_return fail("not_found", "Active accounting unit not found.");
   const std::string baseCurrency = column(unitRows[0], "base_currency");
@@ -431,13 +433,14 @@ PayrollFloatAccountService::payoutRun(const std::string &tenant,
     co_return fail("unauthorized", "A signed-in user must authorise the payout.");
   auto db = drogon::app().getDbClient();
   try {
+    const std::vector<std::string> args_434{tenant, unit, runId};
     const auto runRows = co_await exec(
         db,
         "SELECT id::text AS id, month, year, attempt, status, "
         "net_total::text AS net_total, COALESCE(posted_at::text,'') AS "
         "posted_at FROM pay_process_runs WHERE tenant_id=$1 AND "
         "accounting_unit_id=$2 AND id=$3::uuid AND is_deleted=false",
-        {tenant, unit, runId});
+        args_434);
     if (runRows.empty())
       co_return fail("not_found", "Payroll run not found.");
     const std::string status = column(runRows[0], "status");
@@ -450,13 +453,14 @@ PayrollFloatAccountService::payoutRun(const std::string &tenant,
                      "Post the payroll journal before paying salaries from the "
                      "float.");
 
+    const std::vector<std::string> args_453{tenant, unit, runId};
     const auto summary = co_await exec(
         db,
         "SELECT count(*)::int AS payees, "
         "COALESCE(SUM(net_pay),0)::text AS net_total FROM "
         "pay_monthly_results WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
         "process_run_id=$3::uuid AND is_deleted=false AND payment_status='pending'",
-        {tenant, unit, runId});
+        args_453);
     const int payees = summary.empty() ? 0 : summary[0]["payees"].as<int>();
     const double total = summary.empty() ? 0.0 : number(summary[0], "net_total");
     if (payees <= 0)
@@ -490,12 +494,13 @@ PayrollFloatAccountService::payoutRun(const std::string &tenant,
     double balanceAfter = 0.0;
     {
       const DbClientPtr txClient = tx;
+      const std::vector<std::string> args_493{accountId, tenant, unit};
       const auto locked = co_await exec(
           tx,
           "SELECT balance::text AS balance, status FROM pay_float_accounts "
           "WHERE id=$1::uuid AND tenant_id=$2 AND accounting_unit_id=$3 AND "
           "is_deleted=false FOR UPDATE",
-          {accountId, tenant, unit});
+          args_493);
       if (locked.empty()) {
         tx->rollback();
         co_return fail("not_found", "Payroll float account not found.");
@@ -564,6 +569,7 @@ PayrollFloatAccountService::payoutRun(const std::string &tenant,
       floatTransactionId = column(inserted[0], "id");
       reference = column(inserted[0], "reference");
       balanceAfter = number(inserted[0], "balance_after");
+      const std::vector<std::string> args_567{tenant, unit, runId, floatTransactionId, actorUserId};
       co_await exec(
           tx,
           "UPDATE pay_monthly_results SET payment_status='paid', paid_at=now(), "
@@ -571,10 +577,11 @@ PayrollFloatAccountService::payoutRun(const std::string &tenant,
           "last_modified_by_user_id=$5::uuid WHERE "
           "tenant_id=$1 AND accounting_unit_id=$2 AND process_run_id=$3::uuid "
           "AND is_deleted=false AND payment_status='pending'",
-          {tenant, unit, runId, floatTransactionId, actorUserId});
+          args_567);
       // The posted-month archive (068 Hist) was copied at posting, before the
       // payout existed; complete its payment state so the archived month
       // reports the same payment facts as the live rows.
+      const std::vector<std::string> args_578{tenant, unit, runId, floatTransactionId, actorUserId};
       co_await exec(
           tx,
           "UPDATE pay_monthly_results_hist SET payment_status='paid', "
@@ -582,7 +589,7 @@ PayrollFloatAccountService::payoutRun(const std::string &tenant,
           "last_modified_by_user_id=$5::uuid WHERE "
           "tenant_id=$1 AND accounting_unit_id=$2 AND process_run_id=$3::uuid "
           "AND payment_status='pending'",
-          {tenant, unit, runId, floatTransactionId, actorUserId});
+          args_578);
       // Every client copy must be gone before the transaction can commit.
     }
     if (!(co_await utils::CommitTransaction{std::move(tx)}))
@@ -635,13 +642,14 @@ PayrollFloatAccountService::execute(std::string action, Json::Value body,
     const auto fees = co_await loadFeeSettings(db);
 
     if (action == "overview" || action == "get") {
+      const std::vector<std::string> args_638{identity.tenantId, unitId};
       const auto accountRows = co_await exec(
           db,
           std::string("SELECT ") + accountProjection() +
               " FROM pay_float_accounts a LEFT JOIN core_currencies c ON "
               "c.id=a.currency_id WHERE a.tenant_id=$1 AND "
               "a.accounting_unit_id=$2 AND a.is_deleted=false LIMIT 1",
-          {identity.tenantId, unitId});
+          args_638);
 
       Json::Value account(Json::objectValue);
       double unpaidTotal = 0;
@@ -660,6 +668,7 @@ PayrollFloatAccountService::execute(std::string action, Json::Value body,
       }
 
       // Runs with unpaid net pay: what the float should cover next.
+      const std::vector<std::string> args_663{identity.tenantId, unitId};
       const auto runs = co_await exec(
           db,
           "SELECT r.id::text AS id, r.month, r.year, r.attempt, r.status, "
@@ -672,7 +681,7 @@ PayrollFloatAccountService::execute(std::string action, Json::Value body,
           "r.accounting_unit_id=$2 AND r.is_deleted=false GROUP BY r.id "
           "HAVING count(m.id) FILTER (WHERE m.payment_status='pending') > 0 "
           "ORDER BY r.year DESC, r.month DESC LIMIT 12",
-          {identity.tenantId, unitId});
+          args_663);
       Json::Value payableRuns(Json::arrayValue);
       for (const auto &row : runs) {
         Json::Value item;
@@ -688,13 +697,14 @@ PayrollFloatAccountService::execute(std::string action, Json::Value body,
         unpaidTotal += number(row, "unpaid_total");
       }
 
+      const std::vector<std::string> args_691{identity.tenantId, unitId};
       const auto recent = co_await exec(
           db,
           std::string("SELECT ") + transactionProjection() +
               " FROM pay_float_transactions t WHERE t.tenant_id=$1 AND "
               "t.accounting_unit_id=$2 AND t.is_deleted=false ORDER BY "
               "t.created_at DESC LIMIT 12",
-          {identity.tenantId, unitId});
+          args_691);
       Json::Value transactions(Json::arrayValue);
       for (const auto &row : recent)
         transactions.append(transactionJson(row));
@@ -710,13 +720,14 @@ PayrollFloatAccountService::execute(std::string action, Json::Value body,
     }
 
     if (action == "transactions") {
+      const std::vector<std::string> args_713{identity.tenantId, unitId};
       const auto rows = co_await exec(
           db,
           std::string("SELECT ") + transactionProjection() +
               " FROM pay_float_transactions t WHERE t.tenant_id=$1 AND "
               "t.accounting_unit_id=$2 AND t.is_deleted=false ORDER BY "
               "t.created_at DESC LIMIT 200",
-          {identity.tenantId, unitId});
+          args_713);
       dto::BaseApiResponse r;
       r.success = true;
       r.result["data"] = Json::arrayValue;
@@ -765,12 +776,13 @@ PayrollFloatAccountService::execute(std::string action, Json::Value body,
                        "business.");
 
       auto tx = co_await db->newTransactionCoro();
+      const std::vector<std::string> args_768{accountId, identity.tenantId, unitId};
       const auto locked = co_await exec(
           tx,
           "SELECT balance::text AS balance, status FROM pay_float_accounts "
           "WHERE id=$1::uuid AND tenant_id=$2 AND accounting_unit_id=$3 AND "
           "is_deleted=false FOR UPDATE",
-          {accountId, identity.tenantId, unitId});
+          args_768);
       if (locked.empty()) {
         tx->rollback();
         co_return fail("not_found", "Payroll float account not found.");
