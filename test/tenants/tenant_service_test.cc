@@ -11,6 +11,30 @@
 using namespace business_desk;
 using namespace drogon::orm;
 using drogon_model::BusinessDesk::Tenants;
+const std::vector<std::string> onboardingModules={"gl","payroll","school_manager","ap","ar","fixed_assets","human_resource","inventory","manufacturing","point_of_sale","core_banking","supply_chain","property_rentals","document_management","fleet_workshop_management"};
+Json::Value onboardingBody(const std::string &name,const std::string &currency) {
+ Json::Value body; body["version"]=1; body["name"]=name; body["country"]="GH";
+ body["isActive"]=true; body["requireTwoFactorAuth"]=false; body["modules"]=Json::objectValue;
+ for(const auto &module:onboardingModules) {
+  Json::Value term; term["enabled"]=false; term["startDate"]=Json::nullValue;
+  term["endDate"]=Json::nullValue; term["fee"]="0"; term["billingCycle"]="";
+  term["nextRenewalDate"]=Json::nullValue; body["modules"][module]=term;
+ }
+ body["billing"]["currencyId"]=currency; body["billing"]["email"]="billing@example.test";
+ body["billing"]["phone"]=""; body["billing"]["paymentMethod"]="invoice";
+ return body;
+}
+Json::Value accountRecord(const std::string &id,const Json::Value &body,int version) {
+ Json::Value record; record["id"]=id; record["accountId"]="RhyolitePrimeLtd";
+ record["name"]=body["name"]; record["isActive"]=body["isActive"]; record["version"]=version;
+ record["country"]=body["country"]; record["requireTwoFactorAuth"]=body["requireTwoFactorAuth"];
+ record["createdAt"]="2027-01-01T00:00:00Z"; record["updatedAt"]=Json::nullValue;
+ record["modules"]=body["modules"];
+ for(const auto &module:onboardingModules) record["modules"][module]["effective"]=record["modules"][module]["enabled"].asBool();
+ record["billing"]=body["billing"]; record["billing"]["currencyCode"]="GHS";
+ record["requests"]=Json::arrayValue; record["audit"]=Json::arrayValue;
+ return record;
+}
 int checks=0;
 void check(bool ok,const char *name) { ++checks; if(!ok) {std::cerr<<"FAIL: "<<name<<"\n"; std::exit(1);} }
 int main() {
@@ -39,6 +63,7 @@ int main() {
  Json::Value permission; permission["systemName"]="ledger.read";
  drogon::app().config["AdminPermissions"]=Json::arrayValue; drogon::app().config["AdminPermissions"].append(permission);
  std::vector<Json::Value> createParams,updateParams;
+ Json::Value onboardingTerms; bool onboardingUpdated=false;
  auto db=drogon::app().getDbClient();
  db->execute=[&](const std::string &sql,const std::vector<Json::Value> &params) {
   drogon::TestResult rows;
@@ -46,6 +71,20 @@ int main() {
    createParams=params;
    Json::Value row; row["tenant_id"]=id; row["tenancy_name"]=params[0]; row["name"]=params[1]; row["admin_user_id"]="new-admin";
    rows.push_back({row});
+  } else if(sql.find("to_regclass('core_tenant_account_events')")!=std::string::npos) {
+   Json::Value row; row["ready"]=true; rows.push_back({row});
+  } else if(sql.find("SELECT is_tenant_admin_user FROM users")!=std::string::npos) {
+   Json::Value row; row["is_tenant_admin_user"]=true; rows.push_back({row});
+  } else if(sql.find("FOR UPDATE")!=std::string::npos) {
+   Json::Value row; row["id"]=id; rows.push_back({row});
+  } else if(sql.find("jsonb_build_object('id',t.id")!=std::string::npos) {
+   const auto body=onboardingUpdated?onboardingTerms:onboardingBody("RhyolitePrimeLtd",payload["defaultCurrencyId"].asString());
+   Json::Value row; row["record"]=Json::FastWriter().write(accountRecord(id,body,onboardingUpdated?2:1)); rows.push_back({row});
+  } else if(sql.find("FROM core_currencies WHERE id=$1")!=std::string::npos) {
+   Json::Value row; row["id"]=params[0]; rows.push_back({row});
+  } else if(sql.find("UPDATE tenants SET")!=std::string::npos && sql.find("has_subscribed_to_gl")!=std::string::npos) {
+   onboardingUpdated=true; onboardingTerms=Json::Value(); Json::Reader reader;
+   reader.parse(params[1].asString(),onboardingTerms);
   } else if(sql==domain_services::tenant_sql::update) {
    updateParams=params;
    Json::Value row; row["id"]=id; row["tenancy_name"]="RhyolitePrimeLtd"; row["name"]="Renamed"; row["is_active"]=true; rows.push_back({row});
@@ -63,6 +102,23 @@ int main() {
  check(!created.result.isMember("connectionString") && !created.result.isMember("passwordHash"),"creation redacts secrets");
  auto password=created.result["temporaryPassword"].asString();
  auto again=service.createTenant(input,host).get(); check(again.result["temporaryPassword"].asString()!=password,"password differs per tenant creation");
+ auto onboarding=onboardingBody("RhyolitePrimeLtd",payload["defaultCurrencyId"].asString());
+ onboarding["modules"]["payroll"]["enabled"]=true; onboarding["modules"]["payroll"]["fee"]="123.456789";
+ onboarding["modules"]["payroll"]["billingCycle"]="monthly"; onboarding["requireTwoFactorAuth"]=true;
+ onboardingUpdated=false;
+ auto onboarded=service.onboardTenant(input,onboarding,host).get();
+ if(!onboarded.success) std::cerr<<onboarded.toJson()<<"\n";
+ check(onboarded.success,"atomic onboarding succeeds");
+ check(onboarded.result["account"]["modules"]["payroll"]["fee"].asString()=="123.456789","onboarding preserves exact module fee");
+ check(onboarded.result["account"]["modules"]["payroll"]["billingCycle"].asString()=="monthly","onboarding preserves billing cycle");
+ check(onboarded.result["account"]["version"].asInt()==2 && onboardingTerms["requireTwoFactorAuth"].asBool(),"onboarding commits account version and security settings");
+ check(!service.onboardTenant(input,onboarding,tenantCaller).get().success,"onboarding requires host identity");
+ auto badOnboarding=onboarding; badOnboarding["modules"]["payroll"]["fee"]="1e4"; onboardingUpdated=false;
+ auto rejected=service.onboardTenant(input,badOnboarding,host).get();
+ check(!rejected.success && rejected.error["code"].asString()=="validation_error" && !rejected.result.isMember("temporaryPassword"),"invalid terms roll back without a password");
+ onboardingUpdated=false; drogon::TestTransaction::failCommit=true;
+ auto failedCommit=service.onboardTenant(input,onboarding,host).get(); drogon::TestTransaction::failCommit=false;
+ check(!failedCommit.success && !failedCommit.result.isMember("temporaryPassword"),"failed commit never returns provisioning credentials");
  CoroMapper<Tenants> mapper(0);
  Tenants row; row.setId(id); row.setTenancyName("RhyolitePrimeLtd"); row.setName("RhyolitePrimeLtd"); row.setIsDeleted(false); row.setIsActive(true); row.setConnectionString("secret-db");
  utils::applyCreateAudit(row,host); mapper.insert(row).get();
@@ -97,6 +153,11 @@ int main() {
  check(controller.create(request).get()->status==400,"controller validates JSON types");
  request->json=std::make_shared<Json::Value>(payload);
  auto response=controller.create(request).get(); check(response->status==201 && response->headers["Cache-Control"]=="no-store","controller creation and no-store");
+ request->json=std::make_shared<Json::Value>(payload);
+ check(controller.onboard(request).get()->status==400,"onboarding requires account settings");
+ (*request->json)["account"]=onboarding; onboardingUpdated=false;
+ auto onboardResponse=controller.onboard(request).get();
+ check(onboardResponse->status==201 && onboardResponse->headers["Cache-Control"]=="no-store","onboarding controller creates with no-store");
  request->method=drogon::Options; check(controller.create(request).get()->status==204,"OPTIONS handled without token"); request->method=drogon::Get;
  check(controller.update(request,constants::kHostTenantId).get()->status==403,"controller protects host");
  check(controller.deactivate(request,id).get()->status==200,"controller deactivate");

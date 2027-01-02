@@ -3,6 +3,8 @@
 #include "Tenants.h"
 #include "constants/TenantConstants.h"
 #include "domain_services/permissions/PermissionService.h"
+#include "TenantAccountService.h"
+#include "utils/TransactionUtil.h"
 #include <drogon/orm/CoroMapper.h>
 #include <bcrypt.h>
 #include <openssl/rand.h>
@@ -10,6 +12,7 @@
 #include <cctype>
 #include <set>
 #include <stdexcept>
+#include <memory>
 
 using namespace drogon::orm;
 using drogon_model::BusinessDesk::Tenants;
@@ -103,6 +106,103 @@ drogon::Task<bool> duplicateName(const std::string &name, const std::string &sel
         name, selfId);
     co_return !rows.empty();
 }
+drogon::Task<dto::BaseApiResponse> createInternal(
+    const dto::TenantDto &input, const utils::AuditIdentity &identity,
+    const Json::Value *account) {
+    if (!host(identity)) co_return error("forbidden", "Host identity required.");
+    const auto validation = validate(input, true);
+    if (!validation.empty()) co_return error("validation_error", validation);
+
+    Json::Value accountBody;
+    if (account) {
+        if (!account->isObject())
+            co_return error("validation_error", "Account settings must be an object.");
+        if (account->isMember("version") &&
+            (!(*account)["version"].isInt() || (*account)["version"].asInt() != 1))
+            co_return error("validation_error", "A new tenant account starts at version 1.");
+        if (account->isMember("name") &&
+            (!(*account)["name"].isString() || (*account)["name"].asString() != input.getName()))
+            co_return error("validation_error", "Account and tenant organization names must match.");
+        accountBody = *account;
+        accountBody["version"] = 1;
+        accountBody["name"] = input.getName();
+    }
+
+    std::shared_ptr<drogon::orm::Transaction> tx;
+    try {
+        if (co_await duplicateName(input.getTenancyName(), ""))
+            co_return error("conflict", "Tenancy name already exists.");
+        const auto temporaryPassword = password();
+        const auto hash = bcrypt::generateHash(temporaryPassword, 12);
+        auto db = drogon::app().getDbClient();
+        if (account) {
+            const auto ready = co_await db->execSqlCoro(
+                "SELECT to_regclass('core_tenant_account_events') IS NOT NULL AS ready");
+            if (ready.empty() || !ready[0]["ready"].as<bool>())
+                co_return error("schema_not_ready",
+                    "Apply migration 018_tenant_accounts.sql before onboarding.");
+        }
+        tx = co_await db->newTransactionCoro();
+        drogon::orm::DbClientPtr executor = tx;
+        const auto rows = co_await executor->execSqlCoro(tenant_sql::create,
+            input.getTenancyName(), input.getName(), input.getConnectionString(),
+            identity.userId, lower(input.getAdminEmailAddress()), adminPermissions(),
+            hash, lower(input.getDefaultCurrencyId()));
+        if (rows.size() != 1) {
+            tx->rollback();
+            co_return error("validation_error", "Select a live active default currency.");
+        }
+        const auto tenantId = rows[0]["tenant_id"].as<std::string>();
+        Json::Value accountResult;
+        if (account) {
+            auto updated = co_await TenantAccountService::updateInTransaction(
+                executor, tenantId, accountBody, identity);
+            if (!updated.success) {
+                tx->rollback();
+                co_return updated;
+            }
+            accountResult = updated.result;
+        }
+
+        // CommitTransaction requires the final transaction owner to be released
+        // before its commit callback is awaited.
+        executor.reset();
+        Json::Value result;
+        result["id"] = tenantId;
+        result["tenancyName"] = rows[0]["tenancy_name"].as<std::string>();
+        result["name"] = rows[0]["name"].as<std::string>();
+        result["adminUserId"] = rows[0]["admin_user_id"].as<std::string>();
+        result["adminUsername"] = "admin";
+        result["adminEmailAddress"] = lower(input.getAdminEmailAddress());
+        result["defaultCurrencyId"] = lower(input.getDefaultCurrencyId());
+        result["temporaryPassword"] = temporaryPassword;
+        if (account) result["account"] = accountResult;
+        utils::CommitTransaction commit{std::move(tx)};
+        if (!(co_await commit))
+            co_return error("database_error", "Tenant provisioning could not be committed.");
+
+        dto::BaseApiResponse response;
+        response.success = true;
+        response.message = account
+            ? "Tenant, administrator and subscription settings created."
+            : "Tenant, company profile and initial administrator created.";
+        response.result = result;
+        co_return response;
+    } catch (const std::invalid_argument &e) {
+        if (tx) tx->rollback();
+        co_return error("validation_error", e.what());
+    } catch (const UniqueViolation &) {
+        if (tx) tx->rollback();
+        co_return error("conflict", "A tenant or administrator with those identifiers already exists.");
+    } catch (const DrogonDbException &) {
+        if (tx) tx->rollback();
+        co_return error("database_error", "Tenant provisioning failed; no tenant was created.");
+    } catch (const std::exception &) {
+        if (tx) tx->rollback();
+        co_return error("internal_error", "Unable to provision tenant securely.");
+    }
+}
+
 drogon::Task<dto::BaseApiResponse> changeStatus(const std::string &id, const utils::AuditIdentity &identity, bool active, bool deleting) {
     if (!host(identity)) co_return error("forbidden","Host identity required.");
     if (!uuid(id)) co_return error("validation_error","Invalid tenant id.");
@@ -154,29 +254,10 @@ drogon::Task<dto::BaseApiResponse> TenantService::getTenant(const std::string &i
     catch (const DrogonDbException &) { co_return error("database_error","Unable to fetch tenant."); }
 }
 drogon::Task<dto::BaseApiResponse> TenantService::createTenant(const dto::TenantDto &input,const utils::AuditIdentity &identity) {
-    if (!host(identity)) co_return error("forbidden","Host identity required.");
-    const auto validation=validate(input,true);
-    if (!validation.empty()) co_return error("validation_error",validation);
-    try {
-        if (co_await duplicateName(input.getTenancyName(),"")) co_return error("conflict","Tenancy name already exists.");
-        const auto temporaryPassword=password();
-        const auto hash=bcrypt::generateHash(temporaryPassword,12);
-        const auto rows=co_await drogon::app().getDbClient()->execSqlCoro(tenant_sql::create,
-            input.getTenancyName(),input.getName(),input.getConnectionString(),identity.userId,
-            lower(input.getAdminEmailAddress()),adminPermissions(),hash,lower(input.getDefaultCurrencyId()));
-        if (rows.size()!=1) co_return error("validation_error","Select a live active default currency.");
-        dto::BaseApiResponse r; r.success=true; r.message="Tenant, company profile and initial administrator created.";
-        r.result["id"]=rows[0]["tenant_id"].as<std::string>();
-        r.result["tenancyName"]=rows[0]["tenancy_name"].as<std::string>();
-        r.result["name"]=rows[0]["name"].as<std::string>();
-        r.result["adminUserId"]=rows[0]["admin_user_id"].as<std::string>();
-        r.result["adminUsername"]="admin"; r.result["adminEmailAddress"]=lower(input.getAdminEmailAddress());
-        r.result["defaultCurrencyId"]=lower(input.getDefaultCurrencyId());
-        r.result["temporaryPassword"]=temporaryPassword;
-        co_return r;
-    } catch (const UniqueViolation &) { co_return error("conflict","A tenant or administrator with those identifiers already exists."); }
-    catch (const DrogonDbException &) { co_return error("database_error","Tenant provisioning failed; no tenant was created."); }
-    catch (const std::exception &) { co_return error("internal_error","Unable to provision tenant securely."); }
+    co_return co_await createInternal(input, identity, nullptr);
+}
+drogon::Task<dto::BaseApiResponse> TenantService::onboardTenant(const dto::TenantDto &input, const Json::Value &account, const utils::AuditIdentity &identity) {
+    co_return co_await createInternal(input, identity, &account);
 }
 drogon::Task<dto::BaseApiResponse> TenantService::updateTenant(const dto::TenantDto &input,const std::string &id,const utils::AuditIdentity &identity) {
     if (!host(identity)) co_return error("forbidden","Host identity required.");

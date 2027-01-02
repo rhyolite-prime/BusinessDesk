@@ -1,7 +1,7 @@
 # Tenant accounts, subscriptions and billing
 
 ## Placement and authority
-- **Host → Tenants** (`/host/tenants`): search customer tenants and open Overview, Subscriptions, Billing, Security, Requests and Audit history. The installation's protected host tenant is excluded and cannot be suspended/edited here.
+- **Host → Tenants** (`/host/tenants`): search customer tenants, use **Onboard tenant** for the progressive provisioning wizard, and open Overview, Subscriptions, Billing, Security, Requests and Audit history. The installation's protected host tenant is excluded and cannot be suspended/edited here.
 - **Account & Subscription** (`/account`): tenant-administrator read-only overview, current module fees/terms and recorded billing method, plus idempotent change requests. Reach it from the user menu at the top right of every module workspace or the module manager's access dialog. Ordinary tenant users get module entitlements only, not commercial/billing details.
 - Tenant Preferences remains operational preferences; Company Profile remains business identity. Infrastructure connection strings, account secrets, provider credentials and support-account linkage are never included in these responses or account snapshots. The existing host provisioning API is unchanged; infrastructure changes are not offered through this UI.
 
@@ -19,7 +19,7 @@ New billing records do not copy legacy provider identifiers/credentials or treat
 `core_tenant_billing_profiles`, `core_tenant_account_events`, and `core_tenant_account_requests` intentionally use the protected `core_tenant_` prefix and are not added to the business reset registry. The existing reset implementation explicitly preserves/excludes that namespace, along with tenants/users/security and company profile. They survive tenant business-data initialization. Ordinary reads always exclude soft-deleted rows. Downgrade is destructive: export billing/audit/request records first.
 
 ## Entitlements and rollout — important
-**Review existing tenant subscription flags and dates before deploying the updated JWT filter.** A newly provisioned tenant starts with module flags disabled; the host must enable purchased modules. There is no automatic grant to preserve access for an unsubscribed tenant.
+**Review existing tenant subscription flags and dates before deploying the updated JWT filter.** Legacy base provisioning starts with module flags disabled; the onboarding wizard applies the host's selected terms instead. The host must enable purchased modules. There is no automatic grant to preserve access for an unsubscribed tenant.
 
 The production tenant JWT filter now checks applicable module subscriptions for `/api/v1/ledger`, `/payroll`, `/hr`, `/school`, `/ap`, `/ar`, `/inventory`, `/manufacturing`, `/pos`, `/fixed-assets`, `/supply-chain`, `/property-rentals`, `/document-management`, `/fleet-workshop-management`, and `/core-banking`, using exact path-segment boundaries. It requires an active, nondeleted tenant, enabled module, start date ≤ database CURRENT_DATE and end date ≥ CURRENT_DATE. Null dates mean no corresponding date bound. The end date is inclusive. Fees, readiness labels, billing cycles and next-renewal reminders alone do not grant or revoke access; there is no implicit grace period. Dates are calendar dates evaluated in the database timezone.
 
@@ -32,13 +32,14 @@ All responses use the existing `BaseApiResponse` envelope; Nuxt unwraps `result`
 
 - `GET /api/v1/host/tenant-accounts?search=...`: safe register, at most 200 matches; narrow searches beyond that.
 - `GET /api/v1/host/tenant-accounts/{tenantId}`: account, latest 100 requests and latest 100 audit events.
+- `POST /api/v1/host/tenant-onboarding`: the base tenant fields plus `account` (`version`, `name`, `country`, `isActive`, `requireTwoFactorAuth`, `modules`, `billing`). It applies the same fifteen-module and billing validation as the PUT below and commits provisioning and initial commercial terms together. The Nuxt wizard calls it through `POST /api/host/tenants/onboard`.
 - `PUT /api/v1/host/tenant-accounts/{tenantId}`: `{version,name,country,isActive,requireTwoFactorAuth,modules,billing}`. All fifteen module objects are required, containing `{enabled,startDate,endDate,fee,billingCycle,nextRenewalDate}`. Allowed cycles: empty/unconfigured, monthly, quarterly, annually, one_time. Billing: `{currencyId,email,phone,paymentMethod}`. Account ID, audit, effective flags and secrets are server-owned. Invalid/stale requests do not partially change terms.
 - `POST /api/v1/host/tenant-accounts/{tenantId}/requests/resolve`: `{id,version,status,response}`; status resolved/rejected. Resolving does not implicitly change subscription terms; apply those with a separately audited account save.
 - `GET /api/v1/account`: current tenant admin's own safe account, never an arbitrary client-selected tenant.
 - `GET /api/v1/account/entitlements`: every live tenant user can read the boolean module map, without fees or billing data.
 - `POST /api/v1/account/requests`: `{requestKey:UUID,message}`; same actor/key/message retries return success without duplicate requests/audit. A reused key with changed content conflicts.
 
-Account update/profile changes and before/after audit snapshots are committed in one transaction. Request resolution and audit are also atomic. Stale account/request versions conflict. Suspension revokes subsequent tenant authentication/module access but leaves the account manageable by the host.
+Account update/profile changes and before/after audit snapshots are committed in one transaction. Onboarding uses the same account update inside the tenant-creation transaction, so a failed module or billing write cannot leave a partially configured tenant. Request resolution and audit are also atomic. Stale account/request versions conflict. Suspension revokes subsequent tenant authentication/module access but leaves the account manageable by the host.
 
 ## Tests
 - `test/accounts/run_pg.sh`: disposable PostgreSQL, migration apply/down/reapply, native service tests with the established synchronous Drogon SQL seam. Set `ACCOUNT_TEST_DATABASE_URL`, `JSONCPP_SOURCE_DIR`, `LIBPQ_LIB_DIR`; optional `ACCOUNT_TEST_SANITIZERS='-fsanitize=address,undefined -fno-omit-frame-pointer'`. Uses npm pg from `ACCOUNT_TEST_DEPS` (default `/tmp/account-tools`).

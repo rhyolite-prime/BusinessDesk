@@ -78,6 +78,7 @@ Every endpoint uses `HostJwtAuthFilter` and requires the indicated permission
 | GET | `/api/v1/tenants?pageNo=1&pageSize=20&query=Rhyolite` | `tenants.read` |
 | GET | `/api/v1/tenants/{id}` | `tenants.read` |
 | POST | `/api/v1/tenants` | `tenants.create` |
+| POST | `/api/v1/host/tenant-onboarding` | `tenants.create` |
 | PUT | `/api/v1/tenants/{id}` | `tenants.update` |
 | POST | `/api/v1/tenants/{id}/activate` | `tenants.activate` |
 | POST | `/api/v1/tenants/{id}/deactivate` | `tenants.activate` |
@@ -86,7 +87,8 @@ Every endpoint uses `HostJwtAuthFilter` and requires the indicated permission
 `OPTIONS` preflights return 204. Pagination is 1-based; page size is capped at 200.
 All bodies use the existing `BaseApiResponse` envelope. Successful create returns
 201; validation/authorization/missing/conflict failures use 400/403/404/409. Database
-or internal failures return 500 without SQL, connection strings or credentials.
+or internal failures return 500 without SQL, connection strings or credentials;
+a missing account-onboarding schema returns 503 with a migration instruction.
 
 ## Company currency prerequisite
 
@@ -165,6 +167,65 @@ Use the returned tenancy-name spelling for `accountId` (tenant lookup is exact).
 Configure `AdminPermissions` before provisioning: existing roles are snapshots,
 not automatically broadened when configuration later changes.
 
+## Host wizard onboarding
+
+Host → Tenants → **Onboard tenant** uses the progressive wizard at
+`/host/tenants/onboard`. Its Nuxt proxy is `POST /api/host/tenants/onboard`; the
+proxy forwards to `POST /api/v1/host/tenant-onboarding` with the host bearer
+token. The original `POST /api/v1/tenants` endpoint remains available for
+clients that only need base provisioning.
+
+The onboarding body contains the same tenant fields as **Create**, plus an
+`account` object using the account-update schema:
+
+```json
+{
+  "tenancyName": "RhyolitePrimeLtd",
+  "name": "RhyolitePrimeLtd",
+  "adminEmailAddress": "admin@example.com",
+  "defaultCurrencyId": "40000000-0000-4000-8000-000000000001",
+  "account": {
+    "version": 1,
+    "name": "RhyolitePrimeLtd",
+    "country": "GH",
+    "isActive": true,
+    "requireTwoFactorAuth": false,
+    "modules": {
+      "gl": {
+        "enabled": true,
+        "startDate": null,
+        "endDate": null,
+        "fee": "125.00",
+        "billingCycle": "monthly",
+        "nextRenewalDate": null
+      }
+    },
+    "billing": {
+      "currencyId": "40000000-0000-4000-8000-000000000001",
+      "email": "billing@example.com",
+      "phone": "",
+      "paymentMethod": "invoice"
+    }
+  }
+}
+```
+
+The example is illustrative: `modules` must contain **all fifteen** supported
+module keys, each with `{enabled,startDate,endDate,fee,billingCycle,nextRenewalDate}`.
+The account name must match the tenant name and a new account starts at version
+1. Billing and module validation are the same as for the existing account PUT;
+see `tenant-accounts.md` for cycles, decimal fees, dates and payment methods.
+Apply migrations `018_tenant_accounts.sql` and `040_fleet_workshop_subscription.sql`
+before using this flow.
+
+The tenant, role, administrator, company profile, system-number copies, selected
+module terms, billing profile and account audit event commit in **one
+transaction**. Validation or commit failure rolls back the whole onboarding and
+does not return a temporary password. Success returns the usual one-time
+`result.temporaryPassword` and identifiers, plus the saved account in
+`result.account`. As with base creation, the password is shown once and responses
+are `Cache-Control: no-store`.
+
 ## Update, status and deletion
 
 PUT supports partial updates of the same four fields. Omitted values are preserved;
@@ -196,7 +257,8 @@ serialized to the API.
 - `test/users/run.sh`: existing users/GL/JWT regressions, including bootstrap-host
   authentication. Uses in-memory ORM/HTTP seams with real bcrypt/JWT cryptography.
 - `test/tenants/run.sh`: service/controller dispatch, authorization, validation,
-  generated password hashing, audit stamps, lifecycle and soft-deletion guards.
+  generated password hashing, audit stamps, lifecycle and soft-deletion guards,
+  plus atomic onboarding terms, rollback and failed-commit credential handling.
 - `test/tenants/sql_test.mjs`: production provisioning/update SQL, seed and indexes
   executed by PostgreSQL/PGlite (WASM), including rollback and rejection of duplicate seed runs.
 

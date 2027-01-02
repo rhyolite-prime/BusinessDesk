@@ -345,6 +345,18 @@ drogon::Task<dto::BaseApiResponse> run(DbClientPtr db, std::string op,
   co_return out;
 }
 } // namespace
+
+drogon::Task<dto::BaseApiResponse>
+TenantAccountService::updateInTransaction(
+    drogon::orm::DbClientPtr db, std::string id, Json::Value body,
+    utils::AuditIdentity who) {
+  if (!uuid(who.userId) || !who.tenantId.empty())
+    co_return fail("unauthorized", "Correctly scoped host authentication required.");
+  // Keep all account validation, billing and audit writes in the same
+  // transaction as the caller's tenant-provisioning statements.
+  co_return co_await run(db, "update", id, body, who, true);
+}
+
 std::string TenantAccountService::moduleForPath(const std::string &p) {
   for (auto [path, m] : std::vector<std::pair<std::string, std::string>>{
            {"ledger", "gl"},

@@ -14,12 +14,15 @@ const { data, error, pending, refresh } = await useAsyncData(
 </script>
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold">Tenants</h1>
-      <p class="mt-2 text-sm text-slate-500">
-        Manage tenant subscriptions, billing records, security requirements and
-        account change requests.
-      </p>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold">Tenants</h1>
+        <p class="mt-2 text-sm text-slate-500">
+          Manage tenant subscriptions, billing records, security requirements and
+          account change requests.
+        </p>
+      </div>
+      <BaseButton to="/host/tenants/onboard" icon="plus">Onboard tenant</BaseButton>
     </div>
     <label class="block text-xs font-medium"
       >Search tenants<input
@@ -82,8 +85,8 @@ const { data, error, pending, refresh } = await useAsyncData(
       </p>
     </div>
     <p class="text-xs text-slate-500">
-      Tenant provisioning remains available through the existing host tenant
-      API. This screen does not expose infrastructure credentials.
+      Onboarding creates the tenant, initial administrator, module terms and
+      billing profile together. Infrastructure credentials are never displayed.
     </p>
   </div>
 </template>
