@@ -169,29 +169,34 @@ drogon::Task<Result> execPack(Db db, const std::string &sql,
   co_return co_await db->execSqlCoro(sql, p[I]...);
 }
 
+// Binds exactly N parameters. Plain function, not a coroutine: it only returns
+// the task that execPack builds.
+template <typename Db, std::size_t N>
+drogon::Task<Result> execFixed(Db db, const std::string &sql,
+                               const std::vector<std::string> &p) {
+  return execPack(db, sql, p, std::make_index_sequence<N>{});
+}
+
+// Picks the arity at run time from a table. This is deliberately not a
+// coroutine with a switch of co_return co_await arms: GCC 11 hits an internal
+// compiler error (morph_fn_to_coro) when the checklist coroutine is compiled
+// with that shape.
+template <typename Db, std::size_t... N>
+drogon::Task<Result> execByArity(Db db, const std::string &sql,
+                                 const std::vector<std::string> &p,
+                                 std::index_sequence<N...>) {
+  using Runner = drogon::Task<Result> (*)(Db, const std::string &,
+                                          const std::vector<std::string> &);
+  static constexpr Runner runners[] = {&execFixed<Db, N>...};
+  if (p.size() >= sizeof...(N))
+    throw std::runtime_error("Too many SQL parameters in payroll query.");
+  return runners[p.size()](db, sql, p);
+}
+
 template <typename Db>
 drogon::Task<Result> exec(Db db, const std::string &sql,
                           const std::vector<std::string> &p) {
-  switch (p.size()) {
-  case 0: co_return co_await execPack(db, sql, p, std::make_index_sequence<0>{});
-  case 1: co_return co_await execPack(db, sql, p, std::make_index_sequence<1>{});
-  case 2: co_return co_await execPack(db, sql, p, std::make_index_sequence<2>{});
-  case 3: co_return co_await execPack(db, sql, p, std::make_index_sequence<3>{});
-  case 4: co_return co_await execPack(db, sql, p, std::make_index_sequence<4>{});
-  case 5: co_return co_await execPack(db, sql, p, std::make_index_sequence<5>{});
-  case 6: co_return co_await execPack(db, sql, p, std::make_index_sequence<6>{});
-  case 7: co_return co_await execPack(db, sql, p, std::make_index_sequence<7>{});
-  case 8: co_return co_await execPack(db, sql, p, std::make_index_sequence<8>{});
-  case 9: co_return co_await execPack(db, sql, p, std::make_index_sequence<9>{});
-  case 10: co_return co_await execPack(db, sql, p, std::make_index_sequence<10>{});
-  case 11: co_return co_await execPack(db, sql, p, std::make_index_sequence<11>{});
-  case 12: co_return co_await execPack(db, sql, p, std::make_index_sequence<12>{});
-  case 13: co_return co_await execPack(db, sql, p, std::make_index_sequence<13>{});
-  case 14: co_return co_await execPack(db, sql, p, std::make_index_sequence<14>{});
-  case 15: co_return co_await execPack(db, sql, p, std::make_index_sequence<15>{});
-  default:
-    throw std::runtime_error("Too many SQL parameters in payroll query.");
-  }
+  return execByArity(db, sql, p, std::make_index_sequence<16>{});
 }
 
 // ---------------------------------------------------------------------------
@@ -318,6 +323,222 @@ void tally(Checklist &checklist) {
     }
   }
   checklist.canProcess = checklist.blockers == 0 && checklist.employees > 0;
+}
+
+// Values read from the database for the checklist. Plain data, so the
+// check-building code can run outside the coroutine.
+struct ChecklistFacts {
+  bool payMonthMatches = false;
+  std::string payMonthDetail;
+  bool hasDefaultStatus = false;
+  std::string statusName;
+  int missingSalary = 0;
+  int missingBank = 0;
+  int taxBands = 0;
+  double taxMax = 0;
+  int ssnitCovered = 0;
+  int pendingLoans = 0;
+  int pendingAdvances = 0;
+  int daysRows = 0;
+  int overtimeRows = 0;
+  int bonusRows = 0;
+  int onetimeDeductions = 0;
+};
+
+// Builds the pre-payroll steps from the facts the coroutine gathered. Plain
+// function, not a coroutine: the check text is string work with no awaits.
+Checklist buildChecklist(Checklist c, const ChecklistFacts &f) {
+  // -------------------------------------------------------------------------
+  // Step 1: period and calendar
+  // -------------------------------------------------------------------------
+  Step period;
+  period.key = "period";
+  period.title = "Pay period & calendar";
+  period.description =
+      "Confirm the pay month and the working days payroll will be prorated by.";
+  period.icon = "calendar-days";
+  period.checks.push_back(
+      makeCheck("pay-month", "Pay month initialized",
+                f.payMonthMatches ? "pass" : "blocked", f.payMonthDetail,
+                "/payroll/setup/initialize-pay-month", "Initialize pay month"));
+  period.checks.push_back(makeCheck(
+      "pay-calendar", "Pay calendar days",
+      c.daysInPeriod > 0 ? "pass" : "blocked",
+      c.daysInPeriod > 0
+          ? std::to_string(c.daysInPeriod) + " working days for " +
+                periodLabel(c.month, c.year) + "."
+          : "No pay calendar days are set for " + periodLabel(c.month, c.year) +
+                "; proration cannot be calculated.",
+      "/payroll/setup/pay-calendar", "Open pay calendar"));
+  c.steps.push_back(period);
+
+  // -------------------------------------------------------------------------
+  // Step 2: employees and salary data
+  // -------------------------------------------------------------------------
+  Step workforce;
+  workforce.key = "workforce";
+  workforce.title = "Employees & salary data";
+  workforce.description =
+      "Payroll only calculates employees in the default employee status.";
+  workforce.icon = "users";
+  if (!f.hasDefaultStatus) {
+    workforce.checks.push_back(makeCheck(
+        "active-employees", "Employees on payroll", "blocked",
+        "No default employee status is set, so payroll cannot tell who to pay.",
+        "/payroll/setup/employee-status", "Set default status"));
+  } else {
+    const std::string statusName = f.statusName;
+    workforce.checks.push_back(makeCheck(
+        "active-employees", "Employees on payroll",
+        c.employees > 0 ? "pass" : "blocked",
+        c.employees > 0 ? std::to_string(c.employees) + " employee(s) in status " +
+                              statusName + "."
+                        : "No employees carry the default status " +
+                              statusName + ".",
+        "/payroll/people/employee-bio-data", "Review employees"));
+  }
+  workforce.checks.push_back(makeCheck(
+      "salary-info", "Salary information",
+      f.missingSalary == 0 ? "pass" : "warning",
+      f.missingSalary == 0
+          ? "Every active employee has salary information."
+          : std::to_string(f.missingSalary) +
+                " employee(s) have no monthly salary and will be skipped.",
+      "/payroll/people/employee-salary-info-missing", "Fix missing salaries"));
+  workforce.checks.push_back(makeCheck(
+      "bank-details", "Payment details",
+      f.missingBank == 0 ? "pass" : "warning",
+      f.missingBank == 0
+          ? "Every paid employee has bank and account details."
+          : std::to_string(f.missingBank) +
+                " employee(s) have no bank account; they can be calculated but "
+                "not paid into a bank account.",
+      "/payroll/people/employee-salary-info", "Review bank details"));
+  c.steps.push_back(workforce);
+
+  // -------------------------------------------------------------------------
+  // Step 3: statutory setup
+  // -------------------------------------------------------------------------
+  Step statutory;
+  statutory.key = "statutory";
+  statutory.title = "Statutory setup";
+  statutory.description =
+      "Tax bands and SSNIT/pension contributions drive every deduction.";
+  statutory.icon = "landmark";
+  statutory.checks.push_back(makeCheck(
+      "tax-table", "Income tax table",
+      f.taxBands > 0 && f.taxMax > 0 ? "pass" : "blocked",
+      f.taxBands > 0 && f.taxMax > 0
+          ? std::to_string(f.taxBands) + " tax band(s) configured."
+          : "The income tax table has no bands; PAYE cannot be calculated.",
+      "/payroll/setup/tax-table", "Open tax table"));
+  statutory.checks.push_back(makeCheck(
+      "ssnit", "SSNIT & pension records",
+      f.ssnitCovered == 0 ? "warning"
+                        : (f.ssnitCovered < c.employees ? "warning" : "pass"),
+      f.ssnitCovered == 0
+          ? "No employee has an SSNIT record; statutory contributions will be "
+            "zero."
+          : std::to_string(f.ssnitCovered) + " employee(s) have SSNIT records" +
+                (f.ssnitCovered < c.employees
+                     ? " (" + std::to_string(c.employees - f.ssnitCovered) +
+                           " without)."
+                     : "."),
+      "/payroll/people/employee-ssnit", "Review SSNIT"));
+  c.steps.push_back(statutory);
+
+  // -------------------------------------------------------------------------
+  // Step 4: period entries and approvals
+  // -------------------------------------------------------------------------
+  Step entries;
+  entries.key = "entries";
+  entries.title = "Period entries & approvals";
+  entries.description =
+      "Days worked, overtime, one-time items and approvals feed this period.";
+  entries.icon = "clipboard-check";
+  entries.checks.push_back(makeCheck(
+      "period-entries", "Period entries",
+      "pass",
+      std::to_string(f.daysRows) + " days-worked, " +
+          std::to_string(f.overtimeRows) + " overtime and " +
+          std::to_string(f.bonusRows) + " one-time earning row(s) for " +
+          periodLabel(c.month, c.year) + ".",
+      "/payroll/people/employee-days-worked", "Review entries"));
+  entries.checks.push_back(makeCheck(
+      "approvals", "Pending approvals",
+      (f.pendingLoans + f.pendingAdvances) == 0 ? "pass" : "warning",
+      (f.pendingLoans + f.pendingAdvances) == 0
+          ? "No loan or salary advance approvals are outstanding."
+          : std::to_string(f.pendingLoans) + " loan(s) and " +
+                std::to_string(f.pendingAdvances) +
+                " advance(s) are still pending and will not be deducted.",
+      "/payroll/people/employee-loans", "Review approvals"));
+  entries.checks.push_back(makeCheck(
+      "onetime-deductions", "One-time deductions",
+      "pass",
+      std::to_string(f.onetimeDeductions) +
+          " one-time deduction row(s) will be applied to this period.",
+      "/payroll/people/onetime-deduction", "Review deductions"));
+  c.steps.push_back(entries);
+
+  // -------------------------------------------------------------------------
+  // Step 5: float funding and payout readiness
+  // -------------------------------------------------------------------------
+  Step funding;
+  funding.key = "funding";
+  funding.title = "Salary float";
+  funding.description =
+      "Fund the float to pay net salaries straight into employee accounts.";
+  funding.icon = "wallet";
+  funding.checks.push_back(makeCheck(
+      "float-account", "Float account",
+      c.hasFloat ? "pass" : "warning",
+      c.hasFloat ? "Float balance " + money(c.floatBalance) + " " +
+                       (c.floatCurrency.empty() ? "" : c.floatCurrency) + "."
+                 : "No float account yet; create one by funding it.",
+      "/payroll/process/float-account", "Fund float"));
+  funding.checks.push_back(makeCheck(
+      "float-coverage", "Float covers net pay",
+      c.floatCovered ? "pass" : "warning",
+      c.floatCovered
+          ? "Float covers the projected net pay of " + money(c.projectedNet) +
+                "."
+          : "Projected net pay is " + money(c.projectedNet) + "; fund " +
+                money(std::max(0.0, c.projectedNet - c.floatBalance)) +
+                " more to pay every employee from the float.",
+      "/payroll/process/float-account", "Fund float"));
+  c.steps.push_back(funding);
+
+  // -------------------------------------------------------------------------
+  // Step 6: posting accounts and run
+  // -------------------------------------------------------------------------
+  Step review;
+  review.key = "review";
+  review.title = "Posting & run";
+  review.description =
+      "Posting accounts turn the run into a balanced journal you confirm.";
+  review.icon = "book-open";
+  review.checks.push_back(makeCheck(
+      "posting-accounts", "Payroll posting accounts",
+      c.mappedAccounts >= 10 ? "pass" : "warning",
+      std::to_string(c.mappedAccounts) +
+          " of 11 payroll posting accounts are mapped. You can still process; "
+          "posting needs every account the run uses.",
+      "/payroll/process/posting-accounts", "Map accounts"));
+  review.checks.push_back(makeCheck(
+      "previous-run", "Previous results for this period",
+      "pass",
+      c.previousRunId.empty()
+          ? "First run for " + periodLabel(c.month, c.year) + "."
+          : "Run " + std::to_string(c.previousAttempt) + " for " +
+                periodLabel(c.month, c.year) +
+                " will be superseded: its live results are soft deleted and "
+                "kept for audit.",
+      "", ""));
+  c.steps.push_back(review);
+
+  tally(c);
+  return c;
 }
 
 drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
@@ -517,197 +738,24 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
   c.projectedGross = round2(salaryTotal);
   c.floatCovered = c.hasFloat && c.floatBalance + 0.004 >= c.projectedNet;
 
-  // -------------------------------------------------------------------------
-  // Step 1: period and calendar
-  // -------------------------------------------------------------------------
-  Step period;
-  period.key = "period";
-  period.title = "Pay period & calendar";
-  period.description =
-      "Confirm the pay month and the working days payroll will be prorated by.";
-  period.icon = "calendar-days";
-  period.checks.push_back(
-      makeCheck("pay-month", "Pay month initialized",
-                payMonthMatches ? "pass" : "blocked", payMonthDetail,
-                "/payroll/setup/initialize-pay-month", "Initialize pay month"));
-  period.checks.push_back(makeCheck(
-      "pay-calendar", "Pay calendar days",
-      c.daysInPeriod > 0 ? "pass" : "blocked",
-      c.daysInPeriod > 0
-          ? std::to_string(c.daysInPeriod) + " working days for " +
-                periodLabel(month, year) + "."
-          : "No pay calendar days are set for " + periodLabel(month, year) +
-                "; proration cannot be calculated.",
-      "/payroll/setup/pay-calendar", "Open pay calendar"));
-  c.steps.push_back(period);
-
-  // -------------------------------------------------------------------------
-  // Step 2: employees and salary data
-  // -------------------------------------------------------------------------
-  Step workforce;
-  workforce.key = "workforce";
-  workforce.title = "Employees & salary data";
-  workforce.description =
-      "Payroll only calculates employees in the default employee status.";
-  workforce.icon = "users";
-  if (statusRows.empty()) {
-    workforce.checks.push_back(makeCheck(
-        "active-employees", "Employees on payroll", "blocked",
-        "No default employee status is set, so payroll cannot tell who to pay.",
-        "/payroll/setup/employee-status", "Set default status"));
-  } else {
-    const std::string statusName = column(statusRows[0], "name");
-    workforce.checks.push_back(makeCheck(
-        "active-employees", "Employees on payroll",
-        c.employees > 0 ? "pass" : "blocked",
-        c.employees > 0 ? std::to_string(c.employees) + " employee(s) in status " +
-                              statusName + "."
-                        : "No employees carry the default status " +
-                              statusName + ".",
-        "/payroll/people/employee-bio-data", "Review employees"));
-  }
-  workforce.checks.push_back(makeCheck(
-      "salary-info", "Salary information",
-      missingSalary == 0 ? "pass" : "warning",
-      missingSalary == 0
-          ? "Every active employee has salary information."
-          : std::to_string(missingSalary) +
-                " employee(s) have no monthly salary and will be skipped.",
-      "/payroll/people/employee-salary-info-missing", "Fix missing salaries"));
-  workforce.checks.push_back(makeCheck(
-      "bank-details", "Payment details",
-      missingBank == 0 ? "pass" : "warning",
-      missingBank == 0
-          ? "Every paid employee has bank and account details."
-          : std::to_string(missingBank) +
-                " employee(s) have no bank account; they can be calculated but "
-                "not paid into a bank account.",
-      "/payroll/people/employee-salary-info", "Review bank details"));
-  c.steps.push_back(workforce);
-
-  // -------------------------------------------------------------------------
-  // Step 3: statutory setup
-  // -------------------------------------------------------------------------
-  Step statutory;
-  statutory.key = "statutory";
-  statutory.title = "Statutory setup";
-  statutory.description =
-      "Tax bands and SSNIT/pension contributions drive every deduction.";
-  statutory.icon = "landmark";
-  statutory.checks.push_back(makeCheck(
-      "tax-table", "Income tax table",
-      taxBands > 0 && taxMax > 0 ? "pass" : "blocked",
-      taxBands > 0 && taxMax > 0
-          ? std::to_string(taxBands) + " tax band(s) configured."
-          : "The income tax table has no bands; PAYE cannot be calculated.",
-      "/payroll/setup/tax-table", "Open tax table"));
-  statutory.checks.push_back(makeCheck(
-      "ssnit", "SSNIT & pension records",
-      ssnitCovered == 0 ? "warning"
-                        : (ssnitCovered < c.employees ? "warning" : "pass"),
-      ssnitCovered == 0
-          ? "No employee has an SSNIT record; statutory contributions will be "
-            "zero."
-          : std::to_string(ssnitCovered) + " employee(s) have SSNIT records" +
-                (ssnitCovered < c.employees
-                     ? " (" + std::to_string(c.employees - ssnitCovered) +
-                           " without)."
-                     : "."),
-      "/payroll/people/employee-ssnit", "Review SSNIT"));
-  c.steps.push_back(statutory);
-
-  // -------------------------------------------------------------------------
-  // Step 4: period entries and approvals
-  // -------------------------------------------------------------------------
-  Step entries;
-  entries.key = "entries";
-  entries.title = "Period entries & approvals";
-  entries.description =
-      "Days worked, overtime, one-time items and approvals feed this period.";
-  entries.icon = "clipboard-check";
-  entries.checks.push_back(makeCheck(
-      "period-entries", "Period entries",
-      "pass",
-      std::to_string(daysRows) + " days-worked, " +
-          std::to_string(overtimeRows) + " overtime and " +
-          std::to_string(bonusRows) + " one-time earning row(s) for " +
-          periodLabel(month, year) + ".",
-      "/payroll/people/employee-days-worked", "Review entries"));
-  entries.checks.push_back(makeCheck(
-      "approvals", "Pending approvals",
-      (pendingLoans + pendingAdvances) == 0 ? "pass" : "warning",
-      (pendingLoans + pendingAdvances) == 0
-          ? "No loan or salary advance approvals are outstanding."
-          : std::to_string(pendingLoans) + " loan(s) and " +
-                std::to_string(pendingAdvances) +
-                " advance(s) are still pending and will not be deducted.",
-      "/payroll/people/employee-loans", "Review approvals"));
-  entries.checks.push_back(makeCheck(
-      "onetime-deductions", "One-time deductions",
-      "pass",
-      std::to_string(onetimeDeductions) +
-          " one-time deduction row(s) will be applied to this period.",
-      "/payroll/people/onetime-deduction", "Review deductions"));
-  c.steps.push_back(entries);
-
-  // -------------------------------------------------------------------------
-  // Step 5: float funding and payout readiness
-  // -------------------------------------------------------------------------
-  Step funding;
-  funding.key = "funding";
-  funding.title = "Salary float";
-  funding.description =
-      "Fund the float to pay net salaries straight into employee accounts.";
-  funding.icon = "wallet";
-  funding.checks.push_back(makeCheck(
-      "float-account", "Float account",
-      c.hasFloat ? "pass" : "warning",
-      c.hasFloat ? "Float balance " + money(c.floatBalance) + " " +
-                       (c.floatCurrency.empty() ? "" : c.floatCurrency) + "."
-                 : "No float account yet; create one by funding it.",
-      "/payroll/process/float-account", "Fund float"));
-  funding.checks.push_back(makeCheck(
-      "float-coverage", "Float covers net pay",
-      c.floatCovered ? "pass" : "warning",
-      c.floatCovered
-          ? "Float covers the projected net pay of " + money(c.projectedNet) +
-                "."
-          : "Projected net pay is " + money(c.projectedNet) + "; fund " +
-                money(std::max(0.0, c.projectedNet - c.floatBalance)) +
-                " more to pay every employee from the float.",
-      "/payroll/process/float-account", "Fund float"));
-  c.steps.push_back(funding);
-
-  // -------------------------------------------------------------------------
-  // Step 6: posting accounts and run
-  // -------------------------------------------------------------------------
-  Step review;
-  review.key = "review";
-  review.title = "Posting & run";
-  review.description =
-      "Posting accounts turn the run into a balanced journal you confirm.";
-  review.icon = "book-open";
-  review.checks.push_back(makeCheck(
-      "posting-accounts", "Payroll posting accounts",
-      c.mappedAccounts >= 10 ? "pass" : "warning",
-      std::to_string(c.mappedAccounts) +
-          " of 11 payroll posting accounts are mapped. You can still process; "
-          "posting needs every account the run uses.",
-      "/payroll/process/posting-accounts", "Map accounts"));
-  review.checks.push_back(makeCheck(
-      "previous-run", "Previous results for this period",
-      "pass",
-      c.previousRunId.empty()
-          ? "First run for " + periodLabel(month, year) + "."
-          : "Run " + std::to_string(c.previousAttempt) + " for " +
-                periodLabel(month, year) +
-                " will be superseded: its live results are soft deleted and "
-                "kept for audit.",
-      "", ""));
-  c.steps.push_back(review);
-
-  tally(c);
-  co_return c;
+  ChecklistFacts facts;
+  facts.payMonthMatches = payMonthMatches;
+  facts.payMonthDetail = payMonthDetail;
+  facts.hasDefaultStatus = !statusRows.empty();
+  facts.statusName = statusRows.empty() ? std::string()
+                                       : column(statusRows[0], "name");
+  facts.missingSalary = missingSalary;
+  facts.missingBank = missingBank;
+  facts.taxBands = taxBands;
+  facts.taxMax = taxMax;
+  facts.ssnitCovered = ssnitCovered;
+  facts.pendingLoans = pendingLoans;
+  facts.pendingAdvances = pendingAdvances;
+  facts.daysRows = daysRows;
+  facts.overtimeRows = overtimeRows;
+  facts.bonusRows = bonusRows;
+  facts.onetimeDeductions = onetimeDeductions;
+  co_return buildChecklist(std::move(c), facts);
 }
 
 std::string firstBlocker(const Checklist &checklist) {
