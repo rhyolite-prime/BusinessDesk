@@ -554,11 +554,12 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
                                               std::to_string(year)};
 
   // Pay month singleton and calendar days for the selected period.
+  const std::vector<std::string> args_557{tenant, unit};
   const auto payMonthRows = co_await exec(
       db,
       "SELECT month, year FROM pay_months WHERE tenant_id=$1 AND "
       "accounting_unit_id=$2 AND is_deleted=false",
-      {tenant, unit});
+      args_557);
   bool payMonthMatches = false;
   std::string payMonthDetail =
       "Initialize the pay month before payroll can be calculated.";
@@ -574,6 +575,7 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
                                " before processing this period.";
   }
 
+  const std::vector<std::string> args_577{tenant, unit, std::to_string(month), std::to_string(year)};
   const auto calendarRows = co_await exec(
       db,
       "SELECT d.days::text AS days FROM pay_calendars p JOIN "
@@ -582,18 +584,19 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
       "d.pay_calendar_id=p.id AND d.is_deleted=false AND d.month=$3 "
       "WHERE p.tenant_id=$1 AND p.accounting_unit_id=$2 AND p.year=$4 AND "
       "p.is_deleted=false",
-      {tenant, unit, std::to_string(month), std::to_string(year)});
+      args_577);
   if (!calendarRows.empty())
     c.daysInPeriod = std::stoi(column(calendarRows[0], "days"));
 
   // Employees on payroll use the business's default employee status, matching
   // the legacy ProcessPayroll(defaultStatusId) contract.
+  const std::vector<std::string> args_591{tenant, unit};
   const auto statusRows = co_await exec(
       db,
       "SELECT id, name FROM pay_employee_statuses WHERE tenant_id=$1 AND "
       "accounting_unit_id=$2 AND is_deleted=false AND is_default=true "
       "LIMIT 1",
-      {tenant, unit});
+      args_591);
 
   int employeeRows = 0;
   int missingSalary = 0;
@@ -601,6 +604,7 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
   double salaryTotal = 0;
   if (!statusRows.empty()) {
     const std::string statusId = column(statusRows[0], "id");
+    const std::vector<std::string> args_604{tenant, unit, statusId};
     const auto counts = co_await exec(
         db,
         "SELECT count(*)::int AS employees, "
@@ -615,7 +619,7 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
         "si.employee_id=e.id AND si.is_deleted=false "
         "WHERE e.tenant_id=$1 AND e.accounting_unit_id=$2 AND "
         "e.is_deleted=false AND e.status=$3::uuid",
-        {tenant, unit, statusId});
+        args_604);
     if (!counts.empty()) {
       employeeRows = counts[0]["employees"].as<int>();
       missingSalary = counts[0]["missing_salary"].as<int>();
@@ -626,25 +630,28 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
     c.skipped = missingSalary;
   }
 
+  const std::vector<std::string> args_629{tenant, unit};
   const auto taxRows = co_await exec(
       db,
       "SELECT count(*)::int AS bands, "
       "COALESCE(MAX(upper_limit_of_amount),0)::text AS max_limit "
       "FROM pay_tax_tables WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
       "is_deleted=false",
-      {tenant, unit});
+      args_629);
   const int taxBands = taxRows.empty() ? 0 : taxRows[0]["bands"].as<int>();
   const double taxMax =
       taxRows.empty() ? 0.0 : number(taxRows[0], "max_limit");
 
+  const std::vector<std::string> args_640{tenant, unit};
   const auto ssnitRows = co_await exec(
       db,
       "SELECT count(*)::int AS covered FROM pay_employee_ssnit WHERE "
       "tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false",
-      {tenant, unit});
+      args_640);
   const int ssnitCovered =
       ssnitRows.empty() ? 0 : ssnitRows[0]["covered"].as<int>();
 
+  const std::vector<std::string> args_648{tenant, unit};
   const auto approvalRows = co_await exec(
       db,
       "SELECT "
@@ -654,7 +661,7 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
       "(SELECT count(*) FROM pay_employee_salary_advances WHERE "
       "tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false AND "
       "status='Pending')::int AS pending_advances",
-      {tenant, unit});
+      args_648);
   const int pendingLoans = approvalRows.empty()
                                ? 0
                                : approvalRows[0]["pending_loans"].as<int>();
@@ -701,19 +708,21 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
     c.projectedNet = number(runRows[0], "net_total");
   }
 
+  const std::vector<std::string> args_704{tenant, unit};
   const auto floatRows = co_await exec(
       db,
       "SELECT a.balance::text AS balance, COALESCE(c.code,'') AS currency_code "
       "FROM pay_float_accounts a LEFT JOIN core_currencies c ON "
       "c.id=a.currency_id WHERE a.tenant_id=$1 AND "
       "a.accounting_unit_id=$2 AND a.is_deleted=false LIMIT 1",
-      {tenant, unit});
+      args_704);
   if (!floatRows.empty()) {
     c.hasFloat = true;
     c.floatBalance = number(floatRows[0], "balance");
     c.floatCurrency = column(floatRows[0], "currency_code");
   }
 
+  const std::vector<std::string> args_717{tenant, unit};
   const auto postingRows = co_await exec(
       db,
       "SELECT count(*) FILTER (WHERE salary_expense_account_id IS NOT NULL)"
@@ -730,7 +739,7 @@ drogon::Task<Checklist> evaluateChecklist(const std::string &tenant,
       "::int + count(*) FILTER (WHERE float_clearing_account_id IS NOT NULL)"
       "::int AS mapped FROM pay_posting_accounts WHERE tenant_id=$1 AND "
       "accounting_unit_id=$2 AND is_deleted=false",
-      {tenant, unit});
+      args_717);
   c.mappedAccounts = postingRows.empty() ? 0 : postingRows[0]["mapped"].as<int>();
 
   if (c.projectedNet <= 0)
@@ -1165,26 +1174,29 @@ drogon::Task<dto::BaseApiResponse> processRun(
   const int skippedCount = checklist.skipped;
 
   // Tax bands are loaded once and applied in memory per employee.
+  const std::vector<std::string> args_1168{tenant, unit};
   const auto bandRows = co_await exec(
       db,
       "SELECT upper_limit_of_amount::text AS lim, rate::text AS rate FROM "
       "pay_tax_tables WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
       "is_deleted=false ORDER BY upper_limit_of_amount",
-      {tenant, unit});
+      args_1168);
   std::vector<TaxBand> bands;
   for (const auto &row : bandRows)
     bands.push_back({number(row, "lim"), number(row, "rate")});
 
+  const std::vector<std::string> args_1178{tenant, unit};
   const auto statusRows = co_await exec(
       db,
       "SELECT id FROM pay_employee_statuses WHERE tenant_id=$1 AND "
       "accounting_unit_id=$2 AND is_deleted=false AND is_default=true LIMIT 1",
-      {tenant, unit});
+      args_1178);
   if (statusRows.empty())
     co_return fail("validation_error", "Set a default employee status first.");
   const std::string statusId = column(statusRows[0], "id");
 
   // Base pay inputs: employee, salary info, days worked and SSNIT setup.
+  const std::vector<std::string> args_1188{tenant, unit, std::to_string(month), std::to_string(year), statusId};
   const auto baseRows = co_await exec(
       db,
       "SELECT e.id::text AS employee_id, e.employee_identifier, "
@@ -1235,7 +1247,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "WHERE e.tenant_id=$1 AND e.accounting_unit_id=$2 AND e.is_deleted=false "
       "AND e.status=$5::uuid AND si.monthly_salary > 0 "
       "ORDER BY e.last_name, e.first_name, e.id",
-      {tenant, unit, std::to_string(month), std::to_string(year), statusId});
+      args_1188);
 
   std::vector<EmployeeCalc> employees;
   std::map<std::string, std::size_t> index;
@@ -1281,6 +1293,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
                        periodLabel(month, year) + ".");
 
   // Recurring allowances, with the rate row that matches the employee category.
+  const std::vector<std::string> args_1284{tenant, unit};
   const auto allowanceRows = co_await exec(
       db,
       "SELECT a.employee_id::text AS employee_id, a.amount::text AS amount, "
@@ -1304,7 +1317,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "ORDER BY r.employee_category_id NULLS LAST LIMIT 1) r ON true "
       "WHERE a.tenant_id=$1 AND a.accounting_unit_id=$2 AND a.is_deleted=false "
       "AND a.is_monthly=true",
-      {tenant, unit});
+      args_1284);
   for (const auto &row : allowanceRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -1327,6 +1340,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
   }
 
   // One-time and bonus earnings for this period.
+  const std::vector<std::string> args_1330{tenant, unit, std::to_string(month), std::to_string(year)};
   const auto bonusRows = co_await exec(
       db,
       "SELECT b.employee_id::text AS employee_id, b.amount::text AS amount, "
@@ -1341,7 +1355,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "WHERE b.tenant_id=$1 AND "
       "b.accounting_unit_id=$2 AND b.is_deleted=false AND b.month=$3 AND "
       "b.year=$4",
-      {tenant, unit, std::to_string(month), std::to_string(year)});
+      args_1330);
   for (const auto &row : bonusRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -1368,6 +1382,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
   }
 
   // Benefits in kind only enter the tax base (they are not cash pay).
+  const std::vector<std::string> args_1371{tenant, unit};
   const auto bikRows = co_await exec(
       db,
       "SELECT k.employee_id::text AS employee_id, k.amount::text AS amount, "
@@ -1376,7 +1391,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "FROM pay_employee_benefits_in_kind k JOIN pay_bik_types t ON "
       "t.id=k.benefit_in_kind_type_id AND t.is_deleted=false "
       "WHERE k.tenant_id=$1 AND k.accounting_unit_id=$2 AND k.is_deleted=false",
-      {tenant, unit});
+      args_1371);
   for (const auto &row : bikRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end() || !row["taxable"].as<bool>())
@@ -1390,6 +1405,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
     e.biks.push_back(item);
   }
 
+  const std::vector<std::string> args_1393{tenant, unit};
   const auto reliefRows = co_await exec(
       db,
       "SELECT r.employee_id::text AS employee_id, r.amount::text AS amount, "
@@ -1400,7 +1416,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "t.tenant_id=r.tenant_id AND t.accounting_unit_id=r.accounting_unit_id "
       "AND t.is_deleted=false "
       "WHERE r.tenant_id=$1 AND r.accounting_unit_id=$2 AND r.is_deleted=false",
-      {tenant, unit});
+      args_1393);
   for (const auto &row : reliefRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -1414,6 +1430,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
     e.reliefItems.push_back(item);
   }
 
+  const std::vector<std::string> args_1417{tenant, unit};
   const auto deductionRows = co_await exec(
       db,
       "SELECT d.employee_id::text AS employee_id, d.amount::text AS amount, "
@@ -1425,7 +1442,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "t.tenant_id=d.tenant_id AND t.accounting_unit_id=d.accounting_unit_id "
       "AND t.is_deleted=false "
       "WHERE d.tenant_id=$1 AND d.accounting_unit_id=$2 AND d.is_deleted=false",
-      {tenant, unit});
+      args_1417);
   for (const auto &row : deductionRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -1440,6 +1457,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
     e.deductions.push_back(item);
   }
 
+  const std::vector<std::string> args_1443{tenant, unit, std::to_string(month), std::to_string(year)};
   const auto onetimeDeductionRows = co_await exec(
       db,
       "SELECT o.employee_id::text AS employee_id, o.amount::text AS amount, "
@@ -1453,7 +1471,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "WHERE o.tenant_id=$1 AND "
       "o.accounting_unit_id=$2 AND o.is_deleted=false AND o.month=$3 AND "
       "o.year=$4",
-      {tenant, unit, std::to_string(month), std::to_string(year)});
+      args_1443);
   for (const auto &row : onetimeDeductionRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -1472,6 +1490,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
   }
 
   // Approved loan recoveries, capped by the outstanding balance.
+  const std::vector<std::string> args_1475{tenant, unit};
   const auto loanRows = co_await exec(
       db,
       "SELECT l.employee_id::text AS employee_id, l.id::text AS loan_id, "
@@ -1498,7 +1517,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "ORDER BY s.created_at LIMIT 1) s ON true "
       "WHERE l.tenant_id=$1 AND l.accounting_unit_id=$2 AND "
       "l.is_deleted=false AND l.is_approved=true AND l.status='Approved'",
-      {tenant, unit});
+      args_1475);
   for (const auto &row : loanRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -1532,6 +1551,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
     e.loans.push_back(item);
   }
 
+  const std::vector<std::string> args_1535{tenant, unit};
   const auto advanceRows = co_await exec(
       db,
       "SELECT a.employee_id::text AS employee_id, a.amount::text AS amount, "
@@ -1545,7 +1565,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "WHERE a.tenant_id=$1 AND "
       "a.accounting_unit_id=$2 AND a.is_deleted=false AND a.is_approved=true "
       "AND a.is_paid=false",
-      {tenant, unit});
+      args_1535);
   for (const auto &row : advanceRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -1561,6 +1581,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
   }
 
   // Overtime for the period.
+  const std::vector<std::string> args_1564{tenant, unit, std::to_string(month), std::to_string(year)};
   const auto overtimeRows = co_await exec(
       db,
       "SELECT t.employee_id::text AS employee_id, "
@@ -1585,7 +1606,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
       "ORDER BY rr.employee_category_id NULLS LAST LIMIT 1) r ON true "
       "WHERE t.tenant_id=$1 AND t.accounting_unit_id=$2 AND "
       "t.is_deleted=false AND t.month=$3 AND t.year=$4",
-      {tenant, unit, std::to_string(month), std::to_string(year)});
+      args_1564);
   for (const auto &row : overtimeRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -2200,6 +2221,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
         "is_deleted=false) s WHERE r.id=$1::uuid",
         finalArgs);
 
+    const std::vector<std::string> args_2203{runId};
     const auto finalRun = co_await exec(
         tx,
         "SELECT id::text AS id, attempt, status, employee_count, "
@@ -2211,7 +2233,7 @@ drogon::Task<dto::BaseApiResponse> processRun(
         "started_at::text AS started_at, completed_at::text AS completed_at, "
         "COALESCE(failure_reason,'') AS failure_reason FROM pay_process_runs "
         "WHERE id=$1::uuid",
-        {runId});
+        args_2203);
     if (!(co_await utils::CommitTransaction{std::move(tx)}))
       co_return fail("database_error", "Unable to commit the payroll run.");
 
@@ -2671,6 +2693,7 @@ drogon::Task<Proposal> buildProposal(const DbClientPtr &db,
     proposal.error = "Select a valid posting date.";
     co_return proposal;
   }
+  const std::vector<std::string> args_2674{tenant, unit, postingDate};
   const auto periodRows = co_await exec(
       db,
       "SELECT id::text AS id, status, period_start_date::text AS begin_date, "
@@ -2678,7 +2701,7 @@ drogon::Task<Proposal> buildProposal(const DbClientPtr &db,
       "tenant_id=$1 AND accounting_unit_id=$2 AND is_deleted=false AND "
       "$3::date BETWEEN period_start_date AND period_end_date ORDER BY period "
       "DESC LIMIT 1",
-      {tenant, unit, postingDate});
+      args_2674);
   if (periodRows.empty()) {
     proposal.error = "No accounting period covers " + postingDate +
                      ". Create the period before posting payroll.";
@@ -3161,6 +3184,7 @@ PayrollProcessingService::execute(std::string resource, std::string action,
 
         // JournalService only accepts a local journal when every line uses the
         // business base currency at rate 1, so resolve both here.
+        const std::vector<std::string> args_3164{identity.tenantId, unitId, jsonText(proposal.lines)};
         const auto currencyRows = co_await exec(
             db,
             "SELECT u.base_currency_id::text AS base_currency, "
@@ -3170,7 +3194,7 @@ PayrollProcessingService::execute(std::string resource, std::string action,
             "LIMIT 1) AND a.is_deleted=false),'') AS line_currency FROM "
             "core_accounting_units u WHERE u.tenant_id=$1 AND u.id=$2::uuid AND "
             "u.is_deleted=false",
-            {identity.tenantId, unitId, jsonText(proposal.lines)});
+            args_3164);
         if (currencyRows.empty())
           co_return fail("validation_error",
                          "The business base currency could not be resolved.");
@@ -3200,13 +3224,14 @@ PayrollProcessingService::execute(std::string resource, std::string action,
 
         const std::string journalId = posted.result["id"].asString();
         auto tx = co_await db->newTransactionCoro();
+        const std::vector<std::string> args_3203{identity.tenantId, unitId, id};
         const auto locked = co_await exec(
             tx,
             "SELECT status, COALESCE(journal_batch_id::text,'') AS "
             "journal_batch_id FROM pay_process_runs WHERE tenant_id=$1 AND "
             "accounting_unit_id=$2 AND id=$3::uuid AND is_deleted=false FOR "
             "UPDATE",
-            {identity.tenantId, unitId, id});
+            args_3203);
         if (locked.empty() || !column(locked[0], "journal_batch_id").empty()) {
           tx->rollback();
           co_return fail("conflict",
@@ -3239,20 +3264,22 @@ PayrollProcessingService::execute(std::string resource, std::string action,
         // exactly what the journal posted and can never be rewritten by a
         // later re-process or payout edit. Archived rows keep the id of the
         // live row they came from (ON CONFLICT keeps a retried post a no-op).
+        const std::vector<std::string> args_3242{identity.tenantId, unitId, id};
         co_await exec(
             tx,
             "INSERT INTO pay_monthly_results_hist SELECT * FROM "
             "pay_monthly_results WHERE tenant_id=$1 AND accounting_unit_id=$2 "
             "AND process_run_id=$3::uuid AND is_deleted=false ON CONFLICT "
             "(tenant_id, id) DO NOTHING",
-            {identity.tenantId, unitId, id});
+            args_3242);
+        const std::vector<std::string> args_3249{identity.tenantId, unitId, id};
         co_await exec(
             tx,
             "INSERT INTO pay_monthly_ledger_hist SELECT * FROM "
             "pay_monthly_ledger WHERE tenant_id=$1 AND accounting_unit_id=$2 "
             "AND process_run_id=$3::uuid AND is_deleted=false ON CONFLICT "
             "(tenant_id, id) DO NOTHING",
-            {identity.tenantId, unitId, id});
+            args_3249);
         if (!(co_await utils::CommitTransaction{std::move(tx)}))
           co_return fail("database_error",
                          "Journal posted but the payroll run could not be "

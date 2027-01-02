@@ -821,6 +821,7 @@ execute(std::string /*resource*/, std::string action, std::string id,
       co_return fail("forbidden", "This business is not available to you.");
 
     if (action == "list") {
+      const std::vector<std::string> args_824{identity.tenantId, unitId};
       const auto rows = co_await exec(
           db,
           std::string("SELECT ") + scheduleProjection() +
@@ -829,7 +830,7 @@ execute(std::string /*resource*/, std::string action, std::string id,
               "CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 "
               "END, COALESCE(next_run_at, 'infinity'::timestamptz), "
               "created_at DESC",
-          {identity.tenantId, unitId});
+          args_824);
       dto::BaseApiResponse r;
       r.success = true;
       r.result["data"] = Json::arrayValue;
@@ -894,12 +895,14 @@ execute(std::string /*resource*/, std::string action, std::string id,
       co_await registerTick();
       const auto jobName =
           co_await registerJob(scheduleId, parsed.input.name, parsed.input);
-      if (!jobName.empty())
+      if (!jobName.empty()) {
+        const std::vector<std::string> args_898{scheduleId, jobName};
         co_await exec(
             db,
             "UPDATE pay_process_schedules SET external_job_id=$2, "
             "last_modified_at=now() WHERE id=$1::uuid",
-            {scheduleId, jobName});
+            args_898);
+      }
 
       dto::BaseApiResponse r;
       r.success = true;
@@ -914,24 +917,26 @@ execute(std::string /*resource*/, std::string action, std::string id,
         action == "run-now") {
       if (!uuid(id))
         co_return fail("validation_error", "Invalid schedule ID.");
+      const std::vector<std::string> args_917{identity.tenantId, unitId, id};
       const auto currentRows = co_await exec(
           db,
           std::string("SELECT tenant_id::text AS tenant_id, ") +
               scheduleProjection() + " FROM pay_process_schedules WHERE "
               "tenant_id=$1 AND accounting_unit_id=$2 AND id=$3::uuid AND "
               "is_deleted=false",
-          {identity.tenantId, unitId, id});
+          args_917);
       if (currentRows.empty())
         co_return fail("not_found", "Payroll schedule not found.");
 
       if (action == "delete") {
+        const std::vector<std::string> args_928{identity.tenantId, unitId, id, identity.userId};
         co_await exec(
             db,
             "UPDATE pay_process_schedules SET is_deleted=true, "
             "deleted_at=now(), deleted_by_user_id=$3::uuid, "
             "last_modified_at=now(), version=version+1 WHERE tenant_id=$1 AND "
             "accounting_unit_id=$2 AND id=$4::uuid",
-            {identity.tenantId, unitId, id, identity.userId});
+            args_928);
         dto::BaseApiResponse r;
         r.success = true;
         r.result["id"] = id;

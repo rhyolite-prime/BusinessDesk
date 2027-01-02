@@ -830,6 +830,7 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
                                     const std::string &unit, int month,
                                     int year) {
   Scenario scenario;
+  const std::vector<std::string> args_833{tenant, unit, std::to_string(month), std::to_string(year)};
   const auto calendarRows = co_await exec(
       db,
       "SELECT d.days::text AS days FROM pay_calendars p JOIN "
@@ -838,16 +839,17 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
       "d.pay_calendar_id=p.id AND d.is_deleted=false AND d.month=$3 "
       "WHERE p.tenant_id=$1 AND p.accounting_unit_id=$2 AND p.year=$4 "
       "AND p.is_deleted=false",
-      {tenant, unit, std::to_string(month), std::to_string(year)});
+      args_833);
   if (!calendarRows.empty())
     scenario.daysInPeriod = std::stoi(column(calendarRows[0], "days"));
 
+  const std::vector<std::string> args_846{tenant, unit};
   const auto statusRows =
       co_await exec(db,
                     "SELECT id FROM pay_employee_statuses WHERE tenant_id=$1 "
                     "AND accounting_unit_id=$2 AND is_deleted=false AND "
                     "is_default=true LIMIT 1",
-                    {tenant, unit});
+                    args_846);
   if (statusRows.empty())
     throw std::runtime_error("Set a default employee status first.");
   const std::string statusId = column(statusRows[0], "id");
@@ -856,6 +858,7 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
   // salary record with a positive monthly salary. Category/grade/notch come
   // from the salary info with the biodata name columns as the pre-063
   // fallback (matching the salary increments scope handling).
+  const std::vector<std::string> args_859{tenant, unit, std::to_string(month), std::to_string(year), statusId};
   const auto baseRows = co_await exec(
       db,
       "SELECT e.id::text AS employee_id, e.employee_identifier, "
@@ -896,7 +899,7 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
       "WHERE e.tenant_id=$1 AND e.accounting_unit_id=$2 AND e.is_deleted=false "
       "AND e.status=$5::uuid AND si.monthly_salary > 0 "
       "ORDER BY e.last_name, e.first_name, e.id",
-      {tenant, unit, std::to_string(month), std::to_string(year), statusId});
+      args_859);
   std::map<std::string, std::size_t> index;
   for (const auto &row : baseRows) {
     ScenarioEmployee e;
@@ -933,6 +936,7 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
 
   // Monthly allowances with the category rate row (same lateral join as the
   // pay run).
+  const std::vector<std::string> args_936{tenant, unit};
   const auto allowanceRows = co_await exec(
       db,
       "SELECT a.employee_id::text AS employee_id, a.amount::text AS amount, "
@@ -951,7 +955,7 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
       "ORDER BY r.employee_category_id NULLS LAST LIMIT 1) r ON true "
       "WHERE a.tenant_id=$1 AND a.accounting_unit_id=$2 AND a.is_deleted=false "
       "AND a.is_monthly=true",
-      {tenant, unit});
+      args_936);
   for (const auto &row : allowanceRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -977,6 +981,7 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
   }
 
   // Approved overtime for the period with the category rate factor.
+  const std::vector<std::string> args_980{tenant, unit, std::to_string(month), std::to_string(year)};
   const auto overtimeRows = co_await exec(
       db,
       "SELECT t.employee_id::text AS employee_id, "
@@ -996,7 +1001,7 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
       "ORDER BY rr.employee_category_id NULLS LAST LIMIT 1) r ON true "
       "WHERE t.tenant_id=$1 AND t.accounting_unit_id=$2 AND t.is_deleted=false "
       "AND t.month=$3 AND t.year=$4",
-      {tenant, unit, std::to_string(month), std::to_string(year)});
+      args_980);
   for (const auto &row : overtimeRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -1017,6 +1022,7 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
   }
 
   // Taxable benefits in kind (they enter the tax base only, like the run).
+  const std::vector<std::string> args_1020{tenant, unit};
   const auto bikRows = co_await exec(
       db,
       "SELECT k.employee_id::text AS employee_id, k.amount::text AS "
@@ -1024,7 +1030,7 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
       "pay_bik_types t ON t.id=k.benefit_in_kind_type_id AND "
       "t.is_deleted=false WHERE k.tenant_id=$1 AND "
       "k.accounting_unit_id=$2 AND k.is_deleted=false",
-      {tenant, unit});
+      args_1020);
   for (const auto &row : bikRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end() || !row["taxable"].as<bool>())
@@ -1033,12 +1039,13 @@ drogon::Task<Scenario> loadScenario(const DbClientPtr &db,
   }
 
   // Monthly tax reliefs.
+  const std::vector<std::string> args_1036{tenant, unit};
   const auto reliefRows = co_await exec(
       db,
       "SELECT r.employee_id::text AS employee_id, r.amount::text AS "
       "amount FROM pay_employee_reliefs r WHERE r.tenant_id=$1 AND "
       "r.accounting_unit_id=$2 AND r.is_deleted=false",
-      {tenant, unit});
+      args_1036);
   for (const auto &row : reliefRows) {
     const auto it = index.find(column(row, "employee_id"));
     if (it == index.end())
@@ -1135,13 +1142,14 @@ ExemptionCheck evaluateExemptions(const ScenarioEmployee &employee,
 drogon::Task<std::vector<ExemptionRule>> loadExemptions(
     const DbClientPtr &db, const std::string &tenant, const std::string &unit,
     const std::string &earningId) {
+  const std::vector<std::string> args_1138{tenant, unit, earningId};
   const auto rows = co_await exec(
       db,
       "SELECT scope, reference_id::text AS reference_id, reference_name "
       "FROM pay_special_earning_exemptions WHERE tenant_id=$1 AND "
       "accounting_unit_id=$2 AND special_earning_id=$3::uuid AND "
       "is_deleted=false ORDER BY created_at",
-      {tenant, unit, earningId});
+      args_1138);
   std::vector<ExemptionRule> rules;
   for (const auto &row : rows)
     rules.push_back({column(row, "scope"), column(row, "reference_id"),
@@ -1185,45 +1193,49 @@ drogon::Task<ExemptionParse> parseExemptions(const DbClientPtr &db,
       continue;
     std::string name;
     if (scope == "category") {
+      const std::vector<std::string> args_1188{tenant, unit, referenceId};
       const auto rows = co_await exec(
           db,
           "SELECT name FROM pay_employee_categories WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND id=$3::uuid AND is_deleted=false",
-          {tenant, unit, referenceId});
+          args_1188);
       if (rows.empty()) {
         out.error = "An exemption category is not in this business.";
         co_return out;
       }
       name = column(rows[0], "name");
     } else if (scope == "grade") {
+      const std::vector<std::string> args_1199{tenant, unit, referenceId};
       const auto rows = co_await exec(
           db,
           "SELECT name FROM pay_salary_grades WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND id=$3::uuid AND is_deleted=false",
-          {tenant, unit, referenceId});
+          args_1199);
       if (rows.empty()) {
         out.error = "An exemption salary grade is not in this business.";
         co_return out;
       }
       name = column(rows[0], "name");
     } else if (scope == "notch") {
+      const std::vector<std::string> args_1210{tenant, unit, referenceId};
       const auto rows = co_await exec(
           db,
           "SELECT notch FROM pay_salary_notches WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND id=$3::uuid AND is_deleted=false",
-          {tenant, unit, referenceId});
+          args_1210);
       if (rows.empty()) {
         out.error = "An exemption salary notch is not in this business.";
         co_return out;
       }
       name = column(rows[0], "notch");
     } else {
+      const std::vector<std::string> args_1221{tenant, unit, referenceId};
       const auto rows = co_await exec(
           db,
           "SELECT last_name, first_name, COALESCE(other_name,'') AS "
           "other_name FROM hr_employee_biodata WHERE tenant_id=$1 AND "
           "accounting_unit_id=$2 AND id=$3::uuid AND is_deleted=false",
-          {tenant, unit, referenceId});
+          args_1221);
       if (rows.empty()) {
         out.error = "An exempted employee is not in this business.";
         co_return out;
@@ -1255,22 +1267,24 @@ drogon::Task<void> storeExemptions(std::shared_ptr<drogon::orm::Transaction> tx,
                                const std::string &earningId,
                                const std::vector<ExemptionRule> &rules,
                                const std::string &actorUserId) {
+  const std::vector<std::string> args_1258{tenant, unit, earningId, actorUserId};
   co_await exec(
       tx,
       "UPDATE pay_special_earning_exemptions SET is_deleted=true, "
       "deleted_at=now(), deleted_by_user_id=NULLIF($4,'')::uuid, "
       "version=version+1 WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
       "special_earning_id=$3::uuid AND is_deleted=false",
-      {tenant, unit, earningId, actorUserId});
+      args_1258);
   for (const auto &rule : rules) {
+    const std::vector<std::string> args_1266{tenant, unit, earningId, rule.scope, rule.referenceId,
+         rule.referenceName, actorUserId};
     co_await exec(
         tx,
         "INSERT INTO pay_special_earning_exemptions(tenant_id, "
         "accounting_unit_id, special_earning_id, scope, reference_id, "
         "reference_name, created_by_user_id) VALUES($1,$2,$3::uuid,$4,"
         "$5::uuid,$6,NULLIF($7,'')::uuid)",
-        {tenant, unit, earningId, rule.scope, rule.referenceId,
-         rule.referenceName, actorUserId});
+        args_1266);
   }
   co_return;
 }
@@ -1300,6 +1314,7 @@ drogon::Task<Definition> loadDefinition(const DbClientPtr &db,
                                         const std::string &tenant,
                                         const std::string &unit,
                                         const std::string &id) {
+  const std::vector<std::string> args_1303{tenant, unit, id};
   const auto rows = co_await exec(
       db,
       "SELECT e.id::text AS id, e.name, COALESCE(e.description,'') AS "
@@ -1313,7 +1328,7 @@ drogon::Task<Definition> loadDefinition(const DbClientPtr &db,
       "t.tenant_id=e.tenant_id AND t.accounting_unit_id=e.accounting_unit_id "
       "AND t.is_deleted=false WHERE e.tenant_id=$1 AND "
       "e.accounting_unit_id=$2 AND e.id=$3::uuid AND e.is_deleted=false",
-      {tenant, unit, id});
+      args_1303);
   if (rows.empty())
     throw std::runtime_error("Special earning not found.");
   const auto &row = rows[0];
@@ -1360,11 +1375,12 @@ drogon::Task<std::string> validEarningType(const DbClientPtr &db,
                                            const std::string &tenant,
                                            const std::string &unit,
                                            const std::string &earningTypeId) {
+  const std::vector<std::string> args_1363{tenant, unit, earningTypeId};
   const auto rows = co_await exec(
       db,
       "SELECT name FROM pay_allowance_types WHERE tenant_id=$1 AND "
       "accounting_unit_id=$2 AND id=$3::uuid AND is_deleted=false",
-      {tenant, unit, earningTypeId});
+      args_1363);
   if (rows.empty())
     co_return std::string();
   co_return column(rows[0], "name");
@@ -1373,13 +1389,14 @@ drogon::Task<std::string> validEarningType(const DbClientPtr &db,
 drogon::Task<bool> nameTaken(const DbClientPtr &db, const std::string &tenant,
                              const std::string &unit, const std::string &name,
                              const std::string &excludeId) {
+  const std::vector<std::string> args_1376{tenant, unit, name, excludeId.empty() ? "00000000-0000-0000-0000-000000000000"
+                                             : excludeId};
   const auto rows = co_await exec(
       db,
       "SELECT 1 FROM pay_special_earnings WHERE tenant_id=$1 AND "
       "accounting_unit_id=$2 AND is_deleted=false AND "
       "lower(btrim(name))=lower($3) AND id<>$4::uuid LIMIT 1",
-      {tenant, unit, name, excludeId.empty() ? "00000000-0000-0000-0000-000000000000"
-                                             : excludeId});
+      args_1376);
   co_return !rows.empty();
 }
 
@@ -1426,17 +1443,18 @@ drogon::Task<dto::BaseApiResponse> createDefinition(const Json::Value &body,
   const std::vector<std::string> noParams{};
   co_await exec(tx, "SET LOCAL lock_timeout='5s'", noParams);
   co_await exec(tx, "SET LOCAL statement_timeout='15s'", noParams);
+  const std::vector<std::string> args_1429{who.tenantId, unit, name, description, formula, earningTypeId,
+       bodyFlag(body, "taxable", true) ? "true" : "false",
+       bodyFlag(body, "ssf", false) ? "true" : "false",
+       bodyFlag(body, "pf", false) ? "true" : "false",
+       bodyFlag(body, "isActive", true) ? "true" : "false", who.userId};
   const auto insert = co_await exec(
       tx,
       "INSERT INTO pay_special_earnings(tenant_id, accounting_unit_id, name, "
       "description, formula, earning_type_id, is_taxable, is_ssf, is_pf, "
       "is_active, created_by_user_id) VALUES($1,$2,$3,$4,$5,$6::uuid,$7::boolean,$8::boolean,"
       "$9::boolean,$10::boolean,NULLIF($11,'')::uuid) RETURNING id::text AS id, version",
-      {who.tenantId, unit, name, description, formula, earningTypeId,
-       bodyFlag(body, "taxable", true) ? "true" : "false",
-       bodyFlag(body, "ssf", false) ? "true" : "false",
-       bodyFlag(body, "pf", false) ? "true" : "false",
-       bodyFlag(body, "isActive", true) ? "true" : "false", who.userId});
+      args_1429);
   const std::string id = column(insert[0], "id");
   co_await storeExemptions(tx, who.tenantId, unit, id, exemptions, who.userId);
   if (!(co_await utils::CommitTransaction{std::move(tx)}))
@@ -1507,6 +1525,12 @@ drogon::Task<dto::BaseApiResponse> updateDefinition(const std::string &id,
   const std::vector<std::string> noParams{};
   co_await exec(tx, "SET LOCAL lock_timeout='5s'", noParams);
   co_await exec(tx, "SET LOCAL statement_timeout='15s'", noParams);
+  const std::vector<std::string> args_1510{who.tenantId, unit, name, textField(body, "description"), formula,
+       earningTypeId,
+       bodyFlag(body, "taxable", true) ? "true" : "false",
+       bodyFlag(body, "ssf", false) ? "true" : "false",
+       bodyFlag(body, "pf", false) ? "true" : "false",
+       bodyFlag(body, "isActive", true) ? "true" : "false", who.userId, id};
   const auto update = co_await exec(
       tx,
       "UPDATE pay_special_earnings SET name=$3, description=$4, formula=$5, "
@@ -1515,12 +1539,7 @@ drogon::Task<dto::BaseApiResponse> updateDefinition(const std::string &id,
       "last_modified_by_user_id=NULLIF($11,'')::uuid, version=version+1 "
       "WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$12::uuid AND "
       "is_deleted=false RETURNING version",
-      {who.tenantId, unit, name, textField(body, "description"), formula,
-       earningTypeId,
-       bodyFlag(body, "taxable", true) ? "true" : "false",
-       bodyFlag(body, "ssf", false) ? "true" : "false",
-       bodyFlag(body, "pf", false) ? "true" : "false",
-       bodyFlag(body, "isActive", true) ? "true" : "false", who.userId, id});
+      args_1510);
   if (update.empty()) {
     tx->rollback();
     co_return fail("not_found", "Special earning not found.");
@@ -1559,6 +1578,7 @@ drogon::Task<dto::BaseApiResponse> deleteDefinition(const std::string &id,
   const std::vector<std::string> noParams{};
   co_await exec(tx, "SET LOCAL lock_timeout='5s'", noParams);
   co_await exec(tx, "SET LOCAL statement_timeout='15s'", noParams);
+  const std::vector<std::string> args_1562{who.tenantId, unit, id, who.userId};
   const auto update = co_await exec(
       tx,
       "UPDATE pay_special_earnings SET is_deleted=true, deleted_at=now(), "
@@ -1566,18 +1586,19 @@ drogon::Task<dto::BaseApiResponse> deleteDefinition(const std::string &id,
       "last_modified_by_user_id=NULLIF($4,'')::uuid, version=version+1 "
       "WHERE tenant_id=$1 AND accounting_unit_id=$2 AND id=$3::uuid AND "
       "is_deleted=false",
-      {who.tenantId, unit, id, who.userId});
+      args_1562);
   if (update.empty()) {
     tx->rollback();
     co_return fail("not_found", "Special earning not found.");
   }
+  const std::vector<std::string> args_1574{who.tenantId, unit, id, who.userId};
   co_await exec(
       tx,
       "UPDATE pay_special_earning_exemptions SET is_deleted=true, "
       "deleted_at=now(), deleted_by_user_id=NULLIF($4,'')::uuid, "
       "version=version+1 WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
       "special_earning_id=$3::uuid AND is_deleted=false",
-      {who.tenantId, unit, id, who.userId});
+      args_1574);
   if (!(co_await utils::CommitTransaction{std::move(tx)}))
     co_return fail("conflict", "Deleting the special earning failed. Retry.");
   dto::BaseApiResponse r;
@@ -1607,6 +1628,7 @@ drogon::Task<dto::BaseApiResponse> listDefinitions(const utils::AuditIdentity &w
     r.result["functions"] = functionRecords();
     co_return r;
   }
+  const std::vector<std::string> args_1610{who.tenantId, unit};
   const auto rows = co_await exec(
       db,
       "SELECT e.id::text AS id, e.name, COALESCE(e.description,'') AS "
@@ -1624,7 +1646,7 @@ drogon::Task<dto::BaseApiResponse> listDefinitions(const utils::AuditIdentity &w
       "t.accounting_unit_id=e.accounting_unit_id AND t.is_deleted=false "
       "WHERE e.tenant_id=$1 AND e.accounting_unit_id=$2 AND e.is_deleted=false "
       "ORDER BY lower(e.name)",
-      {who.tenantId, unit});
+      args_1610);
   r.success = true;
   r.result["data"] = Json::arrayValue;
   for (const auto &row : rows) {
@@ -1806,6 +1828,8 @@ drogon::Task<dto::BaseApiResponse> runPeriod(const std::string &id,
 
     // Re-processing a period replaces the previously generated rows for this
     // earning (the legacy flow had no idempotency and duplicated bonuses).
+    const std::vector<std::string> args_1809{who.tenantId, unit, d.id, who.userId, std::to_string(month),
+         std::to_string(year)};
     const auto replaced = co_await exec(
         tx,
         "UPDATE pay_bonus_onetime_allowances SET is_deleted=true, "
@@ -1813,8 +1837,7 @@ drogon::Task<dto::BaseApiResponse> runPeriod(const std::string &id,
         "version=version+1 WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
         "special_earning_id=$3::uuid AND month=$5 AND year=$6 AND "
         "is_deleted=false",
-        {who.tenantId, unit, d.id, who.userId, std::to_string(month),
-         std::to_string(year)});
+        args_1809);
 
     if (!outcome.payable.empty()) {
       Json::Value rows(Json::arrayValue);
@@ -1846,6 +1869,8 @@ drogon::Task<dto::BaseApiResponse> runPeriod(const std::string &id,
     // Persist the wizard's exemption draft so the choices survive to the
     // next run, and stamp the period on the definition.
     co_await storeExemptions(tx, who.tenantId, unit, d.id, rules, who.userId);
+    const std::vector<std::string> args_1849{who.tenantId, unit, std::to_string(month), std::to_string(year),
+         who.userId, d.id};
     co_await exec(
         tx,
         "UPDATE pay_special_earnings SET last_processed_month=$3, "
@@ -1853,8 +1878,7 @@ drogon::Task<dto::BaseApiResponse> runPeriod(const std::string &id,
         "last_modified_at=now(), last_modified_by_user_id=NULLIF($5,'')::uuid, "
         "version=version+1 WHERE tenant_id=$1 AND accounting_unit_id=$2 AND "
         "id=$6::uuid AND is_deleted=false",
-        {who.tenantId, unit, std::to_string(month), std::to_string(year),
-         who.userId, d.id});
+        args_1849);
     utils::CommitTransaction commit{std::move(tx)};
     co_await commit;
     if (!commit.committed)
